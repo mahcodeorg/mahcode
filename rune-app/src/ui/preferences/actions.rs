@@ -1,6 +1,7 @@
 //! Actions and generation-checked reply handling for the bot preferences dialog.
 
 use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
 use super::OpenSession;
 use crate::model::settings::types::{
@@ -47,7 +48,10 @@ impl State {
             self.preferences.send(Command::LoadAccess {
                 bot_id: bot.id.clone(),
             });
-            self.preferences.send(Command::LoadTelegram);
+            self.preferences.send(Command::LoadTelegram {
+                after: Duration::ZERO,
+                poll: 0,
+            });
         }
         self.preferences
             .send(Command::LoadSchedules { bot_id: bot.id });
@@ -64,8 +68,7 @@ impl State {
         if self.preferences.busy() {
             return;
         }
-        // Dropping the session clears draft, mailbox, schedules, permissions, and zeroizes any
-        // unsent Telegram token immediately.
+        // Everything typed goes with the session.
         self.preferences.session = None;
     }
 
@@ -440,25 +443,44 @@ impl State {
                             }
                         }
                     }
-                    Reply::Telegram { result, connect } => {
-                        ses.telegram.loading = false;
-                        ses.telegram.busy = false;
-                        match result {
-                            Ok(status) => {
-                                ses.telegram.status = Some(status);
-                                ses.telegram.error = None;
-                                ses.telegram.connect_error = None;
-                                ses.telegram.unpair_confirm = false;
-                                if connect {
-                                    ses.telegram.token.clear();
+                    Reply::Telegram { result, poll } => {
+                        let tg = &mut ses.telegram;
+                        match poll {
+                            Some(asked_at) => {
+                                tg.loading = false;
+                                match result {
+                                    Ok(status) if asked_at == tg.actions => {
+                                        tg.status = Some(status);
+                                    }
+                                    Err(err) if asked_at == tg.actions => {
+                                        tg.error = Some(err.message);
+                                    }
+                                    _ => {}
                                 }
+                                // Quickly while something is about to change, as the web polls.
+                                let waiting = tg.status.as_ref().is_none_or(|status| {
+                                    status.state == "connecting"
+                                        || status.bots.iter().any(|bot| bot.invite.is_some())
+                                });
+                                let poll = tg.actions;
+                                self.preferences.send(Command::LoadTelegram {
+                                    after: Duration::from_secs(if waiting { 2 } else { 10 }),
+                                    poll,
+                                });
                             }
-                            Err(err) => {
-                                if connect {
-                                    ses.telegram.connect_error = Some(err.message);
-                                    ses.telegram.token.clear();
-                                } else {
-                                    ses.telegram.error = Some(err.message);
+                            None => {
+                                tg.busy = false;
+                                tg.actions += 1;
+                                match result {
+                                    Ok(status) => {
+                                        tg.status = Some(status);
+                                        tg.error = None;
+                                        tg.unpair_confirm = false;
+                                    }
+                                    Err(err) => {
+                                        tg.error = Some(err.message);
+                                        tg.unpair_confirm = false;
+                                    }
                                 }
                             }
                         }

@@ -61,3 +61,26 @@ pub fn moment(stamp: &str) -> String {
         _ => clock(stamp),
     }
 }
+
+/// "30 Dec, 07:00" in local time; the text as it is when it does not parse.
+pub fn date_time(stamp: &str) -> String {
+    local(stamp).map_or_else(
+        || stamp.to_owned(),
+        |t| t.format("%-d %b, %H:%M").to_string(),
+    )
+}
+
+/// The same for milliseconds since the epoch.
+pub fn date_time_ms(millis: i64) -> String {
+    DateTime::from_timestamp_millis(millis).map_or_else(String::new, |t| {
+        t.with_timezone(&Local)
+            .format("%-d %b, %H:%M")
+            .to_string()
+    })
+}
+
+/// "30 Dec" for seconds since the epoch.
+pub fn day_of_seconds(seconds: i64) -> Option<String> {
+    DateTime::from_timestamp(seconds, 0)
+        .map(|t| t.with_timezone(&Local).format("%-d %b").to_string())
+}

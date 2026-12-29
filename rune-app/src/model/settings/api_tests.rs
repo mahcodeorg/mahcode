@@ -56,7 +56,7 @@ fn fixtures_refuse_writes() {
     let source = Source::Fixtures(std::path::PathBuf::from("."));
     assert!(api::patch_bot(&source, "b1", &json!({"name":"X"})).is_err());
     assert!(api::delete_bot(&source, "b1", false).is_err());
-    assert!(api::telegram_connect(&source, "secret-token").is_err());
+    assert!(api::telegram_unpair(&source, "b1").is_err());
     assert!(api::save_mailbox(&source, "b1", &MailboxInput::default()).is_err());
 }
 
@@ -103,20 +103,6 @@ fn mailbox_conflict_preserves_error_code() {
     assert_eq!(err.status, 409);
     assert_eq!(err.code.as_deref(), Some("mailbox_in_use"));
     assert_eq!(err.message, "Already watched by Other Bot");
-}
-
-#[test]
-fn telegram_connect_redacts_token_from_errors() {
-    let token = "123456:TEST_SECRET_TOKEN_XYZ";
-    let (url, server) = fake_server(
-        "400 Bad Request",
-        &format!(r#"{{"message":"Rejected token {token}"}}"#),
-    );
-    let source = Source::Daemon(Client::new(&url));
-    let err = api::telegram_connect(&source, token).unwrap_err();
-    let _ = server.join().unwrap();
-    assert!(!err.message.contains(token));
-    assert!(err.message.contains("[redacted]"));
 }
 
 #[test]

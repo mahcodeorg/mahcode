@@ -134,5 +134,12 @@ impl Harness {
             .update(|state, _| state.apply_preferences(StampedReply { generation, reply }));
         self.settle();
     }
-}
 
+    pub fn key(&mut self, key: rune::Key) {
+        self.rt.key(rune::KeyEvent {
+            key,
+            mods: rune::Mods::default(),
+        });
+        self.serve();
+    }
+}

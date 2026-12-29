@@ -233,7 +233,7 @@ pub struct TelegramError {
     pub message: String,
 }
 
-/// `GET /api/v1/telegram/personal/status` and mutation replies. Never contains a bot token.
+/// `GET /api/v1/telegram/personal/status` and mutation replies. 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct PersonalTelegramStatus {
@@ -319,14 +319,10 @@ pub enum Command {
         seq: u64,
         schedule: Value,
     },
-    LoadTelegram,
-    /// `token` is never logged, stored to disk, or echoed into error text.
-    ConnectTelegram {
-        token: String,
-    },
-    DisconnectTelegram,
-    SetTelegramEnabled {
-        enabled: bool,
+    LoadTelegram {
+        /// Waits this long first: the status is polled while the dialog is open.
+        after: std::time::Duration,
+        poll: u64,
     },
     InviteTelegram {
         bot_id: String,
@@ -414,7 +410,8 @@ pub enum Reply {
     },
     Telegram {
         result: Result<PersonalTelegramStatus, Refusal>,
-        /// True when the reply came from a Connect call (so the UI knows to show connect errors).
-        connect: bool,
+        /// Set on a status read: how many actions had run when it was asked for. An older one
+        /// must not overwrite what an action answered.
+        poll: Option<u64>,
     },
 }

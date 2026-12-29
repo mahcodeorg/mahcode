@@ -110,38 +110,24 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
             seq,
             result: api::preview_schedule(source, &schedule),
         },
-        Command::LoadTelegram => Reply::Telegram {
-            result: api::telegram_status(source),
-            connect: false,
-        },
-        Command::ConnectTelegram { mut token } => {
-            let result = api::telegram_connect(source, &token);
-            // Wipe the token buffer immediately after the request completes.
-            token.clear();
+        Command::LoadTelegram { after, poll } => {
+            std::thread::sleep(after);
             Reply::Telegram {
-                result,
-                connect: true,
+                result: api::telegram_status(source),
+                poll: Some(poll),
             }
         }
-        Command::DisconnectTelegram => Reply::Telegram {
-            result: api::telegram_disconnect(source),
-            connect: false,
-        },
-        Command::SetTelegramEnabled { enabled } => Reply::Telegram {
-            result: api::telegram_set_enabled(source, enabled),
-            connect: false,
-        },
         Command::InviteTelegram { bot_id } => Reply::Telegram {
             result: api::telegram_invite(source, &bot_id),
-            connect: false,
+            poll: None,
         },
         Command::CancelInviteTelegram { bot_id } => Reply::Telegram {
             result: api::telegram_cancel_invite(source, &bot_id),
-            connect: false,
+            poll: None,
         },
         Command::UnpairTelegram { bot_id } => Reply::Telegram {
             result: api::telegram_unpair(source, &bot_id),
-            connect: false,
+            poll: None,
         },
     }
 }

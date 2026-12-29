@@ -11,7 +11,7 @@ mod utility;
 
 use std::sync::mpsc::{Receiver, Sender};
 
-use rune::{El, SecretInput, TextEdit, col, text};
+use rune::{El, TextEdit, col, text};
 
 use super::kit::picker::PickerState;
 use super::kit::{
@@ -167,29 +167,16 @@ pub struct PermissionsState {
     pub add_folder_write: bool,
 }
 
-/// Personal Telegram page state. Token lives only in a `SecretInput` and is wiped on drop/submit.
+/// Personal Telegram page state.
+#[derive(Default)]
 pub struct TelegramState {
     pub status: Option<PersonalTelegramStatus>,
     pub loading: bool,
     pub busy: bool,
     pub error: Option<String>,
-    pub connect_error: Option<String>,
-    pub token: SecretInput,
     pub unpair_confirm: bool,
-}
-
-impl Default for TelegramState {
-    fn default() -> TelegramState {
-        TelegramState {
-            status: None,
-            loading: false,
-            busy: false,
-            error: None,
-            connect_error: None,
-            token: SecretInput::default().single_line(),
-            unpair_confirm: false,
-        }
-    }
+    /// Counts actions, so a status read from before one is dropped.
+    pub actions: u64,
 }
 
 /// Everything belonging to one open dialog session. Created fresh on every `open_preferences`
@@ -487,7 +474,9 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
     );
 
     let dirty = draft.is_dirty() || ses.mailbox.dirty();
-    let done_only = matches!(ses.page, SettingsPage::Schedules | SettingsPage::Mailbox) && !dirty;
+    let applies_at_once = matches!(ses.page, SettingsPage::Schedules | SettingsPage::Mailbox)
+        || (ses.page == SettingsPage::Telegram && draft.personal);
+    let done_only = applies_at_once && !dirty;
     let can_save = !busy && draft.validation_error().is_none() && dirty;
     let footer = kit::save_footer(
         theme,
@@ -535,6 +524,9 @@ pub fn overlays(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
     };
     let mut out = Vec::new();
     if let Some(ov) = schedules::overlays(ses, theme) {
+        out.push(ov);
+    }
+    if let Some(ov) = telegram::overlay(s, ses, theme) {
         out.push(ov);
     }
     if ses.utility_picker.open {

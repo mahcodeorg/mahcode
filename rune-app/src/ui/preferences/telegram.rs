@@ -1,16 +1,17 @@
 //! The Telegram page:
 //! - For project bots: enable switch, important events switch, emoji field.
-//! - For personal bots: connection status, masked token field (`rune::secret_input`), invite/cancel/unpair.
+//! - For personal bots, as the web: who is paired, or the invite link. Connecting the Telegram
+//!   bot itself is in the web app's settings.
 
 use super::OpenSession;
 
-use rune::{El, col, row, secret_input, text};
+use rune::{El, Tx, col, row, text};
 
 use crate::model::settings::draft::BotDraft;
-use crate::model::settings::types::Command;
+use crate::model::settings::types::{Command, InviteInfo, PersonalTelegramBot};
 use crate::model::types::Bot;
 use crate::ui::State;
-use crate::ui::kit::{self, Look, TextField, Theme, Tone, radius, size, space};
+use crate::ui::kit::{self, Confirm, Look, TextField, Theme, Tone, radius, size, space};
 
 pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El {
     if draft.personal {
@@ -32,7 +33,7 @@ fn project_view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -
                 "prefs-tg-enabled",
                 "Telegram",
                 Some(
-                    "List this bot in Telegram and let it send and receive messages and files. Its questions and permission requests can be answered there.",
+                    "List this bot in Telegram and let it send and receive messages and files. Its questions and permission requests can be answered there. Connect the Telegram bot in the web app, under Settings, Integrations.",
                 ),
                 draft.telegram_enabled,
                 p.saving,
@@ -107,24 +108,9 @@ fn personal_view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
         "Telegram",
         Some("Let one person chat with this bot from Telegram. You can read the chat here in the app."),
     ));
-
     if let Some(err) = &tg.error {
-        out = out.child(kit::notice(
-            theme,
-            "prefs-tg-err",
-            Tone::Danger,
-            err.clone(),
-        ));
+        out = out.child(kit::notice(theme, "prefs-tg-err", Tone::Danger, err.clone()));
     }
-    if let Some(err) = &tg.connect_error {
-        out = out.child(kit::notice(
-            theme,
-            "prefs-tg-connect-err",
-            Tone::Danger,
-            err.clone(),
-        ));
-    }
-
     let Some(status) = &tg.status else {
         if tg.error.is_none() {
             out = out.child(kit::notice(
@@ -136,313 +122,269 @@ fn personal_view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
         }
         return out;
     };
-
-    if status.state == "not_connected" {
-        let token_box = kit::settings_group(
+    if let Some(error) = &status.error
+        && Some(&error.message) != tg.error.as_ref()
+    {
+        out = out.child(kit::notice(
             theme,
-            "Connect bot",
-            None,
-            vec![
-                col()
-                    .w_full()
-                    .padding(space::L)
-                    .gap(space::M)
-                    .child(
-                        text("First connect the personal bots' Telegram bot. The token is hidden while typing and is never shown again or saved locally.")
-                            .font(theme.text(size::SMALL, 400.0))
-                            .color(theme.muted)
-                            .wrap()
-                            .w_full(),
-                    )
-                    .child(
-                        row()
-                            .w_full()
-                            .h(38.0)
-                            .px(space::M)
-                            .center_y()
-                            .radius(radius::L)
-                            .fill(theme.fg.alpha(0.04))
-                            .border(1.0, theme.border)
-                            .child(
-                                secret_input(&tg.token, theme.mono(size::UI))
-                                    .key("prefs-tg-token")
-                                    .placeholder(" Bot token", theme.faint)
-                                    .color(theme.fg)
-                                    .caret_color(theme.accent)
-                                    .label("Telegram bot token")
-                                    .grow(1.0)
-                                    .min_w(0.0)
-                                    .on_secret_edit(|s: &mut State| {
-                                        &mut s.preferences.session.as_mut().unwrap().telegram.token
-                                    }),
-                            ),
-                    )
-                    .child(
-                        row().justify_end().child(
-                            kit::small_button(
-                                theme,
-                                "prefs-tg-connect",
-                                None,
-                                if tg.busy { "Connecting…" } else { "Connect" },
-                                Look::Accent,
-                                |s: &mut State| {
-                                    let token = s.preferences.session.as_mut().unwrap().telegram.token.expose_secret(|t| t.to_owned());
-                                    // Clear from UI memory immediately before dispatching.
-                                    s.preferences.session.as_mut().unwrap().telegram.token.clear();
-                                    if !token.trim().is_empty() {
-                                        s.preferences.session.as_mut().unwrap().telegram.busy = true;
-                                        s.preferences.session.as_mut().unwrap().telegram.connect_error = None;
-                                        s.preferences.send(Command::ConnectTelegram {
-                                            token: token.trim().to_owned(),
-                                        });
-                                    }
-                                },
-                            )
-                            .h(32.0)
-                            .disabled(tg.busy),
-                        ),
-                    ),
-            ],
-        );
-        return out.child(token_box);
+            "prefs-tg-status-err",
+            Tone::Danger,
+            error.message.clone(),
+        ));
     }
-
-    let enabled = status.enabled;
-    out = out.child(kit::settings_group(
-        theme,
-        "Connection",
-        None,
-        vec![kit::setting_row(
+    if status.state == "not_connected" {
+        out = out.child(kit::notice(
             theme,
-            "Personal bots' Telegram bot",
-            Some(if enabled {
-                "Connected and enabled."
-            } else {
-                "Connected, currently paused."
-            }),
-            Some(
-                row()
-                    .gap(space::M)
-                    .center_y()
-                    .child(kit::switch(
-                        theme,
-                        "prefs-tg-personal-enable",
-                        "Telegram enabled",
-                        enabled,
-                        tg.busy,
-                        move |s: &mut State| {
-                            s.preferences.session.as_mut().unwrap().telegram.busy = true;
-                            s.preferences
-                                .send(Command::SetTelegramEnabled { enabled: !enabled });
-                        },
-                    ))
-                    .child(kit::small_button(
-                        theme,
-                        "prefs-tg-disconnect",
-                        None,
-                        "Disconnect",
-                        Look::Quiet,
-                        |s: &mut State| {
-                            s.preferences.session.as_mut().unwrap().telegram.busy = true;
-                            s.preferences.send(Command::DisconnectTelegram);
-                        },
-                    )),
-            ),
-        )],
-    ));
-
+            "prefs-tg-not-connected",
+            Tone::Neutral,
+            "First connect the personal bots’ Telegram bot in the web app, under Settings → Telegram.",
+        ));
+    }
     if let Some(tg_bot) = status.bots.iter().find(|b| b.bot_id == bot.id) {
         let ready = status.state != "not_connected" && status.enabled;
-        let bot_id = bot.id.clone();
-        let pairing = if let Some(paired) = &tg_bot.paired {
-            let mut inner = col().w_full().padding(space::L).gap(space::S).child(
-                row()
-                    .w_full()
-                    .gap(space::M)
-                    .center_y()
-                    .child(
-                        text(match &paired.username {
-                            Some(u) => format!("Paired with {} (@{u})", paired.name),
-                            None => format!("Paired with {}", paired.name),
-                        })
+        out = out.child(kit::settings_group(
+            theme,
+            "Person",
+            None,
+            vec![pairing(tg_bot, ready, tg.busy, theme)],
+        ));
+    }
+    out
+}
+
+/// Who the bot is paired with, or the way to invite them.
+fn pairing(bot: &PersonalTelegramBot, ready: bool, busy: bool, theme: &Theme) -> El {
+    let body = col().w_full().padding(space::L).gap(space::M);
+    if let Some(paired) = &bot.paired {
+        let username = paired
+            .username
+            .as_ref()
+            .map(|u| format!(" (@{u})"))
+            .unwrap_or_default();
+        return body.child(
+            row()
+                .w_full()
+                .gap(space::M)
+                .center_y()
+                .child(
+                    text(format!("Paired with {}{username}", paired.name))
                         .font(theme.text(size::UI, 500.0))
                         .color(theme.fg)
+                        .wrap()
                         .grow(1.0)
                         .min_w(0.0),
-                    )
-                    .child(kit::small_button(
+                )
+                .child(dimmed(
+                    kit::small_button(
                         theme,
                         "prefs-tg-unpair",
                         None,
                         "Unpair",
                         Look::Danger,
                         |s: &mut State| {
-                            s.preferences
-                                .session
-                                .as_mut()
-                                .unwrap()
-                                .telegram
-                                .unpair_confirm = true
+                            if let Some(ses) = s.preferences.session.as_mut() {
+                                ses.telegram.unpair_confirm = true;
+                            }
                         },
-                    )),
-            );
-            if tg.unpair_confirm {
-                let unpair_id = bot_id.clone();
-                inner = inner.child(kit::notice_box(
-                    theme,
-                    "prefs-tg-unpair-box",
-                    Tone::Danger,
-                    col()
-                        .gap(space::S)
-                        .child(
-                            text(format!(
-                                "Unpair {}? They can no longer reach {}.",
-                                paired.name, bot.name
-                            ))
-                            .font(theme.text(size::SMALL, 450.0))
-                            .color(theme.danger)
-                            .wrap()
-                            .w_full(),
-                        )
-                        .child(
-                            row()
-                                .gap(space::S)
-                                .child(kit::small_button(
-                                    theme,
-                                    "prefs-tg-unpair-cancel",
-                                    None,
-                                    "Cancel",
-                                    Look::Quiet,
-                                    |s: &mut State| {
-                                        s.preferences
-                                            .session
-                                            .as_mut()
-                                            .unwrap()
-                                            .telegram
-                                            .unpair_confirm = false
-                                    },
-                                ))
-                                .child(kit::small_button(
-                                    theme,
-                                    "prefs-tg-unpair-confirm",
-                                    None,
-                                    "Confirm unpair",
-                                    Look::Danger,
-                                    move |s: &mut State| {
-                                        s.preferences.session.as_mut().unwrap().telegram.busy =
-                                            true;
-                                        s.preferences.send(Command::UnpairTelegram {
-                                            bot_id: unpair_id.clone(),
-                                        });
-                                    },
-                                )),
-                        ),
-                ));
-            }
-            inner
-        } else {
-            let mut inner = col().w_full().padding(space::L).gap(space::M);
-            if let Some(invite) = &tg_bot.invite {
-                let mut invite_col = col().grow(1.0).min_w(0.0).gap(space::S).child(
-                    text("Send this single-use link to the person, or have them scan the code. They press Start in Telegram.")
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(theme.muted)
+                    ),
+                    busy,
+                )),
+        );
+    }
+    let mut body = body;
+    if let Some(invite) = &bot.invite {
+        body = body.child(invite_link(invite, theme));
+    }
+    let id = bot.bot_id.clone();
+    let mut actions = row().gap(space::S).shrink_by(0.0);
+    if bot.invite.is_some() {
+        let id = id.clone();
+        actions = actions.child(dimmed(
+            kit::small_button(
+                theme,
+                "prefs-tg-cancel-invite",
+                None,
+                "Cancel link",
+                Look::Quiet,
+                move |s: &mut State| {
+                    act(s, Command::CancelInviteTelegram { bot_id: id.clone() });
+                },
+            ),
+            busy,
+        ));
+    }
+    actions = actions.child(dimmed(
+        kit::small_button(
+            theme,
+            "prefs-tg-invite",
+            None,
+            if bot.invite.is_some() {
+                "New link"
+            } else {
+                "Invite"
+            },
+            if bot.invite.is_some() {
+                Look::Quiet
+            } else {
+                Look::Accent
+            },
+            move |s: &mut State| {
+                act(s, Command::InviteTelegram { bot_id: id.clone() });
+            },
+        ),
+        busy || !ready,
+    ));
+    body.child(
+        row()
+            .w_full()
+            .gap(space::M)
+            .center_y()
+            .flex_wrap()
+            .child(
+                text(if bot.invite.is_some() {
+                    "Waiting for them to press Start."
+                } else if ready {
+                    "Nobody is paired yet."
+                } else {
+                    "Connect and switch on the personal bots’ Telegram bot to invite."
+                })
+                .font(theme.text(size::SMALL, 400.0))
+                .color(theme.muted)
+                .wrap()
+                .grow(1.0)
+                .min_w(160.0),
+            )
+            .child(actions),
+    )
+}
+
+fn dimmed(button: El, off: bool) -> El {
+    button.disabled(off).opacity(if off { 0.5 } else { 1.0 })
+}
+
+/// One change at a time: a second press while it runs does nothing.
+fn act(s: &mut State, command: Command) {
+    let Some(ses) = s.preferences.session.as_mut() else {
+        return;
+    };
+    if ses.telegram.busy {
+        return;
+    }
+    ses.telegram.busy = true;
+    ses.telegram.actions += 1;
+    ses.telegram.error = None;
+    s.preferences.send(command);
+}
+
+fn invite_link(invite: &InviteInfo, theme: &Theme) -> El {
+    let url = invite.url.clone();
+    let open = invite.url.clone();
+    let mut words = col()
+        .grow(1.0)
+        .min_w(220.0)
+        .gap(space::S)
+        .child(
+            text("Send this link to the person, or have them scan the code. They press Start in Telegram. To use it yourself, open it on your phone.")
+                .font(theme.text(size::SMALL, 400.0))
+                .color(theme.muted)
+                .wrap()
+                .w_full(),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(space::M)
+                .py(space::S)
+                .radius(radius::M)
+                .fill(theme.fg.alpha(0.05))
+                .child(
+                    text(invite.url.clone())
+                        .font(theme.mono(size::SMALL))
+                        .color(theme.fg)
+                        .selectable(true)
                         .wrap()
                         .w_full(),
-                );
-                invite_col = invite_col.child(
-                    row()
-                        .w_full()
-                        .px(space::M)
-                        .py(space::S)
-                        .radius(radius::M)
-                        .fill(theme.fg.alpha(0.05))
-                        .child(
-                            text(invite.url.clone())
-                                .font(theme.mono(size::SMALL))
-                                .color(theme.fg)
-                                .selectable(true)
-                                .wrap()
-                                .w_full(),
-                        ),
-                );
-                if !invite.qr.is_empty() {
-                    inner = inner.child(
-                        row()
-                            .w_full()
-                            .gap(space::L)
-                            .items_start()
-                            .flex_wrap()
-                            .child(qr_code(&invite.qr))
-                            .child(invite_col),
-                    );
-                } else {
-                    inner = inner.child(invite_col);
-                }
-            }
-            let cancel_id = bot_id.clone();
-            let invite_id = bot_id.clone();
-            let mut actions = row().gap(space::S);
-            if tg_bot.invite.is_some() {
-                actions = actions.child(kit::small_button(
+                ),
+        )
+        .child(
+            row()
+                .gap(space::S)
+                .child(kit::small_button(
                     theme,
-                    "prefs-tg-cancel-invite",
+                    "prefs-tg-copy",
                     None,
-                    "Cancel link",
+                    "Copy",
                     Look::Quiet,
-                    move |s: &mut State| {
-                        s.preferences.session.as_mut().unwrap().telegram.busy = true;
-                        s.preferences.send(Command::CancelInviteTelegram {
-                            bot_id: cancel_id.clone(),
-                        });
+                    move |_: &mut State, tx: &mut Tx| {
+                        tx.copy(url.clone());
                     },
-                ));
-            }
-            actions = actions.child(
-                kit::small_button(
+                ))
+                .child(kit::small_button(
                     theme,
-                    "prefs-tg-invite",
+                    "prefs-tg-open",
                     None,
-                    if tg_bot.invite.is_some() {
-                        "New link"
-                    } else {
-                        "Invite"
+                    "Open in Telegram",
+                    Look::Quiet,
+                    move |_: &mut State, tx: &mut Tx| {
+                        let _ = tx.open_url(&open);
                     },
-                    Look::Accent,
-                    move |s: &mut State| {
-                        s.preferences.session.as_mut().unwrap().telegram.busy = true;
-                        s.preferences.send(Command::InviteTelegram {
-                            bot_id: invite_id.clone(),
-                        });
-                    },
-                )
-                .disabled(tg.busy || !ready)
-                .opacity(if tg.busy || !ready { 0.5 } else { 1.0 }),
-            );
-            inner.child(
-                row()
-                    .w_full()
-                    .gap(space::M)
-                    .center_y()
-                    .child(
-                        text(if tg_bot.invite.is_some() {
-                            "Waiting for them to press Start."
-                        } else if ready {
-                            "Nobody is paired yet."
-                        } else {
-                            "Switch on the personal bots' Telegram bot to invite."
-                        })
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(theme.muted)
-                        .grow(1.0)
-                        .min_w(0.0),
-                    )
-                    .child(actions),
-            )
-        };
-        out = out.child(kit::settings_group(theme, "Person", None, vec![pairing]));
+                )),
+        );
+    if let Some(until) = crate::ui::time::day_of_seconds(invite.expires_at) {
+        words = words.child(
+            text(format!("Works once, until {until}."))
+                .font(theme.text(size::TINY, 400.0))
+                .color(theme.faint),
+        );
     }
-    out
+    let mut out = row().w_full().gap(space::L).items_start().flex_wrap();
+    if !invite.qr.is_empty() {
+        out = out.child(qr_code(&invite.qr));
+    }
+    out.child(words)
+}
+
+/// The web asks before unpairing, in these words.
+pub fn overlay(s: &State, ses: &OpenSession, theme: &Theme) -> Option<El> {
+    if !ses.telegram.unpair_confirm {
+        return None;
+    }
+    let bot = s.bots.iter().find(|b| b.id == ses.bot_id)?;
+    let paired = ses
+        .telegram
+        .status
+        .as_ref()?
+        .bots
+        .iter()
+        .find(|b| b.bot_id == ses.bot_id)?
+        .paired
+        .as_ref()?;
+    let id = bot.id.clone();
+    Some(kit::confirm(
+        theme,
+        Confirm {
+            key: "prefs-tg-unpair-ask",
+            title: "Unpair",
+            message: format!(
+                "Unpair {}? They can no longer reach {}.",
+                paired.name, bot.name
+            ),
+            confirm: "Unpair",
+            busy: ses.telegram.busy,
+            error: None,
+        },
+        |s: &mut State| {
+            if let Some(ses) = s.preferences.session.as_mut() {
+                ses.telegram.unpair_confirm = false;
+            }
+        },
+        move |s: &mut State| {
+            act(s, Command::UnpairTelegram { bot_id: id.clone() });
+            if let Some(ses) = s.preferences.session.as_mut() {
+                ses.telegram.unpair_confirm = false;
+            }
+        },
+    ))
 }
 
 /// Renders the daemon's `invite.qr` string matrix using plain rectangles on a white quiet zone.

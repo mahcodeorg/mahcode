@@ -296,7 +296,7 @@ fn stale_replies_from_previous_opening_are_dropped() {
                 state: "connected".into(),
                 ..Default::default()
             }),
-            connect: false,
+            poll: None,
         },
     );
     h.deliver(
@@ -468,7 +468,7 @@ fn telegram_invite_renders_qr_matrix() {
                 }],
                 ..Default::default()
             }),
-            connect: false,
+            poll: None,
         },
     );
     h.click("prefs-nav-0-5"); // Telegram

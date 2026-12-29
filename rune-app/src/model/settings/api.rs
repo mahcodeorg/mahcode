@@ -1,5 +1,4 @@
 //! HTTP requests for bot preferences. Every write is refused on saved fixture sources.
-//! Tokens passed to Telegram connect are never logged, persisted, or echoed in error messages.
 
 use std::path::Path;
 use std::time::Duration;
@@ -32,23 +31,18 @@ fn read_only() -> Refusal {
     Refusal::unreached("Saved responses are read only.".to_owned())
 }
 
-fn parse_refusal(status: u16, body: &str, redact: Option<&str>) -> Refusal {
+fn parse_refusal(status: u16, body: &str) -> Refusal {
     let value: Value = serde_json::from_str(body).unwrap_or_default();
     let code = value
         .get("error")
         .and_then(Value::as_str)
         .filter(|s| !s.contains(' '))
         .map(str::to_owned);
-    let mut message = ["message", "detail", "error"]
+    let message = ["message", "detail", "error"]
         .iter()
         .find_map(|k| value.get(*k).and_then(Value::as_str))
         .map(str::to_owned)
         .unwrap_or_else(|| format!("The daemon answered {status}"));
-    if let Some(secret) = redact
-        && !secret.is_empty()
-    {
-        message = message.replace(secret, "[redacted]");
-    }
     Refusal {
         status,
         code,
@@ -65,8 +59,7 @@ fn request_json(
     method: &str,
     path: &str,
     body: Option<&Value>,
-    timeout_secs: u64,
-    redact: Option<&str>,
+    timeout_secs: u64
 ) -> Result<(u16, String), Refusal> {
     let url = format!("{}{path}", client.base);
     let timeout = Some(Duration::from_secs(timeout_secs));
@@ -133,12 +126,7 @@ fn request_json(
         _ => return Err(Refusal::unreached(format!("unsupported method {method}"))),
     };
     let mut response = response.map_err(|e| {
-        let mut msg = e.to_string();
-        if let Some(secret) = redact
-            && !secret.is_empty()
-        {
-            msg = msg.replace(secret, "[redacted]");
-        }
+        let msg = e.to_string();
         Refusal::unreached(msg)
     })?;
     let status = response.status().as_u16();
@@ -152,12 +140,11 @@ fn call_json<T: DeserializeOwned>(
     path: &str,
     body: Option<&Value>,
     timeout_secs: u64,
-    what: &str,
-    redact: Option<&str>,
+    what: &str
 ) -> Result<T, Refusal> {
-    let (status, text) = request_json(client, method, path, body, timeout_secs, redact)?;
+    let (status, text) = request_json(client, method, path, body, timeout_secs)?;
     if !(200..300).contains(&status) {
-        return Err(parse_refusal(status, &text, redact));
+        return Err(parse_refusal(status, &text));
     }
     parse_json(&text, what)
 }
@@ -181,7 +168,7 @@ fn daemon(source: &Source) -> Result<&Client, Refusal> {
 pub fn patch_bot(source: &Source, bot_id: &str, patch: &Value) -> Result<Bot, Refusal> {
     let client = daemon(source)?;
     let path = format!("/api/bots/{}", encode(bot_id));
-    call_json(client, "PATCH", &path, Some(patch), 30, "bot", None)
+    call_json(client, "PATCH", &path, Some(patch), 30, "bot")
 }
 
 pub fn delete_bot(source: &Source, bot_id: &str, delete_folder: bool) -> Result<(), Refusal> {
@@ -191,9 +178,9 @@ pub fn delete_bot(source: &Source, bot_id: &str, delete_folder: bool) -> Result<
     } else {
         format!("/api/bots/{}", encode(bot_id))
     };
-    let (status, text) = request_json(client, "DELETE", &path, None, 30, None)?;
+    let (status, text) = request_json(client, "DELETE", &path, None, 30)?;
     if !(200..300).contains(&status) && status != 404 {
-        return Err(parse_refusal(status, &text, None));
+        return Err(parse_refusal(status, &text));
     }
     Ok(())
 }
@@ -210,7 +197,7 @@ pub fn set_bot_private(
     if let Some(name) = confirm_name {
         body["confirm_name"] = Value::String(name.to_owned());
     }
-    call_json(client, "PUT", &path, Some(&body), 90, "bot", None)
+    call_json(client, "PUT", &path, Some(&body), 90, "bot")
 }
 
 pub fn list_permissions(
@@ -224,7 +211,7 @@ pub fn list_permissions(
                 Some(m) => format!("/api/bot-permissions?model={}", encode(m)),
                 None => "/api/bot-permissions".to_owned(),
             };
-            call_json(client, "GET", &path, None, 30, "permissions", None)
+            call_json(client, "GET", &path, None, 30, "permissions")
         }
     }
 }
@@ -234,7 +221,7 @@ pub fn get_access(source: &Source, bot_id: &str) -> Result<BotAccess, Refusal> {
         Source::Fixtures(dir) => fixture_read(dir, &format!("access_{bot_id}"), "{}"),
         Source::Daemon(client) => {
             let path = format!("/api/bots/{}/access", encode(bot_id));
-            call_json(client, "GET", &path, None, 30, "access", None)
+            call_json(client, "GET", &path, None, 30, "access")
         }
     }
 }
@@ -248,7 +235,7 @@ pub fn add_folder(
     let client = daemon(source)?;
     let path = format!("/api/bots/{}/access/folders", encode(bot_id));
     let body = json!({ "path": folder_path, "write": write });
-    call_json(client, "POST", &path, Some(&body), 30, "access", None)
+    call_json(client, "POST", &path, Some(&body), 30, "access")
 }
 
 pub fn remove_folder(source: &Source, bot_id: &str, folder_id: &str) -> Result<BotAccess, Refusal> {
@@ -258,7 +245,7 @@ pub fn remove_folder(source: &Source, bot_id: &str, folder_id: &str) -> Result<B
         encode(bot_id),
         encode(folder_id)
     );
-    call_json(client, "DELETE", &path, None, 30, "access", None)
+    call_json(client, "DELETE", &path, None, 30, "access")
 }
 
 pub fn set_access_send_to(
@@ -269,7 +256,7 @@ pub fn set_access_send_to(
     let client = daemon(source)?;
     let path = format!("/api/bots/{}/access/send-to", encode(bot_id));
     let body = json!({ "bot_id": via_bot_id });
-    call_json(client, "PUT", &path, Some(&body), 30, "access", None)
+    call_json(client, "PUT", &path, Some(&body), 30, "access")
 }
 
 pub fn answer_access_request(
@@ -285,7 +272,7 @@ pub fn answer_access_request(
         encode(request_id)
     );
     let body = json!({ "answer": answer });
-    call_json(client, "POST", &path, Some(&body), 30, "access", None)
+    call_json(client, "POST", &path, Some(&body), 30, "access")
 }
 
 pub fn get_mailbox(source: &Source, bot_id: &str) -> Result<MailboxInfo, Refusal> {
@@ -293,7 +280,7 @@ pub fn get_mailbox(source: &Source, bot_id: &str) -> Result<MailboxInfo, Refusal
         Source::Fixtures(dir) => fixture_read(dir, &format!("mailbox_{bot_id}"), "{}"),
         Source::Daemon(client) => {
             let path = format!("/api/bots/{}/mailbox", encode(bot_id));
-            call_json(client, "GET", &path, None, 30, "mailbox", None)
+            call_json(client, "GET", &path, None, 30, "mailbox")
         }
     }
 }
@@ -306,7 +293,7 @@ pub fn save_mailbox(
     let client = daemon(source)?;
     let path = format!("/api/bots/{}/mailbox", encode(bot_id));
     let body = serde_json::to_value(input).map_err(|e| Refusal::unreached(e.to_string()))?;
-    call_json(client, "PUT", &path, Some(&body), 100, "mailbox", None)
+    call_json(client, "PUT", &path, Some(&body), 100, "mailbox")
 }
 
 pub fn check_mailbox(
@@ -315,7 +302,7 @@ pub fn check_mailbox(
 ) -> Result<(String, Option<MailboxInfo>), Refusal> {
     let client = daemon(source)?;
     let path = format!("/api/bots/{}/mailbox/check", encode(bot_id));
-    let value: Value = call_json(client, "POST", &path, None, 100, "mailbox check", None)?;
+    let value: Value = call_json(client, "POST", &path, None, 100, "mailbox check")?;
     let summary = value
         .get("summary")
         .and_then(Value::as_str)
@@ -337,7 +324,7 @@ pub fn list_schedules(source: &Source, bot_id: &str) -> Result<Vec<Automation>, 
         Source::Fixtures(dir) => fixture_read(dir, &format!("automations_{bot_id}"), "{}")?,
         Source::Daemon(client) => {
             let path = format!("/api/automations?target_bot_id={}", encode(bot_id));
-            call_json(client, "GET", &path, None, 30, "schedules", None)?
+            call_json(client, "GET", &path, None, 30, "schedules")?
         }
     };
     Ok(list
@@ -356,9 +343,7 @@ pub fn create_schedule(source: &Source, input: &AutomationInput) -> Result<Autom
         "/api/automations",
         Some(&body),
         30,
-        "schedule",
-        None,
-    )
+        "schedule")
 }
 
 pub fn update_schedule(
@@ -369,15 +354,15 @@ pub fn update_schedule(
     let client = daemon(source)?;
     let path = format!("/api/automations/{}", encode(id));
     let body = serde_json::to_value(patch).map_err(|e| Refusal::unreached(e.to_string()))?;
-    call_json(client, "PATCH", &path, Some(&body), 30, "schedule", None)
+    call_json(client, "PATCH", &path, Some(&body), 30, "schedule")
 }
 
 pub fn delete_schedule(source: &Source, id: &str) -> Result<(), Refusal> {
     let client = daemon(source)?;
     let path = format!("/api/automations/{}", encode(id));
-    let (status, text) = request_json(client, "DELETE", &path, None, 30, None)?;
+    let (status, text) = request_json(client, "DELETE", &path, None, 30)?;
     if !(200..300).contains(&status) && status != 404 {
-        return Err(parse_refusal(status, &text, None));
+        return Err(parse_refusal(status, &text));
     }
     Ok(())
 }
@@ -385,9 +370,9 @@ pub fn delete_schedule(source: &Source, id: &str) -> Result<(), Refusal> {
 pub fn run_schedule(source: &Source, id: &str) -> Result<(), Refusal> {
     let client = daemon(source)?;
     let path = format!("/api/automations/{}/run", encode(id));
-    let (status, text) = request_json(client, "POST", &path, None, 30, None)?;
+    let (status, text) = request_json(client, "POST", &path, None, 30)?;
     if !(200..300).contains(&status) {
-        return Err(parse_refusal(status, &text, None));
+        return Err(parse_refusal(status, &text));
     }
     Ok(())
 }
@@ -401,9 +386,7 @@ pub fn preview_schedule(source: &Source, schedule: &Value) -> Result<SchedulePre
         "/api/automations/preview",
         Some(&body),
         30,
-        "schedule preview",
-        None,
-    )
+        "schedule preview")
 }
 
 pub fn telegram_status(source: &Source) -> Result<PersonalTelegramStatus, Refusal> {
@@ -415,60 +398,14 @@ pub fn telegram_status(source: &Source) -> Result<PersonalTelegramStatus, Refusa
             "/api/v1/telegram/personal/status",
             None,
             30,
-            "telegram status",
-            None,
-        ),
+            "telegram status"),
     }
-}
-
-pub fn telegram_connect(source: &Source, token: &str) -> Result<PersonalTelegramStatus, Refusal> {
-    let client = daemon(source)?;
-    let body = json!({ "token": token });
-    call_json(
-        client,
-        "POST",
-        "/api/v1/telegram/personal/connect",
-        Some(&body),
-        30,
-        "telegram status",
-        Some(token),
-    )
-}
-
-pub fn telegram_disconnect(source: &Source) -> Result<PersonalTelegramStatus, Refusal> {
-    let client = daemon(source)?;
-    call_json(
-        client,
-        "POST",
-        "/api/v1/telegram/personal/disconnect",
-        None,
-        30,
-        "telegram status",
-        None,
-    )
-}
-
-pub fn telegram_set_enabled(
-    source: &Source,
-    enabled: bool,
-) -> Result<PersonalTelegramStatus, Refusal> {
-    let client = daemon(source)?;
-    let body = json!({ "enabled": enabled });
-    call_json(
-        client,
-        "PUT",
-        "/api/v1/telegram/personal/enabled",
-        Some(&body),
-        30,
-        "telegram status",
-        None,
-    )
 }
 
 pub fn telegram_invite(source: &Source, bot_id: &str) -> Result<PersonalTelegramStatus, Refusal> {
     let client = daemon(source)?;
     let path = format!("/api/v1/telegram/personal/bots/{}/invite", encode(bot_id));
-    call_json(client, "POST", &path, None, 30, "telegram status", None)
+    call_json(client, "POST", &path, None, 30, "telegram status")
 }
 
 pub fn telegram_cancel_invite(
@@ -477,11 +414,11 @@ pub fn telegram_cancel_invite(
 ) -> Result<PersonalTelegramStatus, Refusal> {
     let client = daemon(source)?;
     let path = format!("/api/v1/telegram/personal/bots/{}/invite", encode(bot_id));
-    call_json(client, "DELETE", &path, None, 30, "telegram status", None)
+    call_json(client, "DELETE", &path, None, 30, "telegram status")
 }
 
 pub fn telegram_unpair(source: &Source, bot_id: &str) -> Result<PersonalTelegramStatus, Refusal> {
     let client = daemon(source)?;
     let path = format!("/api/v1/telegram/personal/bots/{}/pairing", encode(bot_id));
-    call_json(client, "DELETE", &path, None, 30, "telegram status", None)
+    call_json(client, "DELETE", &path, None, 30, "telegram status")
 }
