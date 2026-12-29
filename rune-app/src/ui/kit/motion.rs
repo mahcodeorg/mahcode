@@ -3,7 +3,7 @@
 //! Every periodic loop is renderer-owned (`LoopSpec`), so it stops cleanly when the element leaves
 //! the tree and holds a calm static pose under system Reduce Motion.
 
-use rune::{Beat, Color, Easing, El, LoopSpec, Sequence, Spring, Transition, col, el, row, text};
+use rune::{Beat, Color, Curve, Easing, El, LoopSpec, Sequence, Transition, col, el, row, text};
 
 use super::theme::{radius, size, space};
 use super::{Theme, focusable};
@@ -281,12 +281,220 @@ const GATHER_FINISHING: &[Beat] = &[
 ];
 
 const STAGE_IN_FRAMES: &[Beat] = &[
-    Beat::new(0.0).opacity(0.65).translate(0.0, 3.0),
+    Beat::new(0.0).opacity(0.0).translate(0.0, 4.0),
     Beat::new(0.3)
         .opacity(1.0)
         .translate(0.0, 0.0)
         .easing(Easing::EASE_OUT),
 ];
+
+/// Exact sampled pose of one condensing line or block at a given time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CondensePose {
+    pub opacity: f32,
+    pub dy: f32,
+    pub scale_x: f32,
+    pub scale_y: f32,
+}
+
+impl CondensePose {
+    const fn still(opacity: f32) -> Self {
+        Self {
+            opacity,
+            dy: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+        }
+    }
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+fn ease_in_out(t: f32) -> f32 {
+    Easing::EASE_IN_OUT.eval(t.clamp(0.0, 1.0))
+}
+
+fn block_gather(p: f32) -> CondensePose {
+    if p <= 0.35 {
+        CondensePose::still(0.45)
+    } else if p <= 0.75 {
+        let t = ease_in_out((p - 0.35) / 0.40);
+        CondensePose {
+            opacity: lerp(0.45, 1.0, t),
+            dy: 0.0,
+            scale_x: lerp(1.0, 1.06, t),
+            scale_y: lerp(1.0, 1.12, t),
+        }
+    } else {
+        let t = ease_in_out((p - 0.75) / 0.25);
+        CondensePose {
+            opacity: lerp(1.0, 0.45, t),
+            dy: 0.0,
+            scale_x: lerp(1.06, 1.0, t),
+            scale_y: lerp(1.12, 1.0, t),
+        }
+    }
+}
+
+/// Exact pose for line `index` (0..4) at elapsed seconds `t_secs`.
+pub fn condense_line_pose(
+    stage: SummaryStage,
+    index: usize,
+    t_secs: f64,
+    reduced_motion: bool,
+) -> CondensePose {
+    let i = index.min(3);
+    if reduced_motion {
+        return CondensePose::still(match stage {
+            SummaryStage::Waiting => 0.45,
+            SummaryStage::Finishing => 0.12,
+            _ => 0.75,
+        });
+    }
+    match stage {
+        SummaryStage::Waiting => {
+            let p = ((t_secs.max(0.0) % 3.6) / 3.6) as f32;
+            let opacity = if p <= 0.5 {
+                lerp(0.45, 0.20, ease_in_out(p / 0.5))
+            } else {
+                lerp(0.20, 0.45, ease_in_out((p - 0.5) / 0.5))
+            };
+            CondensePose::still(opacity)
+        }
+        SummaryStage::Reading | SummaryStage::Thinking => {
+            let period = if stage == SummaryStage::Reading {
+                2.8
+            } else {
+                4.2
+            };
+            let delay = i as f64 * 0.3;
+            let t = t_secs - delay;
+            if t < 0.0 {
+                return CondensePose::still(0.75);
+            }
+            let p = ((t % period) / period) as f32;
+            let opacity = if p <= 0.25 {
+                lerp(0.40, 1.0, ease_in_out(p / 0.25))
+            } else if p <= 0.60 {
+                lerp(1.0, 0.40, ease_in_out((p - 0.25) / 0.35))
+            } else {
+                0.40
+            };
+            CondensePose::still(opacity)
+        }
+        SummaryStage::Writing => {
+            let drop = (BLOCK_Y + 2.0) - LINES[i].0;
+            let delay = i as f64 * 0.22;
+            let t = t_secs - delay;
+            if t < 0.0 {
+                return CondensePose {
+                    opacity: 0.0,
+                    dy: -3.0,
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                };
+            }
+            let p = ((t % 4.0) / 4.0) as f32;
+            if p <= 0.15 {
+                let e = ease_in_out(p / 0.15);
+                CondensePose {
+                    opacity: lerp(0.0, 0.85, e),
+                    dy: lerp(-3.0, 0.0, e),
+                    scale_x: 1.0,
+                    scale_y: 1.0,
+                }
+            } else if p <= 0.40 {
+                CondensePose::still(0.85)
+            } else if p <= 0.70 {
+                let e = ease_in_out((p - 0.40) / 0.30);
+                CondensePose {
+                    opacity: lerp(0.85, 0.0, e),
+                    dy: lerp(0.0, drop, e),
+                    scale_x: lerp(1.0, 0.6, e),
+                    scale_y: lerp(1.0, 0.5, e),
+                }
+            } else {
+                CondensePose {
+                    opacity: 0.0,
+                    dy: drop,
+                    scale_x: 0.6,
+                    scale_y: 0.5,
+                }
+            }
+        }
+        SummaryStage::Finishing => CondensePose::still(0.12),
+    }
+}
+
+/// Exact pose for the bottom summary block at elapsed seconds `t_secs`.
+pub fn condense_block_pose(stage: SummaryStage, t_secs: f64, reduced_motion: bool) -> CondensePose {
+    if reduced_motion {
+        return CondensePose::still(match stage {
+            SummaryStage::Writing => 0.8,
+            SummaryStage::Finishing => 1.0,
+            _ => 0.3,
+        });
+    }
+    match stage {
+        SummaryStage::Writing => block_gather(((t_secs.max(0.0) % 4.0) / 4.0) as f32),
+        SummaryStage::Finishing => block_gather(((t_secs.max(0.0) % 2.8) / 2.8) as f32),
+        _ => CondensePose::still(0.3),
+    }
+}
+
+/// Exact `slide_in` open fraction (0..=1) at `elapsed_secs` using 300 ms ease-out.
+pub fn slide_in_fraction(elapsed_secs: f64, opening: bool, reduced_motion: bool) -> f32 {
+    if reduced_motion {
+        return if opening { 1.0 } else { 0.0 };
+    }
+    let t = (elapsed_secs / 0.3).clamp(0.0, 1.0) as f32;
+    let eased = Easing::EASE_OUT.eval(t);
+    if opening { eased } else { 1.0 - eased }
+}
+
+/// Convenience alias matching Step 1 naming: `condense(theme, stage, size)`.
+pub fn condense(theme: &Theme, stage: SummaryStage, box_size: f32) -> El {
+    summary_animation(theme, stage, box_size, false)
+}
+
+/// Renders the condensing illustration at an exact timestamp (for deterministic tests & sheets).
+pub fn condense_at(
+    theme: &Theme,
+    stage: SummaryStage,
+    box_size: f32,
+    t_secs: f64,
+    reduced_motion: bool,
+) -> El {
+    let k = box_size / 48.0;
+    let color = if stage == SummaryStage::Waiting {
+        theme.muted
+    } else {
+        theme.accent
+    };
+    let mut frame = el().size(box_size, box_size).shrink_by(0.0);
+    for (i, (y, w)) in LINES.iter().enumerate() {
+        let pose = condense_line_pose(stage, i, t_secs, reduced_motion);
+        frame = frame.child(
+            el().absolute(8.0 * k, (*y + pose.dy) * k)
+                .size(*w * k, 4.0 * k)
+                .radius(2.0 * k)
+                .fill(color)
+                .opacity(pose.opacity)
+                .scale_xy(pose.scale_x, pose.scale_y),
+        );
+    }
+    let bp = condense_block_pose(stage, t_secs, reduced_motion);
+    frame.child(
+        el().absolute(8.0 * k, (BLOCK_Y + bp.dy) * k)
+            .size(32.0 * k, 9.0 * k)
+            .radius(3.0 * k)
+            .fill(color)
+            .opacity(bp.opacity)
+            .scale_xy(bp.scale_x, bp.scale_y),
+    )
+}
 
 /// Message lines folding into one block, matching `SummaryAnimation.tsx` and `.condense-*`.
 pub fn summary_animation(
@@ -391,7 +599,7 @@ pub fn snake_border(
         let border = if danger {
             theme.danger.alpha(0.45)
         } else {
-            theme.border
+            theme.hairline
         };
         return col()
             .key(key)
@@ -403,12 +611,12 @@ pub fn snake_border(
     }
     let stops = [
         (0.0, theme.accent.alpha(0.0)),
-        (0.708, theme.accent.alpha(0.0)),
-        (0.819, theme.accent.alpha(0.25)),
-        (0.967, theme.accent),
+        (255.0 / 360.0, theme.accent.alpha(0.0)),
+        (295.0 / 360.0, theme.accent.alpha(0.25)),
+        (348.0 / 360.0, theme.accent),
         (1.0, theme.accent.alpha(0.0)),
     ];
-    let glow_alpha = if tight_glow { 0.45 } else { 0.55 };
+    let glow_alpha = if tight_glow { 0.60 } else { 0.55 };
     let glow_blur = if tight_glow { 10.0 } else { 24.0 };
     col()
         .key(key)
@@ -416,7 +624,7 @@ pub fn snake_border(
         .padding(1.5)
         .radius(radius::L)
         .clip_rounded(radius::L)
-        .fill(theme.border.alpha(0.5))
+        .fill(theme.hairline)
         .conic_gradient([0.5, 0.5], 0.0, stops)
         .looping(LoopSpec::conic_angle(2.2))
         .shadow(0.0, glow_blur, theme.accent.alpha(glow_alpha))
@@ -492,7 +700,13 @@ pub fn stage_in(
     label
 }
 
-/// Headline text with a calm progress shimmer when `lively` (matching `.shimmer-progress`).
+/// Convenience alias matching Step 1 naming: `shimmer(theme, words, font)`.
+pub fn shimmer(theme: &Theme, words: &str, font: rune::TextStyle) -> El {
+    shimmer_text(theme, "shimmer", words, font, true, theme.fg, false)
+}
+
+/// Headline text with a calm progress shimmer when `lively` (matching `.shimmer-progress` and
+/// `@keyframes shimmer-sweep`: right-to-left `100% -> -150%` over 2.2 s linear).
 pub fn shimmer_text(
     theme: &Theme,
     key: impl Into<String>,
@@ -505,14 +719,17 @@ pub fn shimmer_text(
     let base = text(words.to_owned())
         .key(key.into())
         .font(font)
-        .color(if lively { theme.fg } else { fallback_color })
+        .color(if lively && !reduced_motion {
+            theme.muted
+        } else {
+            fallback_color
+        })
         .truncate()
         .min_w(0.0);
     if !lively || reduced_motion {
         return base;
     }
-    // Render a soft sweeping highlight band clipped across the text container so the shimmer
-    // runs on the compositor at zero view-rebuild cost.
+    // Sweeps right-to-left matching CSS `@keyframes shimmer-sweep` (`100% -> -150%`).
     let sheen = el()
         .absolute(0.0, 0.0)
         .w_full()
@@ -521,13 +738,13 @@ pub fn shimmer_text(
             100.0_f32.to_radians(),
             [
                 (0.0, theme.accent.alpha(0.0)),
-                (0.42, theme.accent.alpha(0.0)),
-                (0.50, theme.accent.alpha(0.35)),
-                (0.58, theme.accent.alpha(0.0)),
+                (0.40, theme.accent.alpha(0.0)),
+                (0.50, theme.accent.alpha(0.45)),
+                (0.60, theme.accent.alpha(0.0)),
                 (1.0, theme.accent.alpha(0.0)),
             ],
         )
-        .looping(LoopSpec::slide(2.2, [-1.0, 0.0], [1.0, 0.0]).easing(Easing::LINEAR));
+        .looping(LoopSpec::slide(2.2, [1.0, 0.0], [-1.5, 0.0]).easing(Easing::LINEAR));
     row()
         .min_w(0.0)
         .clip_rounded(radius::S)
@@ -535,12 +752,14 @@ pub fn shimmer_text(
         .child(sheen)
 }
 
-/// Opens and closes an overview card without making siblings below jump (matching `SlideIn.tsx`).
+/// Opens and closes an overview card without making siblings below jump (matching `SlideIn.tsx`:
+/// 300 ms ease-out height + opacity).
 pub fn slide_in(key: impl Into<String>, visible: bool, child: El) -> El {
+    let anim = Curve::tween(0.3, Easing::EASE_OUT);
     col()
         .key(key.into())
         .w_full()
-        .animated_height_auto(visible, Spring::SMOOTH)
+        .animated_height_auto(visible, anim)
         .opacity(if visible { 1.0 } else { 0.0 })
         .transition(Transition::opacity())
         .clip_rounded(0.0)

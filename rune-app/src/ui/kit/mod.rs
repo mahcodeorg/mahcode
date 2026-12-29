@@ -51,8 +51,10 @@ pub use list::{Row, key_hint, list_row, section_title};
 pub use markdown::{Prose, markdown};
 pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
 pub use motion::{
-    Segment, SummaryStage, WAITING_FOR_SLOT, format_duration, retry_text, segmented, shimmer_text,
-    slide_in, snake_border, spinner_ring, stage_in, stage_sweep, summary_animation,
+    CondensePose, Segment, SummaryStage, WAITING_FOR_SLOT, condense, condense_at,
+    condense_block_pose, condense_line_pose, format_duration, retry_text, segmented, shimmer,
+    shimmer_text, slide_in, slide_in_fraction, snake_border, spinner_ring, stage_in, stage_sweep,
+    summary_animation,
 };
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};

@@ -1,50 +1,47 @@
-//! Gallery samples for the animated compaction & Bot Context kit components in every state.
+//! Gallery "Motion" page showing Step 1 animation building blocks in every state.
 
 use rune::{El, col, row, text};
 
-use super::super::kit::{
-    self, RetryInfo, SUMMARY_STEPS, SummaryProgressProps, SummaryStage, Theme, size, space,
-};
+use super::super::kit::{self, Look, SummaryStage, Theme, size, space};
 use super::{Gallery, section};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum SampleTab {
-    #[default]
-    Live,
-    Reading,
-    History,
-}
+const STAGES: [(SummaryStage, &str); 5] = [
+    (SummaryStage::Waiting, "waiting"),
+    (SummaryStage::Reading, "reading"),
+    (SummaryStage::Thinking, "thinking"),
+    (SummaryStage::Writing, "writing"),
+    (SummaryStage::Finishing, "finishing"),
+];
 
 pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
-    let stages = [
-        (SummaryStage::Waiting, "waiting"),
-        (SummaryStage::Reading, "reading"),
-        (SummaryStage::Thinking, "thinking"),
-        (SummaryStage::Writing, "writing"),
-        (SummaryStage::Finishing, "finishing"),
-    ];
-    let mut anim_row = row().w_full().flex_wrap().gap(space::L);
-    for (stage, label) in stages {
-        anim_row = anim_row.child(
+    let mut row_36 = row().w_full().flex_wrap().gap(space::L).items_end();
+    let mut row_96 = row().w_full().flex_wrap().gap(space::L).items_end();
+    for (stage, label) in STAGES {
+        row_36 = row_36.child(
             col()
                 .items_center()
                 .gap(space::XS)
-                .child(kit::summary_animation(theme, stage, 48.0, reduced_motion))
+                .child(kit::summary_animation(theme, stage, 36.0, reduced_motion))
                 .child(
-                    text(label)
+                    text(format!("{label} · 36"))
+                        .font(theme.text(size::TINY, 450.0))
+                        .color(theme.faint),
+                ),
+        );
+        row_96 = row_96.child(
+            col()
+                .items_center()
+                .gap(space::XS)
+                .child(kit::summary_animation(theme, stage, 96.0, reduced_motion))
+                .child(
+                    text(format!("{label} · 96"))
                         .font(theme.text(size::TINY, 450.0))
                         .color(theme.faint),
                 ),
         );
     }
 
-    let tabs = [
-        kit::Segment::new(SampleTab::Live, "Live"),
-        kit::Segment::new(SampleTab::Reading, "Reading (14)"),
-        kit::Segment::new(SampleTab::History, "History"),
-    ];
-
-    let snakes = row()
+    let borders = row()
         .w_full()
         .flex_wrap()
         .gap(space::M)
@@ -57,140 +54,101 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
                 false,
                 col()
                     .padding(space::M)
+                    .gap(space::XS)
                     .child(kit::shimmer_text(
                         theme,
-                        "g-shimmer",
+                        "g-shimmer-live",
                         "Compacting context…",
                         theme.text(size::SMALL, 550.0),
                         true,
-                        theme.muted,
+                        theme.fg,
                         reduced_motion,
                     ))
                     .child(
-                        row()
-                            .gap(space::S)
-                            .center_y()
-                            .child(kit::spinner_ring(theme, 12.0, theme.accent))
-                            .child(
-                                text("Snake border + shimmer + spinner")
-                                    .font(theme.text(size::TINY, 400.0))
-                                    .color(theme.muted),
-                            ),
+                        text("Lively snake border (2.2s linear)")
+                            .font(theme.text(size::TINY, 400.0))
+                            .color(theme.muted),
                     ),
             )
             .grow(1.0)
-            .min_w(200.0),
+            .min_w(220.0),
         )
         .child(
             kit::snake_border(
                 theme,
-                "g-snake-waiting",
+                "g-snake-calm",
                 false,
                 true,
                 false,
-                col().padding(space::M).child(
-                    text("Waiting (calm border)")
-                        .font(theme.text(size::SMALL, 500.0))
-                        .color(theme.muted),
-                ),
+                col()
+                    .padding(space::M)
+                    .gap(space::XS)
+                    .child(
+                        text("Calm hairline border")
+                            .font(theme.text(size::SMALL, 550.0))
+                            .color(theme.muted),
+                    )
+                    .child(
+                        text("Same outer size, no movement")
+                            .font(theme.text(size::TINY, 400.0))
+                            .color(theme.faint),
+                    ),
             )
             .grow(1.0)
-            .min_w(180.0),
-        )
-        .child(
-            kit::snake_border(
-                theme,
-                "g-snake-danger",
-                false,
-                true,
-                true,
-                col().padding(space::M).child(
-                    text("Failed (danger border)")
-                        .font(theme.text(size::SMALL, 500.0))
-                        .color(theme.danger),
-                ),
-            )
-            .grow(1.0)
-            .min_w(180.0),
+            .min_w(220.0),
         );
 
-    let writing_card = kit::summary_progress_card(
-        theme,
-        SummaryProgressProps {
-            key: "g-summary-writing",
-            headline: "Summarizing the chat for the new model",
-            stage: SummaryStage::Writing,
-            elapsed_ms: Some(24_000),
-            words: 340,
-            retry: None,
-            steps: SUMMARY_STEPS,
-            hint: "Messages wait until it is done.",
-            footnote: "The chat is locked until this finishes.",
-            error: None,
-            reduced_motion,
-        },
-        Some(("Cancel", |_: &mut Gallery| {})),
-    );
+    let slide_demo = col()
+        .w_full()
+        .gap(space::S)
+        .child(row().w_full().child(kit::small_button(
+            theme,
+            "g-slide-toggle",
+            None,
+            if g.motion_slide_open {
+                "Hide slide_in card"
+            } else {
+                "Show slide_in card"
+            },
+            Look::Quiet,
+            |g: &mut Gallery| g.motion_slide_open = !g.motion_slide_open,
+        )))
+        .child(kit::slide_in(
+            "g-slide-card",
+            g.motion_slide_open,
+            kit::card(theme).padding(space::M).child(
+                text("Smooth 300 ms ease-out slide_in card. Content stays mounted while closing.")
+                    .font(theme.text(size::SMALL, 400.0))
+                    .color(theme.muted)
+                    .wrap(),
+            ),
+        ));
 
-    let retry_card = kit::summary_progress_card(
-        theme,
-        SummaryProgressProps {
-            key: "g-summary-retry",
-            headline: "Summarizing the chat for the new model",
-            stage: SummaryStage::Reading,
-            elapsed_ms: Some(12_000),
-            words: 0,
-            retry: Some(RetryInfo {
-                attempt: 2,
-                max_retries: 5,
-                retry_in_seconds: 8,
-                error: "Rate limited",
-            }),
-            steps: SUMMARY_STEPS,
-            hint: "Messages wait until it is done.",
-            footnote: "The chat is locked until this finishes.",
-            error: None,
+    let (active_stage, active_label) = STAGES[g.motion_stage_index % STAGES.len()];
+    let stage_demo = row()
+        .w_full()
+        .gap(space::M)
+        .center_y()
+        .child(kit::small_button(
+            theme,
+            "g-stage-next",
+            None,
+            "Next stage_in",
+            Look::Quiet,
+            |g: &mut Gallery| g.motion_stage_index = (g.motion_stage_index + 1) % STAGES.len(),
+        ))
+        .child(kit::stage_in(
+            theme,
+            format!("g-stage-{}", active_stage.as_str()),
+            &format!("Stage: {active_label}"),
+            size::SMALL,
+            theme.fg,
             reduced_motion,
-        },
-        None::<(&str, fn(&mut Gallery))>,
-    );
+        ));
 
-    let error_card = kit::summary_progress_card(
-        theme,
-        SummaryProgressProps {
-            key: "g-summary-error",
-            headline: "Summarizing the chat for the new model",
-            stage: SummaryStage::Reading,
-            elapsed_ms: None,
-            words: 0,
-            retry: None,
-            steps: SUMMARY_STEPS,
-            hint: "",
-            footnote: "",
-            error: Some("The compactor model returned an empty response."),
-            reduced_motion,
-        },
-        Some(("Dismiss", |_: &mut Gallery| {})),
-    );
-
-    let _ = g;
     section(
         theme,
-        "Motion, borders & summary progress",
-        vec![
-            anim_row,
-            kit::segmented(
-                theme,
-                "g-segmented",
-                "Gallery tabs",
-                &tabs,
-                SampleTab::Live,
-                |_: &mut Gallery, _| {},
-            ),
-            snakes,
-            writing_card,
-            retry_card,
-            error_card,
-        ],
+        "Motion",
+        vec![row_36, row_96, borders, slide_demo, stage_demo],
     )
 }

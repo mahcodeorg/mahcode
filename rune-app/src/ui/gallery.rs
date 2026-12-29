@@ -7,7 +7,7 @@ use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, row, text};
 
 use super::kit::{self, Card, Disclosure, Prose, Theme, Tone, avatar, icons, size, space};
 
-mod motion;
+pub mod motion;
 mod panels;
 mod picks;
 mod settings;
@@ -24,6 +24,8 @@ pub struct Gallery {
     filter: TextEdit,
     picks: Picks,
     settings: settings::SettingsSamples,
+    pub motion_slide_open: bool,
+    pub motion_stage_index: usize,
 }
 
 impl Gallery {
@@ -32,6 +34,7 @@ impl Gallery {
             filled: TextEdit::new(
                 "Water the ferns on Monday.\nThen repot the basil\nand tell me what is left.",
             ),
+            motion_slide_open: true,
             ..Gallery::default()
         }
     }
