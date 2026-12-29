@@ -29,7 +29,7 @@ pub const NARROW: f32 = 700.0;
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let toasted = s.expire_toast(clock, tx);
-    let diffed = s.diff_ui.cache.borrow_mut().drain();
+    let diffed = s.diff_ui.poll(clock);
     toasted || diffed
 }
 

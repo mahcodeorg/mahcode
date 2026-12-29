@@ -41,6 +41,7 @@ fn make_card(
         replace_all: parsed.replace_all,
         stats: parsed.stats,
         files,
+        hint_path: None,
         output: output.map(str::to_owned),
         raw_args,
     }
@@ -209,6 +210,7 @@ pub fn build_samples() -> Vec<DiffCardData> {
             replace_all: false,
             stats: DiffStats::default(),
             files: vec![empty_file],
+            hint_path: None,
             output: Some("No changes needed".to_owned()),
             raw_args: serde_json::to_string_pretty(&json!({
                 "path": "src/empty.rs",

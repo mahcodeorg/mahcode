@@ -74,10 +74,11 @@ impl DiffsSamples {
                 touch: false,
                 show_all_badge: !is_narrow,
                 placeholder_rows: None,
+                hide_stats: false,
             },
             move |state: &mut M| map_mut(state).toggle_open(idx),
             move |state: &mut M| map_mut(state).toggle_raw(idx),
-            move |state: &mut M, file_idx| map_mut(state).expand_file(idx, file_idx),
+            move |state: &mut M, file_idx, _| map_mut(state).expand_file(idx, file_idx),
         )
     }
 

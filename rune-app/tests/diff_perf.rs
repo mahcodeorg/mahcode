@@ -38,6 +38,7 @@ fn make_write_card(key: &str, lines: usize) -> DiffCardData {
             .iter()
             .map(PreparedFileDiff::from_model)
             .collect(),
+        hint_path: None,
         output: Some(format!("Wrote {lines} lines")),
         raw_args: "{}".to_owned(),
     }
@@ -59,10 +60,11 @@ fn bench_view(state: &BenchState, cx: &mut Cx<BenchState>) -> El {
                 touch: false,
                 show_all_badge: true,
                 placeholder_rows: None,
+                hide_stats: false,
             },
             |_: &mut BenchState| {},
             |_: &mut BenchState| {},
-            |_: &mut BenchState, _| {},
+            |_: &mut BenchState, _, _| {},
         ));
     }
     col().w_full().h_full().fill(theme.canvas).child(

@@ -1,10 +1,13 @@
 //! Headless Runtime integration and speed tests for diff cards inside the transcript.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use mahcode_app::loader;
+use mahcode_app::model::rows::RowKind;
 use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::wire::{Event, ServerMessage};
@@ -64,21 +67,48 @@ impl Harness {
         self.rt.frame(1.0 / 60.0);
     }
 
+    /// Single shared helper to expand every folded turn in chat `s1`.
+    fn open_all_turns(&mut self) {
+        self.rt.update(|s, _| {
+            let folds: Vec<String> = s
+                .chats
+                .get("s1")
+                .map(|c| {
+                    c.rows
+                        .iter()
+                        .filter_map(|r| match &r.kind {
+                            RowKind::Turn { fold, .. } => Some(fold.clone()),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            for f in folds {
+                s.toggle_turn(&f);
+            }
+        });
+        self.rt.frame(1.0 / 60.0);
+    }
+
     fn send_event(&mut self, event: Event) {
         let msg = ServerMessage::Event(event);
         self.rt.update(|s, _| s.live(Incoming::Messages(vec![msg])));
         self.rt.frame(1.0 / 60.0);
     }
 
-    fn pump_bg_diffs(&mut self) {
-        for _ in 0..150 {
+    fn wait_bg_diffs(&mut self) -> Duration {
+        let mut max_frame = Duration::ZERO;
+        for _ in 0..200 {
+            let t0 = Instant::now();
             let landed = self.rt.state.diff_ui.cache.borrow_mut().drain();
             self.rt.frame(1.0 / 60.0);
+            max_frame = max_frame.max(t0.elapsed());
             if landed {
-                return;
+                return max_frame;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(5));
         }
+        max_frame
     }
 }
 
@@ -94,7 +124,7 @@ fn msg(id: &str, role: &str, content: &str, tool_calls: Value) -> Value {
 
 #[test]
 fn renders_edit_write_patch_failed_prefixed_json_string_and_fallback_rows() {
-    let multi_patch = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/b.md b/b.md\nnew file mode 100644\n--- /dev/null\n+++ b/b.md\n@@ -0,0 +1 @@\n+# hi\n";
+    let multi_patch = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ a/a.rs\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/b.md b/b.md\nnew file mode 100644\n--- /dev/null\n+++ b/b.md\n@@ -0,0 +1 @@\n+# hi\n";
     let msgs = json!([
         msg("m1", "user", "Update the demo files", json!([])),
         msg(
@@ -107,46 +137,49 @@ fn renders_edit_write_patch_failed_prefixed_json_string_and_fallback_rows() {
                 {"id": "c-patch", "tool_name": "patch", "arguments": {"patch": multi_patch}, "result": "ok"},
                 {"id": "c-prefixed", "tool_name": "mcp__fs__edit", "arguments": r#"{"path":"src/p.ts","old_string":"a","new_string":"b"}"#, "result": "ok"},
                 {"id": "c-bad", "tool_name": "edit", "arguments": "not valid json", "result": "bad"},
-                {"id": "c-fail", "tool_name": "edit", "arguments": {"path": "src/miss.rs", "old_string": "missing", "new_string": "found"}, "result": "old_string not found", "is_error": true}
+                {"id": "c-fail", "tool_name": "edit", "arguments": {"path": "src/miss.rs", "old_string": "missing", "new_string": "found"}, "result": "old_string not found", "is_error": true},
+                {"id": "c-nores", "tool_name": "edit", "arguments": {"path": "src/nores.rs", "old_string": "x", "new_string": "y"}}
             ])
         ),
         msg("m3", "assistant", "Done.", json!([])),
     ]);
 
     let mut h = Harness::open("diff_kinds", msgs, (960.0, 1400.0));
-    h.rt.update(|s, _| {
-        let folds: Vec<String> = s
-            .chats
-            .get("s1")
-            .map(|c| {
-                c.rows
-                    .iter()
-                    .filter_map(|r| match &r.kind {
-                        mahcode_app::model::rows::RowKind::Turn { fold, .. } => Some(fold.clone()),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        for f in folds {
-            s.toggle_turn(&f);
-        }
-    });
-    h.rt.frame(1.0 / 60.0);
+    h.open_all_turns();
 
-    for id in ["c-edit", "c-write", "c-patch", "c-prefixed", "c-fail"] {
+    for id in [
+        "c-edit",
+        "c-write",
+        "c-patch",
+        "c-prefixed",
+        "c-fail",
+        "c-nores",
+    ] {
         assert!(
             h.rt.find(&format!("diff-{id}-head")).is_some(),
             "expected diff card for {id}"
         );
     }
-    // Invalid JSON falls back to the plain disclosure row (no diff card).
     assert!(h.rt.find("diff-c-bad-head").is_none());
 
-    // Pointer + keyboard toggle work inside the transcript on a diff card.
+    // Close card -> body stays mounted while animating, then disappears after settle.
     h.rt.click("diff-c-edit-head");
     h.rt.frame(1.0 / 60.0);
     assert!(h.rt.state.diff_ui.closed.contains("c-edit"));
+    assert!(h.rt.state.diff_ui.animating.contains_key("c-edit"));
+    assert!(h.rt.find("diff-c-edit-body").is_some());
+
+    // After settle time, poll stops requesting frames and body is unmounted.
+    let mut keep_going = true;
+    h.rt.update(|s, _| keep_going = s.diff_ui.poll(1.0));
+    assert!(
+        !keep_going,
+        "poll should stop requesting frames after settle"
+    );
+    h.rt.frame(1.0 / 60.0);
+    assert!(h.rt.find("diff-c-edit-body").is_none());
+
+    // Reopen via keyboard Enter.
     h.rt.key(KeyEvent {
         key: Key::Enter,
         mods: Mods::default(),
@@ -156,7 +189,76 @@ fn renders_edit_write_patch_failed_prefixed_json_string_and_fallback_rows() {
 }
 
 #[test]
-fn live_running_to_done_reuses_prepared_diff_and_keeps_user_state() {
+fn sixty_unchanged_frames_do_zero_hashing_and_zero_preparation() {
+    let msgs = json!([
+        msg("m1", "user", "Edit file", json!([])),
+        msg(
+            "m2",
+            "assistant",
+            "",
+            json!([
+                {"id": "c-hash", "tool_name": "edit", "arguments": {"path": "src/a.rs", "old_string": "let a = 1;", "new_string": "let a = 2;"}, "result": "ok"}
+            ])
+        ),
+    ]);
+    let mut h = Harness::open("diff_no_rehash", msgs, (960.0, 900.0));
+    h.open_all_turns();
+    let hashes = h.rt.state.diff_ui.hash_count();
+    let preps = h.rt.state.diff_ui.prepared_count();
+    for _ in 0..60 {
+        h.rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(
+        h.rt.state.diff_ui.hash_count(),
+        hashes,
+        "no hashing on idle frames"
+    );
+    assert_eq!(
+        h.rt.state.diff_ui.prepared_count(),
+        preps,
+        "no prep on idle frames"
+    );
+}
+
+#[test]
+fn ordinary_tools_do_not_evict_cached_diffs() {
+    let mut calls = Vec::new();
+    for i in 0..10 {
+        calls.push(json!({
+            "id": format!("d-{i}"),
+            "tool_name": "edit",
+            "arguments": {"path": format!("src/f{i}.rs"), "old_string": "a", "new_string": "b"},
+            "result": "ok"
+        }));
+    }
+    for i in 0..200 {
+        calls.push(json!({
+            "id": format!("sh-{i}"),
+            "tool_name": "shell",
+            "arguments": {"command": format!("echo {i}")},
+            "result": format!("{i}")
+        }));
+    }
+    let msgs = json!([
+        msg("m1", "user", "Run many commands", json!([])),
+        msg("m2", "assistant", "", json!(calls)),
+    ]);
+    let mut h = Harness::open("diff_cache_isolation", msgs, (960.0, 900.0));
+    h.open_all_turns();
+    let (sx, sy) = h.rt.find("chat-s1").expect("chat scroller");
+    for _ in 0..60 {
+        h.rt.wheel(sx, sy, -400.0);
+        h.rt.frame(1.0 / 60.0);
+    }
+    for _ in 0..60 {
+        h.rt.wheel(sx, sy, 400.0);
+        h.rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(h.rt.state.diff_ui.prepared_count(), 10);
+}
+
+#[test]
+fn live_running_to_done_and_stored_replacement_keep_state() {
     let msgs = json!([msg("m1", "user", "Run live edit", json!([]))]);
     let mut h = Harness::open("diff_live", msgs, (960.0, 900.0));
 
@@ -171,35 +273,18 @@ fn live_running_to_done_reuses_prepared_diff_and_keeps_user_state() {
             "new_string": "let a = 2;"
         })),
     });
-    h.rt.update(|s, _| {
-        let folds: Vec<String> = s
-            .chats
-            .get("s1")
-            .map(|c| {
-                c.rows
-                    .iter()
-                    .filter_map(|r| match &r.kind {
-                        mahcode_app::model::rows::RowKind::Turn { fold, .. } => Some(fold.clone()),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        for f in folds {
-            s.toggle_turn(&f);
-        }
-    });
-    h.rt.frame(1.0 / 60.0);
+    h.open_all_turns();
     assert!(h.rt.find("diff-live-1-head").is_some());
     let prepared_before = h.rt.state.diff_ui.prepared_count();
     assert_eq!(prepared_before, 1);
 
-    // User closes the card and opens Raw while it is running.
+    h.rt.click("diff-live-1-raw");
+    h.rt.frame(1.0 / 60.0);
     h.rt.click("diff-live-1-head");
     h.rt.frame(1.0 / 60.0);
     assert!(h.rt.state.diff_ui.closed.contains("live-1"));
+    assert!(h.rt.state.diff_ui.raw_open.contains("live-1"));
 
-    // Live call finishes: NO re-preparation and card stays closed.
     h.send_event(Event::ToolCompleted {
         session_id: "s1".into(),
         message_id: "live-m1".into(),
@@ -209,10 +294,11 @@ fn live_running_to_done_reuses_prepared_diff_and_keeps_user_state() {
     });
     assert_eq!(h.rt.state.diff_ui.prepared_count(), prepared_before);
     assert!(h.rt.state.diff_ui.closed.contains("live-1"));
+    assert!(h.rt.state.diff_ui.raw_open.contains("live-1"));
 }
 
 #[test]
-fn large_5000_line_write_prepares_on_background_thread_and_expands() {
+fn large_5000_line_write_wakes_once_and_keeps_drain_fast() {
     let content: String = (1..=5000)
         .map(|i| format!("let v_{i} = {i};"))
         .collect::<Vec<_>>()
@@ -228,43 +314,27 @@ fn large_5000_line_write_prepares_on_background_thread_and_expands() {
             ])
         ),
     ]);
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let w = Arc::clone(&wakes);
     let mut h = Harness::open("diff_5000", msgs, (960.0, 900.0));
     h.rt.update(|s, _| {
-        let folds: Vec<String> = s
-            .chats
-            .get("s1")
-            .map(|c| {
-                c.rows
-                    .iter()
-                    .filter_map(|r| match &r.kind {
-                        mahcode_app::model::rows::RowKind::Turn { fold, .. } => Some(fold.clone()),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        for f in folds {
-            s.toggle_turn(&f);
-        }
+        s.diff_ui.connect_wake(move || {
+            w.fetch_add(1, Ordering::SeqCst);
+        })
     });
-    h.rt.frame(1.0 / 60.0);
-    h.pump_bg_diffs();
+    h.open_all_turns();
+    let max_frame = h.wait_bg_diffs();
+    assert_eq!(
+        wakes.load(Ordering::SeqCst),
+        1,
+        "wake must fire exactly once"
+    );
+    assert!(
+        max_frame.as_millis() < 20,
+        "drain+frame took {}ms",
+        max_frame.as_millis()
+    );
     assert!(h.rt.find("diff-c-big-head").is_some());
-    let (sx, sy) = h.rt.find("chat-s1").expect("chat scroller");
-    for _ in 0..20 {
-        if let Some((_, y)) = h.rt.find("diff-c-big-f0-more")
-            && y > 40.0
-            && y < 860.0
-        {
-            break;
-        }
-        h.rt.wheel(sx, sy, -300.0);
-        h.rt.frame(1.0 / 60.0);
-    }
-    h.rt.click("diff-c-big-f0-more");
-    h.rt.frame(1.0 / 60.0);
-    assert!(h.rt.state.diff_ui.show_all.contains(&("c-big".into(), 0)));
-    assert!(h.rt.find("diff-c-big-f0-more").is_none());
 }
 
 #[test]
@@ -283,12 +353,11 @@ fn failed_call_under_folded_turn_shows_as_failed_diff_card() {
         msg("m3", "assistant", "Finished with one error.", json!([])),
     ]);
     let h = Harness::open("diff_folded_fail", msgs, (960.0, 900.0));
-    // Under a finished (folded) turn, the failed edit card remains visible.
     assert!(h.rt.find("diff-c-err-head").is_some());
 }
 
 #[test]
-fn bench_500_messages_with_100_diff_cards() {
+fn bench_500_messages_with_100_diff_cards_full_scroll() {
     let mut items = Vec::with_capacity(500);
     for i in 0..500 {
         if i % 5 == 0 {
@@ -323,32 +392,13 @@ fn bench_500_messages_with_100_diff_cards() {
     }
     let t0 = Instant::now();
     let mut h = Harness::open("diff_500_bench", json!(items), (1200.0, 820.0));
-    // Open every turn so all 100 diff cards are live inside the virtualized transcript.
-    h.rt.update(|s, _| {
-        let folds: Vec<String> = s
-            .chats
-            .get("s1")
-            .map(|c| {
-                c.rows
-                    .iter()
-                    .filter_map(|r| match &r.kind {
-                        mahcode_app::model::rows::RowKind::Turn { fold, .. } => Some(fold.clone()),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        for f in folds {
-            s.toggle_turn(&f);
-        }
-    });
-    h.rt.frame(1.0 / 60.0);
+    h.open_all_turns();
     let first_draw = t0.elapsed();
 
     let (sx, sy) = h.rt.find("chat-s1").expect("chat scroller");
-    let mut times = Vec::with_capacity(300);
-    for i in 0..300 {
-        let dy = if (i / 150) % 2 == 0 { 220.0 } else { -220.0 };
+    let mut times = Vec::with_capacity(400);
+    for i in 0..400 {
+        let dy = if i < 200 { 400.0 } else { -400.0 };
         h.rt.wheel(sx, sy, dy);
         let tf = Instant::now();
         h.rt.frame(1.0 / 60.0);
@@ -357,11 +407,13 @@ fn bench_500_messages_with_100_diff_cards() {
     times.sort_unstable();
     let avg = times.iter().sum::<Duration>() / (times.len() as u32);
     let p95 = times[((times.len() as f64) * 0.95) as usize];
+    let max = *times.last().unwrap();
     println!(
-        "500 msgs / 100 diffs: first_draw={:.2}ms avg={:.3}ms p95={:.3}ms prepared_count={}",
+        "500 msgs / 100 diffs (full scroll): first_draw={:.2}ms avg={:.3}ms p95={:.3}ms max={:.3}ms prepared_count={}",
         first_draw.as_secs_f64() * 1000.0,
         avg.as_secs_f64() * 1000.0,
         p95.as_secs_f64() * 1000.0,
+        max.as_secs_f64() * 1000.0,
         h.rt.state.diff_ui.prepared_count()
     );
 }

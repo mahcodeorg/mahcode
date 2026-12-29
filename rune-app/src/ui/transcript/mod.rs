@@ -1,7 +1,7 @@
 //! One transcript row: which view a row kind gets.
 
 mod cards;
-pub mod diff_card;
+pub mod diff;
 mod tool;
 
 use chrono::NaiveDate;

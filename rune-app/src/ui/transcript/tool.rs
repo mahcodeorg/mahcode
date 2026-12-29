@@ -82,7 +82,7 @@ pub fn view(
     open: bool,
     narrow: bool,
 ) -> El {
-    if let Some(card) = super::diff_card::try_view(s, theme, key, call, running, narrow) {
+    if let Some(card) = super::diff::try_view(s, theme, key, call, running, narrow) {
         return card;
     }
     let mark = if call.is_error {

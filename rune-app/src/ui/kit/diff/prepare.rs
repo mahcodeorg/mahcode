@@ -2,7 +2,7 @@
 //! syntax highlights once per file change so redraws never repeat diffing or lexing.
 
 use std::ops::Range;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use rune::Span;
 use rune_kit::syntax::{Highlighter, Paint, Syntax, lang_for_path};
@@ -41,14 +41,14 @@ pub enum PreparedRow {
         word_ranges: Vec<(usize, usize)>,
         /// Byte ranges in `display_text` with syntax token kinds.
         tokens: Vec<TokenRun>,
-        /// Pre-resolved Rune spans for dark and light themes (zero per-frame allocation).
-        spans_dark: Rc<[Span]>,
-        spans_light: Rc<[Span]>,
+        /// Pre-resolved Rune spans for dark and light themes (Send + Sync, zero per-frame alloc).
+        spans_dark: Arc<[Span]>,
+        spans_light: Arc<[Span]>,
     },
 }
 
 /// Immutable, precomputed representation of one file's diff rows.
-/// Wrap in `Rc<PreparedFileDiff>` so every frame reuses the same allocation.
+/// Wrap in `Arc<PreparedFileDiff>` so background threads can build it and every frame reuses it.
 #[derive(Clone, Debug)]
 pub struct PreparedFileDiff {
     pub path: String,
@@ -64,7 +64,7 @@ pub struct PreparedFileDiff {
 
 impl PreparedFileDiff {
     /// Builds and caches rows, word marks, and per-side syntax highlights for `file`.
-    pub fn from_model(file: &FileDiffModel) -> Rc<PreparedFileDiff> {
+    pub fn from_model(file: &FileDiffModel) -> Arc<PreparedFileDiff> {
         let lang = lang_for_path(&file.path);
         let all_lines: Vec<DiffLine> = file
             .hunks
@@ -147,7 +147,7 @@ impl PreparedFileDiff {
                     DiffKind::Del => (Some(dark_palette.del_word), Some(light_palette.del_word)),
                     DiffKind::Context => (None, None),
                 };
-                let spans_dark: Rc<[Span]> = build_line_spans(
+                let spans_dark: Arc<[Span]> = build_line_spans(
                     &display_text,
                     &tokens,
                     &word_ranges,
@@ -155,7 +155,7 @@ impl PreparedFileDiff {
                     &dark_palette,
                 )
                 .into();
-                let spans_light: Rc<[Span]> = build_line_spans(
+                let spans_light: Arc<[Span]> = build_line_spans(
                     &display_text,
                     &tokens,
                     &word_ranges,
@@ -194,7 +194,7 @@ impl PreparedFileDiff {
             0
         };
 
-        Rc::new(PreparedFileDiff {
+        Arc::new(PreparedFileDiff {
             path: file.path.clone(),
             status: file.status,
             line_numbers: file.line_numbers,

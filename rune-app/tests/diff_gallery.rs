@@ -184,6 +184,7 @@ fn closed_cards_build_no_diff_rows_and_opening_one_builds_only_that_one() {
                 .iter()
                 .map(PreparedFileDiff::from_model)
                 .collect(),
+            hint_path: None,
             output: None,
             raw_args: "{}".to_owned(),
         }
@@ -204,10 +205,11 @@ fn closed_cards_build_no_diff_rows_and_opening_one_builds_only_that_one() {
                     touch: false,
                     show_all_badge: true,
                     placeholder_rows: None,
+                    hide_stats: false,
                 },
                 move |st: &mut State| st.open[i] = !st.open[i],
                 |_: &mut State| {},
-                |_: &mut State, _| {},
+                |_: &mut State, _, _| {},
             ));
         }
         c

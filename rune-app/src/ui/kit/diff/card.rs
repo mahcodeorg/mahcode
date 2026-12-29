@@ -1,22 +1,23 @@
 //! Collapsible diff card matching `frontend/src/components/session/tools/DiffToolCard.tsx`.
 
 use std::f32::consts::FRAC_PI_2;
-use std::rc::Rc;
+use std::sync::Arc;
 
-use rune::{El, IntoPressHandler, Spring, col, el, row, text};
+use rune::{El, IntoPressHandler, Spring, Tx, col, el, row, text};
 
 use crate::model::diff::{DiffStats, DiffVerb, FileStatus, short_path};
 
 use super::super::theme::{radius, size, space};
 use super::super::{Theme, dot, focusable, icons};
 use super::prepare::PreparedFileDiff;
-use super::view::{DiffViewProps, ROW_HEIGHT, diff_view};
+use super::view::{DIFF_PREVIEW_ROWS, DiffViewProps, ROW_HEIGHT, diff_view};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffCardStatus {
     Running,
     Done,
     Failed,
+    NoResult,
 }
 
 #[derive(Clone)]
@@ -26,7 +27,9 @@ pub struct DiffCardData {
     pub status: DiffCardStatus,
     pub replace_all: bool,
     pub stats: DiffStats,
-    pub files: Vec<Rc<PreparedFileDiff>>,
+    pub files: Vec<Arc<PreparedFileDiff>>,
+    /// Shown in the header while `files` is still being prepared in the background.
+    pub hint_path: Option<String>,
     pub output: Option<String>,
     pub raw_args: String,
 }
@@ -81,6 +84,7 @@ fn status_icon(theme: &Theme, status: DiffCardStatus) -> El {
         DiffCardStatus::Running => dot(theme.working, 6.0).label("Running"),
         DiffCardStatus::Done => icons::view(&icons::TICK, 14.0, theme.success),
         DiffCardStatus::Failed => icons::view(&icons::CLOSE, 14.0, theme.danger),
+        DiffCardStatus::NoResult => dot(theme.faint, 6.0).label("No result"),
     }
 }
 
@@ -96,8 +100,10 @@ pub struct DiffCardView<'a> {
     pub touch: bool,
     /// When false (below 640 px), the `"all"` badge for `replace_all` is hidden.
     pub show_all_badge: bool,
-    /// If set, displays a placeholder of this estimated row height while a large diff prepares.
+    /// If set, displays a placeholder matching the final preview height while preparing.
     pub placeholder_rows: Option<usize>,
+    /// Hide `+N −M` counts while the background diff is still being prepared.
+    pub hide_stats: bool,
 }
 
 /// Renders a collapsible diff card with animated height and rotating chevron.
@@ -106,7 +112,7 @@ pub fn diff_card<S, M, N>(
     view: DiffCardView<'_>,
     on_toggle: impl IntoPressHandler<M>,
     on_toggle_raw: impl IntoPressHandler<N>,
-    on_show_more: impl Fn(&mut S, usize) + Clone + 'static,
+    on_show_more: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
 ) -> El
 where
     S: 'static,
@@ -116,10 +122,12 @@ where
     let multi = data.files.len() > 1;
     let header_path = if multi {
         format!("{} files", data.files.len())
+    } else if let Some(first) = data.files.first() {
+        short_path(&first.path)
     } else {
-        data.files
-            .first()
-            .map(|f| short_path(&f.path))
+        data.hint_path
+            .as_deref()
+            .map(short_path)
             .unwrap_or_default()
     };
     let min_h = 44.0;
@@ -196,9 +204,10 @@ where
         icons::view(&icons::CHEVRON_RIGHT, 16.0, theme.faint)
     };
 
-    header = header
-        .child(diff_stats_badge(theme, data.stats))
-        .child(chevron);
+    if !view.hide_stats {
+        header = header.child(diff_stats_badge(theme, data.stats));
+    }
+    header = header.child(chevron);
 
     let frame = col()
         .key(data.key.clone())
@@ -253,9 +262,16 @@ where
     }
 
     if let Some(rows_est) = view.placeholder_rows {
-        let est_h = (rows_est as f32 * ROW_HEIGHT + 4.0).max(36.0);
+        let shown = rows_est.min(DIFF_PREVIEW_ROWS);
+        let more_h = if rows_est > DIFF_PREVIEW_ROWS {
+            36.0
+        } else {
+            0.0
+        };
+        let est_h = (shown as f32 * ROW_HEIGHT + 4.0 + more_h).max(36.0);
         body = body.child(
-            el().w_full()
+            el().key(format!("{}-pending", data.key))
+                .w_full()
                 .h(est_h)
                 .radius(8.0)
                 .fill(theme.canvas)
@@ -299,7 +315,7 @@ where
                     show_all,
                     dimmed: is_error,
                 },
-                move |state: &mut S| cb(state, i),
+                move |state: &mut S, tx: &mut Tx| cb(state, i, tx),
             ));
             body = body.child(block);
         }

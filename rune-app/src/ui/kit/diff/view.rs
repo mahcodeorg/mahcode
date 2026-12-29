@@ -3,9 +3,9 @@
 //! syntax colours, word marks, and 60-row preview.
 
 use std::borrow::Cow;
-use std::rc::Rc;
+use std::sync::Arc;
 
-use rune::{Color, El, IntoPressHandler, TextStyle, col, el, rich_shared, row, text};
+use rune::{Color, El, IntoPressHandler, TextStyle, col, el, rich, row, text};
 
 use crate::model::diff::DiffKind;
 
@@ -53,7 +53,7 @@ pub fn format_thousands(n: usize) -> String {
 
 pub struct DiffViewProps<'a> {
     pub key: &'a str,
-    pub file: &'a Rc<PreparedFileDiff>,
+    pub file: &'a Arc<PreparedFileDiff>,
     pub show_all: bool,
     pub dimmed: bool,
 }
@@ -178,14 +178,14 @@ fn build_code_row(
                 DiffKind::Context => Color::TRANSPARENT,
             };
             let spans = if m.dark {
-                Rc::clone(spans_dark)
+                spans_dark.to_vec()
             } else {
-                Rc::clone(spans_light)
+                spans_light.to_vec()
             };
             let code_el = if display_text.is_empty() {
                 text("\u{200b}").font(*mono).color(m.fg)
             } else {
-                rich_shared(display_text.clone(), spans)
+                rich(display_text.clone(), spans)
                     .font(*mono)
                     .color(m.fg)
                     .nowrap()
@@ -270,21 +270,21 @@ where
     let mut sticky_seps: Vec<(usize, String)> = Vec::new();
 
     if virtualize {
-        let fb_file = Rc::clone(file);
+        let fb_file = Arc::clone(file);
         bg_col = bg_col.virtual_rows::<S>(
             visible_len,
             ROW_HEIGHT,
             |_, i| Cow::Owned(format!("b-{i}")),
             move |_, i| build_bg_row(i, &fb_file.rows[i], &metrics),
         );
-        let fg_file = Rc::clone(file);
+        let fg_file = Arc::clone(file);
         gutter_col = gutter_col.virtual_rows::<S>(
             visible_len,
             ROW_HEIGHT,
             |_, i| Cow::Owned(format!("g-{i}")),
             move |_, i| build_gutter_row(i, &fg_file.rows[i], &metrics, &mono),
         );
-        let fc_file = Rc::clone(file);
+        let fc_file = Arc::clone(file);
         code_col = code_col.virtual_rows::<S>(
             visible_len,
             ROW_HEIGHT,

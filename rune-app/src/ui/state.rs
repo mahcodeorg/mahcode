@@ -343,7 +343,7 @@ pub struct State {
     /// Rows the person opened.
     pub expanded: HashSet<String>,
     /// Diff card choices (closed, raw open, show all) and bounded prepared-diff cache.
-    pub diff_ui: super::transcript::diff_card::DiffUiState,
+    pub diff_ui: super::transcript::diff::DiffUiState,
     /// The open chat's unsent text.
     pub draft: TextEdit,
     pub composer_focused: bool,
@@ -394,7 +394,7 @@ impl State {
             sidebar: sidebar::SidebarUi::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
-            diff_ui: super::transcript::diff_card::DiffUiState::default(),
+            diff_ui: super::transcript::diff::DiffUiState::default(),
             draft: TextEdit::default(),
             composer_focused: false,
             drafts: HashMap::new(),
