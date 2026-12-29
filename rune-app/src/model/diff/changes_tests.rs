@@ -118,3 +118,15 @@ fn short_path_keeps_last_three_segments() {
     assert_eq!(short_path("/a/b/c/d.ts"), "…/b/c/d.ts");
     assert_eq!(short_path(""), "");
 }
+
+#[test]
+fn patch_skips_empty_paths_when_choosing_display_path() {
+    let diff = tool_diff_for(
+        "patch",
+        &json!({
+            "patch": "rename from old.rs\nrename to new.rs\n--- a/old.rs\n+++ \n@@ -1 +1 @@\n-a\n+b\n"
+        }),
+    )
+    .expect("expected patch diff");
+    assert_eq!(diff.files[0].path, "old.rs");
+}

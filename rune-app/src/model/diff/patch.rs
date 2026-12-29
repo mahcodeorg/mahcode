@@ -50,7 +50,9 @@ impl PatchFile {
     }
 
     fn has_content(&self) -> bool {
-        !self.hunks.is_empty() || self.old_path.is_some() || self.new_path.is_some()
+        !self.hunks.is_empty()
+            || self.old_path.as_deref().is_some_and(|p| !p.is_empty())
+            || self.new_path.as_deref().is_some_and(|p| !p.is_empty())
     }
 }
 
@@ -169,10 +171,11 @@ impl UnifiedState {
         let skipped_before = old_start
             .saturating_sub(adjust)
             .saturating_sub(self.prev_hunk_end);
-        self.prev_hunk_end = old_start
-            .saturating_sub(1)
-            .saturating_add(old_lines)
-            .saturating_add(usize::from(old_lines == 0));
+        self.prev_hunk_end = if old_lines == 0 {
+            old_start
+        } else {
+            old_start.saturating_sub(1).saturating_add(old_lines)
+        };
         let file = self.current_file();
         file.hunks.push(Hunk {
             old_start,

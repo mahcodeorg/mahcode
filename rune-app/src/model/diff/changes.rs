@@ -218,7 +218,8 @@ fn patch_diff(record: &Map<String, Value>) -> Option<Vec<FileDiffModel>> {
                 fallback.to_owned()
             } else {
                 file.new_path
-                    .or(file.old_path)
+                    .filter(|p| !p.is_empty())
+                    .or_else(|| file.old_path.filter(|p| !p.is_empty()))
                     .unwrap_or_else(|| fallback.to_owned())
             };
             build_model(path, file.status, file.hunks, file.line_numbers, 0)

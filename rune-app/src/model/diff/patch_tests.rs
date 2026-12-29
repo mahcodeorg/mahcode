@@ -181,3 +181,16 @@ fn does_not_panic_on_empty_truncated_or_malformed_patches() {
     assert_eq!(huge.len(), 1);
     assert!(!huge[0].line_numbers);
 }
+
+#[test]
+fn open_hunk_zero_length_at_start_counts_skipped_lines_correctly() {
+    let files = parse_patch("@@ -0,0 +1 @@\n+new\n@@ -4 +5 @@\n-d\n+e\n");
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].hunks[0].skipped_before, Some(0));
+    assert_eq!(files[0].hunks[1].skipped_before, Some(3));
+}
+
+#[test]
+fn empty_header_paths_give_no_diff() {
+    assert!(parse_patch("--- \n+++ ").is_empty());
+}
