@@ -162,18 +162,40 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_key_preview(|s: &mut State, ev, _| s.handle_server_shortcut(ev));
 
     if !s.bots_loaded {
-        return root
+        let bar_wrap = row().w_full().justify_center().child(
+            col()
+                .w_full()
+                .max_w(sidebar::WIDTH)
+                .child(servers::bar::view(s, &theme, cx.hover_none(), reduced_motion)),
+        );
+        let mut root = root
             .children(make_strip())
+            .children(servers::auth_notice(s, &theme))
+            .child(bar_wrap)
             .child(
                 col()
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
                     .child(match &s.bots_error {
-                        Some(error) => unreachable(&theme, &s.source_name, error),
+                        Some(error) => unreachable(&theme, s.server_address(), error),
                         None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
                     }),
-            );
+            )
+            .children(servers::overlays(
+                s,
+                &theme,
+                width,
+                height,
+                narrow,
+                reduced_motion,
+            ));
+        if let Some(toast) = &s.toast {
+            root = root.child(kit::toast_layer(&theme, toast, |st: &mut State| {
+                st.dismiss_toast();
+            }));
+        }
+        return root;
     }
     let place = overview::place(width, narrow);
     let content_h = height - strip_h;
@@ -313,7 +335,11 @@ fn main_pane(
 ) -> El {
     let chat =
         bot.map(|bot| chat::view(s, bot, theme, narrow, place, reduced_motion).key("bot-chat"));
-    let mut pane = col().w_full().h_full().min_h(0.0);
+    let mut pane = col()
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .children(servers::auth_notice(s, theme));
     let Some(id) = &s.managed else {
         return pane.children(chat);
     };

@@ -19,6 +19,7 @@ use rune::{El, ScrollSpec, col, row, text};
 use super::State;
 use super::kit::{self, Theme, avatar, radius, size, space};
 use super::servers;
+use crate::model::auth::AuthState;
 use crate::model::overview::api as overview_api;
 use crate::model::overview::worker::Message;
 use crate::model::sidebar::api::{Data, Want};
@@ -234,7 +235,9 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
         .child(server_bar)
         .child(header);
     let sessions_failed = s.overview.store.sessions().error.is_some();
-    if s.lost || s.bots_error.is_some() || s.sidebar.store.error().is_some() || sessions_failed {
+    if s.auth == AuthState::Ok
+        && (s.lost || s.bots_error.is_some() || s.sidebar.store.error().is_some() || sessions_failed)
+    {
         pane = pane.child(
             row()
                 .key("offline")

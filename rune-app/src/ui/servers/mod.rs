@@ -8,8 +8,9 @@ use std::fmt;
 
 use rune::{El, Key, KeyEvent, TextEdit, Tx};
 
-use super::kit::{self, Theme, ToastTone};
+use super::kit::{self, Theme, ToastTone, icons, size, space};
 use super::{State, TOKEN_NOT_REMEMBERED, TokenEdit};
+use crate::model::auth::{AuthState, TOKEN_REJECTED_MESSAGE, now_ms, throttled_message};
 use crate::model::server_rows::server_rows;
 use crate::model::servers::{ServerDraft, Token};
 
@@ -294,6 +295,56 @@ pub fn confirm_switch_dialog(s: &State, theme: &Theme) -> Option<El> {
         |st: &mut State| st.confirm_switch = None,
         |st: &mut State| st.confirm_pending_switch(),
     ))
+}
+
+/// Strip shown above the chat and offline screens when a server rejects the token or throttles.
+pub fn auth_notice(s: &State, theme: &Theme) -> Option<El> {
+    let (fill, border, icon, icon_color, message, show_update) = match s.auth {
+        AuthState::Ok => return None,
+        AuthState::TokenRejected => (
+            theme.danger.alpha(0.05),
+            theme.danger.alpha(0.30),
+            &icons::LOCK,
+            theme.danger,
+            TOKEN_REJECTED_MESSAGE.to_owned(),
+            s.active_server_id.is_some(),
+        ),
+        AuthState::Throttled { until_ms } => (
+            theme.warn.alpha(0.10),
+            theme.warn.alpha(0.30),
+            &icons::ALERT,
+            theme.warn,
+            throttled_message(until_ms, now_ms()),
+            false,
+        ),
+    };
+    let mut strip = rune::row()
+        .key("auth-notice")
+        .w_full()
+        .px(space::M)
+        .py(6.0)
+        .gap(space::S)
+        .center_y()
+        .justify_center()
+        .flex_wrap()
+        .fill(fill)
+        .border_sides([0.0, 0.0, 1.0, 0.0], border)
+        .role("alert")
+        .child(icons::view(icon, 14.0, icon_color))
+        .child(
+            rune::text(message)
+                .font(theme.text(size::SMALL, 450.0))
+                .color(theme.fg),
+        );
+    if show_update && let Some(id) = s.active_server_id.clone() {
+        strip = strip.child(kit::link_button(
+            theme,
+            "auth-update-token",
+            "Update token",
+            move |st: &mut State| st.open_edit_server_form(&id, None, false),
+        ));
+    }
+    Some(strip)
 }
 
 /// Overlays rendered at the window root (menu, confirm switch, and dialogs).

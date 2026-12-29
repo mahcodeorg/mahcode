@@ -38,6 +38,11 @@ impl State {
 
     /// Whether any visible elapsed clock needs the shared 1-second timer right now.
     pub fn has_running_clock(&self) -> bool {
+        if let crate::model::auth::AuthState::Throttled { until_ms } = self.auth
+            && until_ms > crate::model::auth::now_ms()
+        {
+            return true;
+        }
         if let Some(bot) = self.bot() {
             if bot.compacting || bot.summarizing || bot.running() {
                 return true;
