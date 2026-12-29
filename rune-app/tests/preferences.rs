@@ -682,3 +682,52 @@ fn telegram_invite_renders_qr_matrix() {
     h.click("prefs-nav-0-5"); // Telegram
     assert!(h.rt.find("prefs-tg-qr").is_some());
 }
+
+#[test]
+fn schedule_editor_timezone_search_and_once_calendar() {
+    let mut h = Harness::new("prefs_sched_cal_tz", WIDE, single_bot(false), "bot-b1");
+    h.click("overview-settings");
+    h.click("prefs-nav-0-3"); // Schedules
+    h.click("prefs-sched-add");
+
+    // Searchable timezone dropdown.
+    h.click("sched-ed-tz-btn");
+    assert!(h.rt.find("sched-ed-tz-menu").is_some());
+    h.click("sched-ed-tz-opt-Europe/Helsinki");
+    assert_eq!(
+        h.rt.state
+            .preferences
+            .session
+            .as_ref()
+            .unwrap()
+            .schedules
+            .editor
+            .as_ref()
+            .unwrap()
+            .timezone
+            .text,
+        "Europe/Helsinki"
+    );
+
+    // Switch to Once mode and pick a date from the month calendar.
+    h.click("sched-ed-mode");
+    h.click("sched-ed-mode-opt-4"); // Once
+    h.click("sched-ed-date-btn");
+    assert!(h.rt.find("sched-ed-cal").is_some());
+    h.click("sched-ed-cal-next");
+    h.click("sched-ed-cal-day-15");
+    let once =
+        h.rt.state
+            .preferences
+            .session
+            .as_ref()
+            .unwrap()
+            .schedules
+            .editor
+            .as_ref()
+            .unwrap()
+            .once_at
+            .text
+            .clone();
+    assert!(once.contains("-02-15T"), "expected Feb 15, got {once}");
+}

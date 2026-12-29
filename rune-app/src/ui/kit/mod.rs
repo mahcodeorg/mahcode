@@ -3,6 +3,7 @@
 
 pub mod avatar;
 mod basics;
+mod calendar;
 mod card;
 mod choice;
 mod composer;
@@ -27,6 +28,7 @@ mod theme;
 pub use basics::{
     Look, badge, button, centered_note, chip, dot, focusable, icon_button, small_button, status,
 };
+pub use calendar::{Calendar, calendar, days_in_month, first_weekday_monday};
 pub use card::{Card, card_title, clamped, footer, stamp};
 pub use choice::{Choice, Choices, choice_card};
 pub use composer::{Field, branch_label, field, model_label, panel, send_button, stop_button};
