@@ -61,6 +61,7 @@ hits=$(
         --exclude-dir=target \
         --exclude-dir=node_modules \
         --exclude-dir=.git \
+        --exclude-dir=.tmp \
         --exclude-dir=dist \
         --exclude-dir=android \
         --exclude=STATE.md \
