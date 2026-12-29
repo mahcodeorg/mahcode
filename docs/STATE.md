@@ -13,7 +13,7 @@
 - **Other servers:** a bar above the left menu shows and switches servers (also Ctrl+1…9), with forms to add, edit and remove them. Tokens stay in the system keychain and only go over https or to this computer. After a refused token nothing more is sent, so the daemon locks nobody out. Pairing through the relay: paste the link of `mahcode relay pair`, compare the 6-digit code, done; the app then reaches that computer end-to-end encrypted, with the daemon's own protocol code (`src/relay_proto`, included by path). Checked against a private relay and daemon, with a restart and a revoked device.
 - **Open:** scrolling and opening a session are less smooth than on the web; worker sessions are still read only; the settings pages Speech recognition, Telegram, Server and Devices & relay are empty; live thinking is missing.
 - **Builds:** `rune-app/BUILDING.md` has the steps for Android, macOS and the iOS simulator; previews use the separate id `dev.mahcode.native` (`--features preview-id`). Later the app replaces the current mahcode apps.
-- Gates in `rune-app/`: 740 tests and clippy ok, naming clean.
+- Gates in `rune-app/`: 749 tests and clippy ok, naming clean.
 
 ### Accepted messages are never lost, stuck compactions end (2026-12-28)
 
