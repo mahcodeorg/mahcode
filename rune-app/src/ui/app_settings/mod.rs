@@ -10,9 +10,10 @@ mod permissions;
 mod quota;
 mod utility;
 
+use std::cell::RefCell;
 use std::fmt;
 
-use rune::{El, TextEdit, col, row, text};
+use rune::{El, Icon, TextEdit, col, row, text};
 use serde_json::{Value, json};
 
 use super::kit::picker::PickerState;
@@ -96,10 +97,43 @@ pub struct AppSettingsState {
     pub warmup_picker: PickerState,
     pub warmup_choices: Vec<Model>,
     pub models_catalog: Vec<ModelCatalogItem>,
+    pub models_catalog_rev: u64,
+    pub models_cache: RefCell<models::ModelsListCache>,
     pub models_loaded: bool,
     pub models_loading: bool,
     pub models_error: Option<String>,
     pub models_query: TextEdit,
+}
+
+/// Renders a disabled compact button using 35%-contrast theme colours (no `.opacity()` layer).
+pub(super) fn disabled_small_button(
+    theme: &Theme,
+    key: &str,
+    icon: Option<&'static Icon>,
+    label: &str,
+) -> El {
+    let ink = theme.fg.alpha(0.35);
+    let mut btn = row()
+        .key(key.to_owned())
+        .h(26.0)
+        .px(space::M)
+        .gap(space::XS)
+        .shrink_by(0.0)
+        .radius(kit::radius::S)
+        .center()
+        .role("button")
+        .label(label.to_owned())
+        .disabled(true)
+        .fill(theme.canvas)
+        .border(1.0, theme.border.alpha(0.35));
+    if let Some(icon) = icon {
+        btn = btn.child(icons::view(icon, 12.0, ink));
+    }
+    btn.child(
+        text(label.to_owned())
+            .font(theme.text(size::SMALL, 550.0))
+            .color(ink),
+    )
 }
 
 impl fmt::Debug for AppSettingsState {

@@ -298,7 +298,6 @@ impl State {
                         );
                     }
                     Err(err) => {
-                        self.app_settings.warmup_draft = self.app_settings.warmup_saved.clone();
                         self.app_settings.warmup_error = Some(err.message);
                     }
                 }
@@ -308,6 +307,8 @@ impl State {
                 match result {
                     Ok(items) => {
                         self.app_settings.models_catalog = items;
+                        self.app_settings.models_catalog_rev =
+                            self.app_settings.models_catalog_rev.wrapping_add(1);
                         self.app_settings.models_loaded = true;
                         self.app_settings.models_error = None;
                     }

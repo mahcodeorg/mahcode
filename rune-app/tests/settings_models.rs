@@ -195,3 +195,50 @@ fn app_settings_debug_redacts_text_inputs() {
     assert!(!dbg.contains("secret-token-should-not-appear"));
     assert!(!dbg.contains("sk-live-secret-12345"));
 }
+
+#[test]
+fn models_list_virtualizes_large_catalog_to_visible_rows_and_caches_grouping() {
+    let items: Vec<serde_json::Value> = (0..600)
+        .map(|i| {
+            let provider = match i % 4 {
+                0 => "anthropic",
+                1 => "openai",
+                2 => "google",
+                _ => "antigravity",
+            };
+            json!({
+                "id": format!("{provider}/model-{i:03}"),
+                "provider": provider,
+                "name": format!("Model {i:03}"),
+                "status": "configured",
+                "isActive": i == 0,
+                "contextWindowTokens": 200_000,
+                "reasoning": i % 2 == 0
+            })
+        })
+        .collect();
+    let mut h = Harness::new(fixtures("models_virtual_600", json!(items)), WIDE, true);
+    h.rt.update(|state, _| {
+        state.open_app_settings(Some(SettingsSection::Models));
+    });
+    h.serve();
+
+    assert!(h.has("app-settings-models-list"));
+    let built_rows = (0..600)
+        .filter(|i| h.has(&format!("app-settings-models-row-{i}")))
+        .count();
+    assert!(
+        built_rows > 0 && built_rows <= 40,
+        "expected only a screenful of virtual rows to be built, got {built_rows}"
+    );
+    assert!(!h.has("app-settings-models-row-550"));
+    assert!(!h.rt.has_layer_effects_in_chunks());
+
+    let ver_before = h.rt.state.app_settings.models_cache.borrow().version;
+    h.settle();
+    let ver_after = h.rt.state.app_settings.models_cache.borrow().version;
+    assert_eq!(
+        ver_before, ver_after,
+        "redraws without catalog or query changes must reuse cached groups"
+    );
+}

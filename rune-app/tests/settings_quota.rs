@@ -303,12 +303,36 @@ fn quota_failed_saves_revert_to_last_known_server_value_and_keep_error() {
     assert!(state.app_settings.warmup_draft.enabled);
     state.save_quota_warmup();
     preferences::serve_pending(&mut state, &pref_rx, &source);
-    assert!(!state.app_settings.warmup_draft.enabled);
+    assert!(
+        state.app_settings.warmup_draft.enabled,
+        "failed warm-up save must keep the user's draft choice"
+    );
     assert_eq!(
         state.app_settings.warmup_error.as_deref(),
         Some("warmup write failed")
     );
+    assert!(!state.app_settings.warmup_saving);
+
+    // Save can be pressed again with the preserved draft.
+    state.save_quota_warmup();
+    assert!(state.app_settings.warmup_saving);
 
     let seen = handle.join().unwrap();
     assert_eq!(seen.len(), 2);
+}
+
+#[test]
+fn quota_renders_provider_marks_for_all_providers() {
+    let mut h = Harness::new(fixtures("quota_marks"), WIDE, true);
+    h.rt.update(|state, _| {
+        state.open_app_settings(Some(SettingsSection::Quota));
+    });
+    h.serve();
+    for id in ["claude", "codex", "antigravity", "opencode-go"] {
+        assert!(
+            h.has(&format!("app-settings-usage-mark-{id}")),
+            "missing provider mark for {id}"
+        );
+    }
+    assert!(!h.rt.has_layer_effects_in_chunks());
 }

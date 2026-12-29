@@ -1,6 +1,8 @@
 //! Quota settings page, matching `QuotaTab.tsx` and `UsageSettings.tsx`.
 
-use rune::{El, Tx, col, el, row, text};
+use std::sync::OnceLock;
+
+use rune::{Color, El, Icon, Pixels, SurfaceFit, Tx, col, el, row, text};
 
 use crate::model::picker::Catalog;
 use crate::model::settings::quota::{
@@ -58,6 +60,71 @@ fn open_warmup_picker(s: &mut State, tx: &mut Tx) {
             .collect();
     }
     picker::open(s, picker_host(), WARMUP_ANCHOR_KEY, tx);
+}
+
+fn antigravity_pixels() -> Option<&'static Pixels> {
+    static PIXELS: OnceLock<Option<Pixels>> = OnceLock::new();
+    PIXELS
+        .get_or_init(|| {
+            let bytes = include_bytes!("../../../assets/google-antigravity-icon.png");
+            let (w, h, rgba) = rune::image::raster_rgba_contain(
+                bytes,
+                64,
+                64,
+                rune::image::ImageLimits::default(),
+            )
+            .ok()?;
+            Some(Pixels::from_rgba(w, h, rgba))
+        })
+        .as_ref()
+}
+
+fn provider_mark(theme: &Theme, id: &str, label: &str) -> El {
+    let boxed = row()
+        .key(format!("app-settings-usage-mark-{id}"))
+        .size(16.0, 16.0)
+        .shrink_by(0.0)
+        .center();
+    match id {
+        "claude" | "claude-code" => boxed.child(icons::view(
+            &icons::PROVIDER_CLAUDE,
+            15.0,
+            Color::srgb_u8(217, 119, 87),
+        )),
+        "codex" => boxed.child(icons::view(&icons::PROVIDER_CODEX, 15.0, theme.fg)),
+        "antigravity" => {
+            if let Some(pixels) = antigravity_pixels() {
+                boxed.child(el().size(16.0, 16.0).pixels_fit(pixels, SurfaceFit::Fit))
+            } else {
+                boxed
+            }
+        }
+        _ => {
+            let initial = label.chars().next().unwrap_or('?').to_ascii_uppercase();
+            boxed
+                .radius(5.0)
+                .border(1.0, theme.border)
+                .fill(theme.fg.alpha(0.04))
+                .child(
+                    text(initial.to_string())
+                        .font(theme.text(9.0, 600.0))
+                        .color(theme.muted),
+                )
+        }
+    }
+}
+
+fn disabled_icon_button(theme: &Theme, key: &str, icon: &'static Icon, label: &str) -> El {
+    row()
+        .key(key.to_owned())
+        .size(28.0, 28.0)
+        .shrink_by(0.0)
+        .radius(radius::S)
+        .center()
+        .role("button")
+        .label(label.to_owned())
+        .disabled(true)
+        .child(icons::view(icon, 14.0, theme.muted.alpha(0.35)))
 }
 
 fn usage_section(s: &State, theme: &Theme, phone: bool) -> El {
@@ -129,37 +196,49 @@ fn usage_section(s: &State, theme: &Theme, phone: bool) -> El {
         let id_down = provider.id.clone();
         let id_toggle = provider.id.clone();
 
-        let mut name_row = row().grow(1.0).min_w(0.0).gap(space::S).center_y().child(
-            text(provider.label.clone())
-                .font(theme.text(size::CARD, 500.0))
-                .color(theme.fg)
-                .truncate(),
-        );
+        let mut name_row = row()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(space::S)
+            .center_y()
+            .child(provider_mark(theme, &provider.id, &provider.label))
+            .child(
+                text(provider.label.clone())
+                    .font(theme.text(size::CARD, 500.0))
+                    .color(theme.fg)
+                    .truncate(),
+            );
         if provider.status == "not_configured" {
             name_row = name_row.child(kit::status(theme, Tone::Neutral, "Not configured"));
         }
 
-        let mut up_btn = kit::icon_button(
-            theme,
-            &format!("app-settings-usage-up-{}", provider.id),
-            &icons::ARROW_UP,
-            &format!("Move {} up", provider.label),
-            move |st: &mut State| st.move_usage_provider(&id_up, -1),
-        );
-        if is_first {
-            up_btn = up_btn.disabled(true);
-        }
+        let up_key = format!("app-settings-usage-up-{}", provider.id);
+        let up_label = format!("Move {} up", provider.label);
+        let up_btn = if is_first {
+            disabled_icon_button(theme, &up_key, &icons::ARROW_UP, &up_label)
+        } else {
+            kit::icon_button(
+                theme,
+                &up_key,
+                &icons::ARROW_UP,
+                &up_label,
+                move |st: &mut State| st.move_usage_provider(&id_up, -1),
+            )
+        };
 
-        let mut down_btn = kit::icon_button(
-            theme,
-            &format!("app-settings-usage-down-{}", provider.id),
-            &icons::ARROW_DOWN,
-            &format!("Move {} down", provider.label),
-            move |st: &mut State| st.move_usage_provider(&id_down, 1),
-        );
-        if is_last {
-            down_btn = down_btn.disabled(true);
-        }
+        let down_key = format!("app-settings-usage-down-{}", provider.id);
+        let down_label = format!("Move {} down", provider.label);
+        let down_btn = if is_last {
+            disabled_icon_button(theme, &down_key, &icons::ARROW_DOWN, &down_label)
+        } else {
+            kit::icon_button(
+                theme,
+                &down_key,
+                &icons::ARROW_DOWN,
+                &down_label,
+                move |st: &mut State| st.move_usage_provider(&id_down, 1),
+            )
+        };
 
         let toggle = kit::switch(
             theme,
@@ -210,21 +289,18 @@ fn warmup_section(s: &State, theme: &Theme, phone: bool) -> El {
     } else {
         "Saved"
     };
-    let mut save_btn = kit::small_button(
-        theme,
-        "app-settings-quota-warmup-save",
-        None,
-        save_label,
-        if dirty && !busy {
-            Look::Accent
-        } else {
-            Look::Quiet
-        },
-        State::save_quota_warmup,
-    );
-    if !dirty || busy {
-        save_btn = save_btn.disabled(true);
-    }
+    let save_btn = if !dirty || busy {
+        super::disabled_small_button(theme, "app-settings-quota-warmup-save", None, save_label)
+    } else {
+        kit::small_button(
+            theme,
+            "app-settings-quota-warmup-save",
+            None,
+            save_label,
+            Look::Accent,
+            State::save_quota_warmup,
+        )
+    };
 
     let head = row()
         .w_full()

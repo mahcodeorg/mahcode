@@ -1,5 +1,7 @@
 //! Models & providers settings page, matching `ModelsSection.tsx`.
 
+use std::borrow::Cow;
+
 use rune::{El, col, el, row, text};
 
 use crate::model::settings::quota::{filter_models, group_models_by_provider};
@@ -7,7 +9,78 @@ use crate::model::settings::types::ModelCatalogItem;
 use crate::ui::State;
 use crate::ui::kit::{self, Search, Theme, Tone, radius, size, space};
 
-fn model_row(theme: &Theme, model: &ModelCatalogItem, phone: bool) -> El {
+/// One flattened virtual-list entry in the Models & providers page.
+#[derive(Clone, Debug)]
+pub enum ModelListRow {
+    GroupHeader {
+        key: String,
+        provider: String,
+        total: usize,
+        configured: usize,
+        leading_gap: bool,
+    },
+    Model {
+        key: String,
+        item: ModelCatalogItem,
+        is_first: bool,
+        is_last: bool,
+    },
+}
+
+/// Cached filtered + grouped + flattened rows so redraws and scrolling avoid re-sorting.
+#[derive(Debug, Default)]
+pub struct ModelsListCache {
+    pub initialized: bool,
+    pub catalog_rev: u64,
+    pub query: String,
+    pub version: u64,
+    pub rows: Vec<ModelListRow>,
+}
+
+impl ModelsListCache {
+    pub fn sync(&mut self, catalog: &[ModelCatalogItem], catalog_rev: u64, query: &str) {
+        if self.initialized && self.catalog_rev == catalog_rev && self.query == query {
+            return;
+        }
+        self.initialized = true;
+        self.catalog_rev = catalog_rev;
+        self.query = query.to_owned();
+        self.version = self.version.wrapping_add(1);
+        self.rows.clear();
+
+        let filtered = filter_models(catalog, query);
+        let groups = group_models_by_provider(&filtered);
+        let mut row_idx = 0usize;
+        for (group_idx, group) in groups.into_iter().enumerate() {
+            let total = group.models.len();
+            self.rows.push(ModelListRow::GroupHeader {
+                key: format!("app-settings-models-group-{}", group.provider),
+                provider: group.provider.to_owned(),
+                total,
+                configured: group.configured,
+                leading_gap: group_idx > 0,
+            });
+            for (i, model) in group.models.into_iter().enumerate() {
+                self.rows.push(ModelListRow::Model {
+                    key: format!("app-settings-models-row-{row_idx}"),
+                    item: model.clone(),
+                    is_first: i == 0,
+                    is_last: i + 1 == total,
+                });
+                row_idx += 1;
+            }
+        }
+    }
+}
+
+fn model_row(
+    theme: &Theme,
+    key: &str,
+    model: &ModelCatalogItem,
+    phone: bool,
+    is_first: bool,
+    is_last: bool,
+) -> El {
     let mut badges = row().gap(space::XS + 2.0).center_y().shrink_by(0.0);
     if model.reasoning {
         badges = badges.child(kit::status(theme, Tone::Neutral, "reasoning"));
@@ -48,7 +121,7 @@ fn model_row(theme: &Theme, model: &ModelCatalogItem, phone: bool) -> El {
                 .w_full(),
         );
 
-    if phone {
+    let body = if phone {
         col()
             .w_full()
             .px(space::L)
@@ -65,6 +138,66 @@ fn model_row(theme: &Theme, model: &ModelCatalogItem, phone: bool) -> El {
             .center_y()
             .child(info)
             .child(badges)
+    };
+
+    let mut card_row = col()
+        .key(key.to_owned())
+        .w_full()
+        .fill(theme.fg.alpha(0.028))
+        .border_sides(
+            [
+                if is_first { 1.0 } else { 0.0 },
+                1.0,
+                if is_last { 1.0 } else { 0.0 },
+                1.0,
+            ],
+            theme.hairline,
+        );
+    if is_first && is_last {
+        card_row = card_row.radius(radius::XL);
+    }
+    if !is_first {
+        card_row = card_row.child(el().w_full().h(1.0).fill(theme.hairline));
+    }
+    card_row.child(body)
+}
+
+fn render_row(theme: &Theme, entry: &ModelListRow, phone: bool) -> El {
+    match entry {
+        ModelListRow::GroupHeader {
+            key,
+            provider,
+            total,
+            configured,
+            leading_gap,
+        } => {
+            let mut head = row()
+                .w_full()
+                .px(space::XS)
+                .gap(space::S)
+                .center_y()
+                .child(
+                    text(provider.clone())
+                        .font(theme.text(size::SMALL, 600.0))
+                        .color(theme.fg),
+                )
+                .child(kit::status(theme, Tone::Neutral, &total.to_string()))
+                .child(
+                    text(format!("{configured} configured"))
+                        .font(theme.text(size::SMALL, 400.0))
+                        .color(theme.faint),
+                );
+            if *leading_gap {
+                head = head.pt(space::XL);
+            }
+            col().key(key.clone()).w_full().pb(space::S).child(head)
+        }
+        ModelListRow::Model {
+            key,
+            item,
+            is_first,
+            is_last,
+        } => model_row(theme, key, item, phone, *is_first, *is_last),
     }
 }
 
@@ -124,13 +257,17 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
         }
     }
 
-    let filtered = filter_models(
-        &s.app_settings.models_catalog,
-        &s.app_settings.models_query.text,
-    );
-    let groups = group_models_by_provider(&filtered);
+    let (row_count, version) = {
+        let mut cache = s.app_settings.models_cache.borrow_mut();
+        cache.sync(
+            &s.app_settings.models_catalog,
+            s.app_settings.models_catalog_rev,
+            &s.app_settings.models_query.text,
+        );
+        (cache.rows.len(), cache.version)
+    };
 
-    if groups.is_empty() {
+    if row_count == 0 {
         let msg = if s.app_settings.models_catalog.is_empty() {
             "No models reported by the daemon."
         } else {
@@ -144,49 +281,31 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
         ));
     }
 
-    for group in groups {
-        let head = row()
-            .w_full()
-            .px(space::XS)
-            .gap(space::S)
-            .center_y()
-            .child(
-                text(group.provider.to_owned())
-                    .font(theme.text(size::SMALL, 600.0))
-                    .color(theme.fg),
-            )
-            .child(kit::status(
-                theme,
-                Tone::Neutral,
-                &group.models.len().to_string(),
-            ))
-            .child(
-                text(format!("{} configured", group.configured))
-                    .font(theme.text(size::SMALL, 400.0))
-                    .color(theme.faint),
-            );
+    let row_theme = std::rc::Rc::new(Theme::with_font_size(theme.dark, s.app_prefs.font_size));
+    let list = col()
+        .key("app-settings-models-list")
+        .w_full()
+        .virtual_rows(
+            row_count,
+            58.0,
+            move |st: &State, i| {
+                let cache = st.app_settings.models_cache.borrow();
+                let key = match cache.rows.get(i) {
+                    Some(ModelListRow::GroupHeader { key, .. })
+                    | Some(ModelListRow::Model { key, .. }) => key.clone(),
+                    None => String::new(),
+                };
+                Cow::Owned(key)
+            },
+            move |st: &State, i| {
+                let cache = st.app_settings.models_cache.borrow();
+                match cache.rows.get(i) {
+                    Some(entry) => render_row(&row_theme, entry, phone),
+                    None => col(),
+                }
+            },
+        )
+        .virtual_rows_version(version);
 
-        let mut card = col()
-            .w_full()
-            .radius(radius::XL)
-            .fill(theme.fg.alpha(0.028))
-            .border(1.0, theme.hairline);
-        for (i, model) in group.models.iter().enumerate() {
-            if i > 0 {
-                card = card.child(el().w_full().h(1.0).fill(theme.hairline));
-            }
-            card = card.child(model_row(theme, model, phone));
-        }
-
-        page = page.child(
-            col()
-                .key(format!("app-settings-models-group-{}", group.provider))
-                .w_full()
-                .gap(space::S)
-                .child(head)
-                .child(card),
-        );
-    }
-
-    page
+    page.child(list)
 }
