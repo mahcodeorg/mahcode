@@ -216,6 +216,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
                 },
             )
             .hover_fill(theme.fg.alpha(0.06))
+            .hover_group()
             .role("option")
             .label(item.label.clone())
             .on_press(move |s: &mut State| {
@@ -223,7 +224,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
                     d.icon = pick_id.clone();
                 }
             })
-            .child(avatar::view(
+            .child(avatar::picker_view(
                 avatar::Face {
                     name: &item.label,
                     icon: &item.id,
@@ -231,6 +232,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
                     mood: avatar::Mood::Idle,
                 },
                 50.0,
+                selected,
                 theme,
             ))
             .child(

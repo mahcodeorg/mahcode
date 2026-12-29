@@ -55,13 +55,22 @@ fn profile(s: &State, bot: &Bot, theme: &Theme) -> El {
         .selected_model
         .as_deref()
         .map(|id| crate::model::overview::text::model_name(id, models));
-    let picture = avatar::tile(
+    let mut picture = avatar::tile(
         sidebar::face(bot),
         96.0,
         (1.0, theme.border.alpha(0.6)),
         theme,
     )
     .key("overview-avatar");
+    if bot.compacting || bot.summarizing {
+        picture = avatar::ring(
+            theme,
+            avatar::Ring::Compacting,
+            "overview-avatar-ring",
+            (96.0_f32 * 0.23).round(),
+            picture,
+        );
+    }
     let status_color = if tone == Tone::Neutral {
         theme.faint
     } else {

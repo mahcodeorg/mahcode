@@ -90,12 +90,36 @@ pub fn face_button<M>(
         .label(name.clone())
         .help(name)
         .hover_fill(theme.hover)
+        .hover_group()
         .on_press(on_press)
         .child(avatar::view(face, 28.0, theme));
     if let Some(color) = ring {
         button = button.border(1.8, color);
     }
-    button
+    match notice {
+        BotNotice::Compacting => avatar::ring(
+            theme,
+            avatar::Ring::Compacting,
+            format!("{key}-ring"),
+            11.0,
+            button,
+        ),
+        BotNotice::Attention => avatar::ring(
+            theme,
+            avatar::Ring::Attention,
+            format!("{key}-ring"),
+            11.0,
+            button,
+        ),
+        BotNotice::Unread => avatar::ring(
+            theme,
+            avatar::Ring::Unread,
+            format!("{key}-ring"),
+            11.0,
+            button,
+        ),
+        _ => button,
+    }
 }
 
 /// What an open card with nothing in it says.
@@ -267,6 +291,7 @@ pub enum BotNotice {
     None,
     Unread,
     Attention,
+    Compacting,
     Compacted,
     Working,
     Waiting,
@@ -298,7 +323,7 @@ fn ring_color(theme: &Theme, notice: BotNotice) -> Option<Color> {
     match notice {
         BotNotice::Unread => Some(theme.success.alpha(0.8)),
         BotNotice::Attention => Some(theme.warn.alpha(0.8)),
-        BotNotice::Working => Some(theme.accent),
+        BotNotice::Working | BotNotice::Compacting => Some(theme.accent),
         BotNotice::Waiting => Some(theme.accent.alpha(0.6)),
         BotNotice::None | BotNotice::Compacted => None,
     }
@@ -354,7 +379,21 @@ pub fn bot_row<M>(
         Some(c) => (2.0, c),
         None => (1.0, theme.border.alpha(0.6)),
     };
-    let avatar_box = avatar::tile(data.face, 52.0, border, theme).key(format!("{key}-avatar"));
+    let mut avatar_box = avatar::tile(data.face, 52.0, border, theme).key(format!("{key}-avatar"));
+    if let Some(kind) = match data.notice {
+        BotNotice::Compacting => Some(avatar::Ring::Compacting),
+        BotNotice::Attention => Some(avatar::Ring::Attention),
+        BotNotice::Unread => Some(avatar::Ring::Unread),
+        _ => None,
+    } {
+        avatar_box = avatar::ring(
+            theme,
+            kind,
+            format!("{key}-avatar-ring"),
+            (52.0_f32 * 0.23).round(),
+            avatar_box,
+        );
+    }
 
     let mut names = row().grow(1.0).min_w(0.0).gap(6.0).center_y().child(
         text(data.name.to_owned())
@@ -493,6 +532,7 @@ pub fn bot_row<M>(
     }
 
     let mut card = focusable(row(), theme)
+        .hover_group()
         .key(key.to_owned())
         .w_full()
         .min_w(0.0)

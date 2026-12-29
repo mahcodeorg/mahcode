@@ -127,7 +127,9 @@ fn titlebar_strip_height(cx: &Cx<State>) -> f32 {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
     let reduced_motion = cx.is_reduced_motion();
-    let theme = Rc::new(Theme::new(dark));
+    let mut theme = Theme::new(dark);
+    theme.avatar_motion = !reduced_motion && (cx.window_focused() || rune::is_headless());
+    let theme = Rc::new(theme);
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
     let strip_h = titlebar_strip_height(cx);

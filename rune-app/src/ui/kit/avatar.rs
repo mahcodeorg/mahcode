@@ -6,6 +6,10 @@ use std::io::Cursor;
 
 use rune::{Color, El, Pixels, el, row, text};
 
+pub mod motion;
+
+pub use motion::{Ring, ring};
+
 use super::Theme;
 
 macro_rules! strips {
@@ -84,7 +88,14 @@ pub fn picture(icon: &str) -> Option<(&'static str, &'static [u8])> {
     if let Some(id) = icon.strip_prefix("3d:") {
         return CHARACTERS.iter().find(|(slug, _)| *slug == id).copied();
     }
-    if icon.starts_with("icon:") || icon.starts_with("backdrop:") {
+    let index = avatar_index(icon)?;
+    ROBOTS.get(index).or_else(|| ROBOTS.first()).copied()
+}
+
+/// Index into [`ROBOTS`] when `icon` is an animated 6-frame robot strip (`None` for `3d:`, `icon:`, `backdrop:`).
+pub fn avatar_index(icon: &str) -> Option<usize> {
+    let icon = icon.trim();
+    if icon.starts_with("3d:") || icon.starts_with("icon:") || icon.starts_with("backdrop:") {
         return None;
     }
     let number: usize = icon
@@ -97,7 +108,7 @@ pub fn picture(icon: &str) -> Option<(&'static str, &'static [u8])> {
     } else {
         number - FIRST_ID
     };
-    ROBOTS.get(index).or_else(|| ROBOTS.first()).copied()
+    Some(if index < ROBOTS.len() { index } else { 0 })
 }
 
 /// Which frame of the picture strip is shown.
@@ -119,35 +130,66 @@ pub struct Face<'a> {
     pub mood: Mood,
 }
 
-/// One frame of a strip, box-filtered down to [`KEPT`] pixels.
-fn decode(bytes: &[u8], frame: usize) -> Option<Pixels> {
-    let mut decoder = image_webp::WebPDecoder::new(Cursor::new(bytes)).ok()?;
+/// Decodes a strip once and caches all frames in it (`1..=6`) as [`KEPT`]×[`KEPT`] `Pixels`.
+fn decode_strip(slug: &'static str, bytes: &[u8]) {
+    let Ok(mut decoder) = image_webp::WebPDecoder::new(Cursor::new(bytes)) else {
+        return;
+    };
     let (width, height) = decoder.dimensions();
     let (width, height) = (width as usize, height as usize);
     let channels = if decoder.has_alpha() { 4 } else { 3 };
-    let mut data = vec![0; decoder.output_buffer_size()?];
-    decoder.read_image(&mut data).ok()?;
-    if height < FRAME || width < FRAME {
-        return None;
+    let Some(buf_len) = decoder.output_buffer_size() else {
+        return;
+    };
+    let mut data = vec![0; buf_len];
+    if decoder.read_image(&mut data).is_err() || height < FRAME || width < FRAME {
+        return;
     }
-    let left = (frame * FRAME).min(width - FRAME);
+    let frame_count = (width / FRAME).max(1);
     let step = FRAME / KEPT;
-    let mut out = Vec::with_capacity(KEPT * KEPT * 4);
-    for y in 0..KEPT {
-        for x in 0..KEPT {
-            let mut sum = [0u32; 4];
-            for dy in 0..step {
-                for dx in 0..step {
-                    let at = ((y * step + dy) * width + left + x * step + dx) * channels;
-                    for (c, total) in sum.iter_mut().enumerate() {
-                        *total += u32::from(if c < channels { data[at + c] } else { 255 });
+    let corner_r = KEPT as f32 * 0.28;
+    DECODED.with_borrow_mut(|cache| {
+        for frame in 0..frame_count {
+            let left = (frame * FRAME).min(width - FRAME);
+            let mut out = Vec::with_capacity(KEPT * KEPT * 4);
+            for y in 0..KEPT {
+                for x in 0..KEPT {
+                    let mut sum = [0u32; 4];
+                    for dy in 0..step {
+                        for dx in 0..step {
+                            let at = ((y * step + dy) * width + left + x * step + dx) * channels;
+                            for (c, total) in sum.iter_mut().enumerate() {
+                                *total += u32::from(if c < channels { data[at + c] } else { 255 });
+                            }
+                        }
                     }
+                    let mut rgba = sum.map(|v| (v / (step * step) as u32) as u8);
+                    let mask = rounded_corner_alpha(x, y, KEPT, corner_r);
+                    if mask < 1.0 {
+                        rgba[3] = (f32::from(rgba[3]) * mask).round() as u8;
+                    }
+                    out.extend(rgba);
                 }
             }
-            out.extend(sum.map(|v| (v / (step * step) as u32) as u8));
+            cache.insert(
+                (slug, frame),
+                Some(Pixels::from_rgba(KEPT as u32, KEPT as u32, out)),
+            );
         }
+    });
+}
+
+fn rounded_corner_alpha(x: usize, y: usize, side: usize, radius: f32) -> f32 {
+    let px = x as f32 + 0.5;
+    let py = y as f32 + 0.5;
+    let s = side as f32;
+    let dx = (radius - px).max(px - (s - radius)).max(0.0);
+    let dy = (radius - py).max(py - (s - radius)).max(0.0);
+    if dx == 0.0 || dy == 0.0 {
+        return 1.0;
     }
-    Some(Pixels::from_rgba(KEPT as u32, KEPT as u32, out))
+    let dist = (dx * dx + dy * dy).sqrt();
+    (radius + 0.5 - dist).clamp(0.0, 1.0)
 }
 
 thread_local! {
@@ -155,12 +197,15 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
-fn pixels(slug: &'static str, bytes: &'static [u8], frame: usize) -> Option<Pixels> {
+pub(crate) fn pixels(slug: &'static str, bytes: &'static [u8], frame: usize) -> Option<Pixels> {
+    let cached = DECODED.with_borrow(|cache| cache.get(&(slug, frame)).cloned());
+    if let Some(found) = cached {
+        return found;
+    }
+    decode_strip(slug, bytes);
     DECODED.with_borrow_mut(|cache| {
-        cache
-            .entry((slug, frame))
-            .or_insert_with(|| decode(bytes, frame))
-            .clone()
+        let fallback = cache.get(&(slug, 0)).and_then(|p| p.clone());
+        cache.entry((slug, frame)).or_insert(fallback).clone()
     })
 }
 
@@ -178,10 +223,46 @@ fn badge_color(name: &str, dark: bool) -> Color {
 
 pub fn view(face: Face, size: f32, theme: &Theme) -> El {
     let radius = (size * 0.28).round();
-    let picture =
-        picture(face.icon).and_then(|(slug, bytes)| pixels(slug, bytes, face.mood as usize));
-    if let Some(picture) = picture {
-        return el().size(size, size).radius(radius).pixels(&picture);
+    render(face, size, radius, theme, true, true)
+}
+
+/// Picker tile avatar: only the selected tile and a hovered tile move; `3d:`, `icon:` and
+/// `backdrop:` stay still.
+pub fn picker_view(face: Face, size: f32, selected: bool, theme: &Theme) -> El {
+    let radius = (size * 0.28).round();
+    if let Some(index) = avatar_index(face.icon)
+        && let Some((slug, bytes)) = picture(face.icon)
+    {
+        return motion::picker(slug, bytes, index, size, radius, theme, selected);
+    }
+    render(face, size, radius, theme, false, false)
+}
+
+fn render(
+    face: Face,
+    size: f32,
+    radius: f32,
+    theme: &Theme,
+    animate: bool,
+    hover_happy: bool,
+) -> El {
+    if let Some((slug, bytes)) = picture(face.icon) {
+        if let Some(index) = avatar_index(face.icon) {
+            return motion::living(
+                slug,
+                bytes,
+                index,
+                face.mood,
+                size,
+                radius,
+                theme,
+                animate,
+                hover_happy,
+            );
+        }
+        if let Some(picture) = pixels(slug, bytes, face.mood as usize) {
+            return el().size(size, size).radius(radius).pixels(&picture);
+        }
     }
     let initial: String = face
         .name
@@ -206,7 +287,7 @@ pub fn tile(face: Face, size: f32, border: (f32, Color), theme: &Theme) -> El {
     let radius = (size * 0.23).round();
     el().size(size, size)
         .shrink_by(0.0)
-        .child(view(face, size, theme).radius(radius))
+        .child(render(face, size, radius, theme, true, true))
         .child(
             el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .radius(radius)

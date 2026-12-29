@@ -301,10 +301,72 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
     )
     .w(700.0);
 
+    let mut avatars_row = row()
+        .key("g-living-avatars")
+        .w_full()
+        .flex_wrap()
+        .gap(space::L)
+        .items_end();
+    for (mood, mlabel) in [
+        (avatar::Mood::Idle, "idle"),
+        (avatar::Mood::Thinking, "thinking"),
+        (avatar::Mood::Asking, "asking"),
+        (avatar::Mood::Happy, "happy"),
+        (avatar::Mood::Sleepy, "sleepy"),
+    ] {
+        let mface = avatar::Face {
+            name: "Ada",
+            icon: "avatar:201",
+            color: "purple",
+            mood,
+        };
+        avatars_row = avatars_row.child(
+            col()
+                .items_center()
+                .gap(space::XS)
+                .child(avatar::view(mface, 56.0, theme))
+                .child(
+                    text(mlabel)
+                        .font(theme.text(size::TINY, 450.0))
+                        .color(theme.faint),
+                ),
+        );
+    }
+    for (rkind, rlabel) in [
+        (avatar::Ring::Compacting, "compacting-ring"),
+        (avatar::Ring::Attention, "attention-ring"),
+        (avatar::Ring::Unread, "unread-ring"),
+    ] {
+        let rface = avatar::Face {
+            name: "Bo",
+            icon: "avatar:216",
+            color: "purple",
+            mood: avatar::Mood::Idle,
+        };
+        avatars_row = avatars_row.child(
+            col()
+                .items_center()
+                .gap(space::XS)
+                .child(avatar::ring(
+                    theme,
+                    rkind,
+                    format!("g-av-ring-{rlabel}"),
+                    16.0,
+                    avatar::view(rface, 56.0, theme),
+                ))
+                .child(
+                    text(rlabel)
+                        .font(theme.text(size::TINY, 450.0))
+                        .color(theme.faint),
+                ),
+        );
+    }
+
     section(
         theme,
         "Motion",
         vec![
+            avatars_row,
             row_36,
             row_96,
             card_pair,

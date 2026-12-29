@@ -185,6 +185,8 @@ pub struct Theme {
     pub markdown: MarkdownStyle,
     /// The same, for text inside cards: a little smaller and softer.
     pub card_markdown: MarkdownStyle,
+    /// Whether living avatar loops are active (false under Reduce Motion or unfocused window).
+    pub avatar_motion: bool,
     tokens: &'static Tokens,
 }
 
@@ -278,6 +280,7 @@ impl Theme {
             user_border: mix(t.fg, if dark { 0.10 } else { 0.08 }, t.canvas),
             markdown,
             card_markdown,
+            avatar_motion: true,
             kit,
             tokens: t,
         }
