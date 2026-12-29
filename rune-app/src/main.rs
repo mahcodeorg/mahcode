@@ -206,6 +206,7 @@ fn main() {
             settings,
             settings_section,
             headless,
+            reconnect: false,
         },
     );
     state.connection = Some(conn);

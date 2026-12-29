@@ -19,6 +19,7 @@ use super::kit::picker::PickerState;
 use super::{app_settings, overview, preferences, sidebar};
 use crate::model::api::UtilityModelsPatch;
 use crate::model::app_prefs::{AppPrefs, HealthInfo, SettingsSection, ThemePref};
+use crate::model::auth::AuthState;
 use crate::model::composer_attachments::ChatAttachments;
 use crate::model::composer_prepare::PrepareCommand;
 use crate::model::outbox::Outbox;
@@ -264,8 +265,8 @@ pub struct State {
     pub online: bool,
     /// It was up and broke, or never came up.
     pub lost: bool,
-    /// Non-recoverable auth or rate-limit refusal status (e.g. 401 or 429) from the socket.
-    pub auth_problem: Option<u16>,
+    /// Auth health for the connected server (ok, rejected token, or throttled).
+    pub auth: AuthState,
     /// Commands for the live connection; none without a daemon.
     pub link: Option<Box<dyn Fn(Command)>>,
     /// Looking at a chat in a focused window marks it read.
@@ -347,7 +348,7 @@ impl State {
             outbox: Outbox::default(),
             online: false,
             lost: false,
-            auth_problem: None,
+            auth: AuthState::Ok,
             link: None,
             marks_read: false,
             clock_tick: 0,

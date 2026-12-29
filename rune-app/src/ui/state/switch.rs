@@ -4,6 +4,7 @@ use rune::TextEdit;
 
 use super::State;
 use crate::model::api::Client;
+use crate::model::auth::AuthState;
 use crate::model::outbox::Outbox;
 use crate::model::servers;
 use crate::model::source::Source;
@@ -115,6 +116,52 @@ impl State {
         SwitchOutcome::Switched
     }
 
+    /// Starts a fresh connection (new `AuthGate`) to the same server without losing drafts,
+    /// messages waiting to be sent, or attachments. Re-reads the token from `resolve_token`.
+    pub fn reconnect(&mut self) -> bool {
+        let Some(id) = self.active_server_id.clone() else {
+            return false;
+        };
+        let Some(server) = self.servers.servers.iter().find(|s| s.id == id).cloned() else {
+            return false;
+        };
+        if let Some(connection) = &self.connection {
+            connection.stop_saving();
+        }
+        self.link = None;
+        self.connection.take();
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+
+        self.auth = AuthState::Ok;
+        self.online = false;
+        self.lost = false;
+        self.bots_error = None;
+
+        let token =
+            servers::resolve_token(self.token_vault.as_ref(), &self.session_tokens, &server)
+                .ok()
+                .flatten();
+        let source = Source::Daemon(Client::with_token(&server.base_url, token));
+
+        if let Some(updater) = self.updater.clone() {
+            let conn = crate::connection::start_with_updater(
+                updater,
+                self,
+                source,
+                Some(&server),
+                generation,
+                crate::connection::StartOptions {
+                    headless: rune::is_headless(),
+                    reconnect: true,
+                    ..crate::connection::StartOptions::default()
+                },
+            );
+            self.connection = Some(conn);
+        }
+        true
+    }
+
     fn reset_for_server(&mut self, source_name: String) {
         self.bots.clear();
         self.bots_loaded = false;
@@ -156,7 +203,7 @@ impl State {
         self.outbox = Outbox::default();
         self.online = false;
         self.lost = false;
-        self.auth_problem = None;
+        self.auth = AuthState::Ok;
         self.link = None;
         self.source_name = source_name;
     }

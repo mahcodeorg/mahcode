@@ -2,9 +2,12 @@
 //! the bot overview are in [`super::overview::api`].
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::app_prefs::HealthInfo;
+use super::auth::AuthGate;
 use super::overview::types::UtilityModels;
 use super::servers::{self, Token};
 use super::sidebar::order::{PendingMove, replay_moves};
@@ -212,6 +215,56 @@ pub struct Client {
     pub(crate) base: String,
     pub(crate) agent: ureq::Agent,
     token: Option<Token>,
+    auth_gate: Arc<AuthGate>,
+}
+
+#[derive(Debug)]
+struct AuthBlocked(String);
+
+impl fmt::Display for AuthBlocked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AuthBlocked {}
+
+/// Strips `ureq`'s `"other: "` wrapper around [`AuthBlocked`] messages.
+pub(crate) fn format_ureq_error(error: ureq::Error) -> String {
+    match error {
+        ureq::Error::Other(inner) => inner.to_string(),
+        other => other.to_string(),
+    }
+}
+
+struct AuthGateMiddleware(Arc<AuthGate>);
+
+impl ureq::middleware::Middleware for AuthGateMiddleware {
+    fn handle(
+        &self,
+        request: ureq::http::Request<ureq::SendBody>,
+        next: ureq::middleware::MiddlewareNext,
+    ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+        let permit = self
+            .0
+            .enter()
+            .map_err(|msg| ureq::Error::Other(Box::new(AuthBlocked(msg))))?;
+        match next.handle(request) {
+            Ok(response) => {
+                let status = response.status().as_u16();
+                let retry_after = response
+                    .headers()
+                    .get(ureq::http::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok());
+                permit.report_status(status, retry_after);
+                Ok(response)
+            }
+            Err(error) => {
+                permit.report_connection_error();
+                Err(error)
+            }
+        }
+    }
 }
 
 struct BearerAuth {
@@ -287,17 +340,36 @@ impl Client {
     }
 
     pub fn with_token(base: &str, token: Option<Token>) -> Client {
+        Self::with_token_and_gate(base, token, Arc::new(AuthGate::new()))
+    }
+
+    pub fn with_token_and_gate(
+        base: &str,
+        token: Option<Token>,
+        auth_gate: Arc<AuthGate>,
+    ) -> Client {
         let base = base.trim_end_matches('/').to_owned();
         let auth = token.as_ref().and_then(|t| BearerAuth::new(&base, t));
         let mut builder = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(4)))
             .timeout_global(Some(Duration::from_secs(30)))
-            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never);
+            .http_status_as_error(false)
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
+            .middleware(AuthGateMiddleware(Arc::clone(&auth_gate)));
         if let Some(auth) = auth {
             builder = builder.middleware(auth);
         }
         let agent = builder.build().into();
-        Client { base, agent, token }
+        Client {
+            base,
+            agent,
+            token,
+            auth_gate,
+        }
+    }
+
+    pub fn auth_gate(&self) -> &Arc<AuthGate> {
+        &self.auth_gate
     }
 
     pub fn base(&self) -> &str {
@@ -311,7 +383,8 @@ impl Client {
     /// The body and the `x-has-more` header of one `GET`.
     pub(crate) fn get(&self, path: &str) -> Result<(String, bool), String> {
         let url = format!("{}{path}", self.base);
-        let mut response = self.agent.get(&url).call().map_err(|e| e.to_string())?;
+        let mut response = self.agent.get(&url).call().map_err(format_ureq_error)?;
+        let status = response.status().as_u16();
         let has_more = response
             .headers()
             .get("x-has-more")
@@ -322,17 +395,25 @@ impl Client {
             .limit(64 * 1024 * 1024)
             .read_to_string()
             .map_err(|e| e.to_string())?;
+        if !(200..300).contains(&status) {
+            return Err(error_message(status, &body));
+        }
         Ok((body, has_more))
     }
 
     /// Tells the daemon the person has seen this chat.
     pub fn mark_read(&self, session_id: &str) -> Result<(), String> {
         let url = format!("{}/api/sessions/{session_id}/read", self.base);
-        self.agent
+        let response = self
+            .agent
             .post(&url)
             .send_empty()
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(format_ureq_error)?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(format!("The daemon answered {status}"));
+        }
+        Ok(())
     }
 
     /// The shared UI state document (`GET /api/ui-state`).
@@ -431,12 +512,17 @@ impl Client {
 
     pub fn set_favorites(&self, ids: &[String]) -> Result<(), String> {
         let url = format!("{}/api/models/favorites", self.base);
-        self.agent
+        let response = self
+            .agent
             .put(&url)
             .header("content-type", "application/json")
             .send(serde_json::json!({ "models": ids }).to_string())
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(format_ureq_error)?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(format!("The daemon answered {status}"));
+        }
+        Ok(())
     }
 
     /// Makes `model` the chat's model, saying how to hand the history over if that was asked.
@@ -451,12 +537,17 @@ impl Client {
         if let Some(strategy) = strategy {
             body["migration_strategy"] = strategy.into();
         }
-        self.agent
+        let response = self
+            .agent
             .patch(&url)
             .header("content-type", "application/json")
             .send(body.to_string())
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+            .map_err(format_ureq_error)?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(format!("The daemon answered {status}"));
+        }
+        Ok(())
     }
 
     pub fn switch_preview(&self, session_id: &str, model: &str) -> Result<SwitchPreview, String> {

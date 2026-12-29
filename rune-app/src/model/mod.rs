@@ -9,6 +9,7 @@ mod activity_tests;
 pub mod api;
 pub mod app_prefs;
 pub mod attachments;
+pub mod auth;
 pub mod cards;
 pub mod compaction;
 #[cfg(test)]
