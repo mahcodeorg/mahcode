@@ -4,6 +4,7 @@ mod activity;
 pub mod app_settings;
 mod chat;
 mod composer;
+pub mod composer_attachments;
 pub mod gallery;
 pub mod kit;
 mod live;

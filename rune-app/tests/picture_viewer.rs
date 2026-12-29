@@ -348,12 +348,19 @@ fn mouse_wheel_ctrl_wheel_drag_and_double_click() {
         "Ctrl+wheel must zoom in, got {zoomed_scale}"
     );
 
-    // Plain wheel pans (ImageZoom::wheel pans on plain wheel).
+    // A notched mouse wheel zooms without Ctrl, as on the web.
+    rt.wheel_event(WheelEvent::new(0.0, 30.0).at(cx, cy));
+    rt.frame(1.0 / 60.0);
+    let notched = rt.state.viewer.as_ref().unwrap().zoom.scale();
+    assert!(notched > zoomed_scale, "{zoomed_scale} -> {notched}");
+
+    // Two fingers on a trackpad pan.
     let before_off = rt.state.viewer.as_ref().unwrap().zoom.offset();
-    rt.wheel_xy(cx, cy, -40.0, 0.0);
+    rt.wheel_event(WheelEvent::new(-40.0, 0.0).at(cx, cy).precise(true));
     rt.frame(1.0 / 60.0);
     let after_off = rt.state.viewer.as_ref().unwrap().zoom.offset();
-    assert_ne!(before_off, after_off, "plain wheel must pan when zoomed");
+    assert_ne!(before_off, after_off, "a trackpad must pan when zoomed");
+    assert_eq!(rt.state.viewer.as_ref().unwrap().zoom.scale(), notched);
 
     // Drag pans.
     rt.pointer_move(cx, cy);

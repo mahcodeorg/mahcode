@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use rune::{
-    Color, Cursor, Drag, El, Image, ImageMenu, Key, KeyEvent, Phase, SurfaceFit, Tx, col, el, row,
-    text,
+    Color, Cursor, Drag, El, Image, ImageMenu, Key, KeyEvent, Phase, SurfaceFit, Tx, WheelEvent,
+    col, el, row, text,
 };
 use rune_kit::ImageZoom;
 
@@ -166,6 +166,15 @@ fn natural_dims(s: &State, key: &PictureKey) -> [f32; 2] {
         }
     }
     [1.0, 1.0]
+}
+
+/// A notched mouse wheel zooms on its own, as on the web. A trackpad's two fingers keep panning:
+/// there a pinch zooms.
+fn wheel_zooms(mut ev: WheelEvent) -> WheelEvent {
+    if !ev.precise && !ev.touch && !ev.mods.shift && !ev.mods.alt {
+        ev.mods.ctrl = true;
+    }
+    ev
 }
 
 fn handle_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -366,7 +375,11 @@ pub fn view(
         .size(body[2], body[3])
         .touch_drags_at_once()
         .on_drag(|st: &mut State, d: &mut Drag, tx: &mut Tx| handle_drag(st, d, true, tx))
-        .on_wheel(|st: &mut State, ev, tx| st.viewer.as_mut().is_some_and(|v| v.zoom.wheel(ev, tx)))
+        .on_wheel(|st: &mut State, ev, tx| {
+            st.viewer
+                .as_mut()
+                .is_some_and(|v| v.zoom.wheel(wheel_zooms(ev), tx))
+        })
         .on_magnify(|st: &mut State, ev, tx| {
             st.viewer.as_mut().is_some_and(|v| v.zoom.magnify(ev, tx))
         })
