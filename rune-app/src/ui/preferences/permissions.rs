@@ -250,6 +250,7 @@ fn folder_access(
     if !pending.is_empty() {
         section = section.child(
             text("WAITING FOR APPROVAL")
+                .key("waiting")
                 .font(theme.text(size::TINY, 650.0))
                 .color(theme.shades(Tone::Warn).ink),
         );
@@ -382,11 +383,13 @@ fn folder_access(
 
     section = section.child(
         text("FOLDERS IT CAN USE")
+            .key("folders-title")
             .font(theme.text(size::TINY, 650.0))
             .color(theme.faint),
     );
 
     let mut folder_list = col()
+        .key("folders")
         .w_full()
         .radius(radius::L)
         .fill(theme.canvas)
@@ -394,6 +397,7 @@ fn folder_access(
     if let Some(own) = &access.folder {
         folder_list = folder_list.child(
             row()
+                .key("own")
                 .w_full()
                 .px(space::M)
                 .py(space::S)
@@ -423,6 +427,7 @@ fn folder_access(
         let rm_id = folder.id.clone();
         folder_list = folder_list.child(
             row()
+                .key(folder.id.clone())
                 .w_full()
                 .px(space::M)
                 .py(space::S)
@@ -481,6 +486,7 @@ fn folder_access(
         let write = ps.add_folder_write;
         section = section.child(
             col()
+                .key("add-form")
                 .w_full()
                 .padding(space::M)
                 .gap(space::S)
@@ -599,7 +605,8 @@ fn folder_access(
                     .permissions
                     .add_folder_open = true
             },
-        ));
+        )
+        .key("prefs-folder-add-open"));
     }
 
     if let Some(err) = &ps.access_error {
@@ -668,12 +675,14 @@ fn folder_access(
     section = section
         .child(
             text("SEND ACCESS REQUESTS TO")
+                .key("sender-title")
                 .font(theme.text(size::TINY, 650.0))
                 .color(theme.faint),
         )
-        .child(sender_grid)
+        .child(sender_grid.key("senders"))
         .child(
             text("Whoever is paired with the bot you choose can allow or deny.")
+                .key("sender-hint")
                 .font(theme.text(size::TINY, 400.0))
                 .color(theme.muted)
                 .wrap()
@@ -682,6 +691,7 @@ fn folder_access(
     if !access.telegram && access.send_to.is_none() {
         section = section.child(
             text("The system Telegram bot isn't connected, so requests show in this app only.")
+                .key("sender-off")
                 .font(theme.text(size::TINY, 450.0))
                 .color(theme.shades(Tone::Warn).ink)
                 .wrap()
