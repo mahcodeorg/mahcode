@@ -207,6 +207,8 @@ pub struct Chat {
     pub background_processes: Vec<crate::model::activity::BackgroundProcess>,
     /// True while a `GET /api/sessions/{id}/processes` request is in flight for this chat.
     pub loading_processes: bool,
+    /// A `process_started`/`process_finished` event arrived while loading processes; refetch once.
+    pub processes_stale: bool,
     /// Provider retry state for `derive_activity`.
     pub activity_retry: Option<(u32, u32, u64, String, i64)>,
     /// Call/process IDs for which the expandable details drawer was opened (`openFor`).
@@ -256,6 +258,7 @@ impl Default for Chat {
             background_subagents: Vec::new(),
             background_processes: Vec::new(),
             loading_processes: false,
+            processes_stale: false,
             activity_retry: None,
             activity_details_open_for: Vec::new(),
             streaming_message_id: None,
@@ -929,25 +932,36 @@ impl State {
                 session_id,
                 processes,
             } => {
-                if let Some(chat) = self.chats.get_mut(&session_id) {
+                let refetch = if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.loading_processes = false;
-                    if let Ok(list) = processes {
-                        chat.background_processes = list
-                            .into_iter()
-                            .filter(|p| p.status == "running")
-                            .map(|p| {
-                                let started_at_ms =
-                                    chrono::DateTime::parse_from_rfc3339(&p.started_at)
-                                        .ok()
-                                        .map(|dt| dt.timestamp_millis());
-                                crate::model::activity::BackgroundProcess {
-                                    id: p.id,
-                                    command: p.command,
-                                    started_at_ms,
-                                }
-                            })
-                            .collect();
+                    if chat.processes_stale {
+                        chat.processes_stale = false;
+                        true
+                    } else {
+                        if let Ok(list) = processes {
+                            chat.background_processes = list
+                                .into_iter()
+                                .filter(|p| p.status == "running")
+                                .map(|p| {
+                                    let started_at_ms =
+                                        chrono::DateTime::parse_from_rfc3339(&p.started_at)
+                                            .ok()
+                                            .map(|dt| dt.timestamp_millis());
+                                    crate::model::activity::BackgroundProcess {
+                                        id: p.id,
+                                        command: p.command,
+                                        started_at_ms,
+                                    }
+                                })
+                                .collect();
+                        }
+                        false
                     }
+                } else {
+                    false
+                };
+                if refetch {
+                    self.load_processes(&session_id);
                 }
             }
             Reply::Messages {

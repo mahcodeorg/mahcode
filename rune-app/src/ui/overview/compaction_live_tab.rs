@@ -27,6 +27,7 @@ pub(super) fn live_tab(
     ses: &CompactionLiveSession,
     live: &CompactionLiveSnapshot,
     theme: &Theme,
+    width: f32,
     height: f32,
     reduced_motion: bool,
 ) -> El {
@@ -40,7 +41,7 @@ pub(super) fn live_tab(
         || live.stage == CompactionLiveStage::Writing
         || live.status == CompactionLiveStatus::Completed
     {
-        col_el = col_el.child(output_card(ses, live, theme, height, reduced_motion));
+        col_el = col_el.child(output_card(ses, live, theme, width, height, reduced_motion));
     } else {
         col_el = col_el.child(waiting_card(live, theme));
     }
@@ -159,6 +160,7 @@ fn output_card(
     ses: &CompactionLiveSession,
     live: &CompactionLiveSnapshot,
     theme: &Theme,
+    width: f32,
     height: f32,
     reduced_motion: bool,
 ) -> El {
@@ -167,10 +169,11 @@ fn output_card(
     } else {
         "Writing summary"
     };
-    let mut left = row().gap(space::XS + 2.0).center_y().child(
+    let mut left = row().gap(space::XS + 2.0).center_y().min_w(0.0).child(
         text(title)
             .font(theme.text(size::SMALL, 550.0))
-            .color(theme.fg),
+            .color(theme.fg)
+            .truncate(),
     );
     if live.active && live.stage == CompactionLiveStage::Writing {
         left = left.child(kit::spinner_ring(theme, 11.0, theme.accent, reduced_motion));
@@ -218,27 +221,32 @@ fn output_card(
     } else {
         ""
     };
-    let meta = text(format!(
-        "{} words · {} chars{capped}",
-        format_commas(live.words),
-        format_commas(live.output_chars)
-    ))
-    .font(theme.text(size::TINY, 400.0))
-    .font_features([(*b"tnum", 1)])
-    .color(theme.faint)
-    .shrink_by(0.0);
+    let meta_str = if width < 640.0 {
+        format!("{} words{capped}", format_commas(live.words))
+    } else {
+        format!(
+            "{} words · {} chars{capped}",
+            format_commas(live.words),
+            format_commas(live.output_chars)
+        )
+    };
+    let meta = text(meta_str)
+        .font(theme.text(size::TINY, 400.0))
+        .font_features([(*b"tnum", 1)])
+        .color(theme.faint)
+        .shrink_by(0.0);
     let head = row()
+        .key("compaction-output-head")
         .w_full()
-        .flex_wrap()
         .px(space::M)
         .py(space::S)
         .gap(space::S)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
-        .child(left.shrink_by(0.0))
+        .child(left.shrink_by(1.0))
         .child(el().grow(1.0).min_w(0.0))
         .child(meta)
-        .child(copy_btn);
+        .child(copy_btn.shrink_by(0.0));
 
     let writing_cursor = live.active && live.stage == CompactionLiveStage::Writing;
     let cursor_slot = writing_cursor.then(|| {
@@ -325,19 +333,23 @@ fn waiting_card(live: &CompactionLiveSnapshot, theme: &Theme) -> El {
         .as_deref()
         .map(|m| format!(" with {m}"))
         .unwrap_or_default();
-    let wait_msg = match &live.input {
-        Some(input) => format!(
-            "Reading {} older messages ({}){model_note}…",
-            input.older_message_count,
-            approx_k_chars(input.input_chars)
-        ),
-        None => format!(
-            "Waiting for the compactor{}…",
-            live.model
-                .as_deref()
-                .map(|m| format!(" ({m})"))
-                .unwrap_or_default()
-        ),
+    let wait_msg = if live.status != CompactionLiveStatus::Running {
+        "No summary was written.".to_owned()
+    } else {
+        match &live.input {
+            Some(input) => format!(
+                "Reading {} older messages ({}){model_note}…",
+                input.older_message_count,
+                approx_k_chars(input.input_chars)
+            ),
+            None => format!(
+                "Waiting for the compactor{}…",
+                live.model
+                    .as_deref()
+                    .map(|m| format!(" ({m})"))
+                    .unwrap_or_default()
+            ),
+        }
     };
     let mut empty = col()
         .key("compaction-waiting-card")

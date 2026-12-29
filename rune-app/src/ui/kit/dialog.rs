@@ -141,14 +141,13 @@ pub fn sheet_dialog_tx<S: 'static>(
             move |s: &mut S, tx: &mut rune::Tx| close(s, tx),
         ));
     let dismiss = on_close;
-    let surface = col()
+    let mut surface = col()
         .key(dialog.key.to_owned())
         .w_full()
         .max_h_frac(0.90)
         .min_h(0.0)
-        .clip_corners([radius::L, radius::L, 0.0, 0.0])
         .fill(theme.panel)
-        .border_sides([1.0, 1.0, 0.0, 1.0], theme.border)
+        .border(1.0, theme.border)
         .shadow(18.0, 48.0, Color::srgb_u8(0, 0, 0).alpha(0.35))
         .role("dialog")
         .label(dialog.title.to_owned())
@@ -157,6 +156,7 @@ pub fn sheet_dialog_tx<S: 'static>(
         .child(header)
         .child(dialog.body)
         .children(dialog.footer);
+    surface.vis.set_radii([radius::L, radius::L, 0.0, 0.0]);
     col()
         .key(format!("{}-backdrop", dialog.key))
         .absolute(0.0, 0.0)

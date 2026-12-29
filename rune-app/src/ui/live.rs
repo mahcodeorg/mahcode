@@ -499,6 +499,7 @@ impl State {
                 session_id: Some(session_id),
                 message,
             } => {
+                let err_msg = message.clone();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.failure = Some(message);
                     chat.summary_progress = crate::model::compaction::SummaryProgress::default();
@@ -514,14 +515,9 @@ impl State {
                 self.overview.compaction_was_running.remove(&session_id);
                 self.overview.compaction_last.remove(&session_id);
                 self.overview.compaction_hide_at.remove(&session_id);
-                let msg = self
-                    .chats
-                    .get(&session_id)
-                    .and_then(|c| c.failure.clone())
-                    .unwrap_or_default();
                 self.forward_compaction_event(&Event::ErrorOccurred {
                     session_id: Some(session_id),
-                    message: msg,
+                    message: err_msg,
                 });
             }
             Event::ErrorOccurred { .. } => {}
@@ -937,6 +933,9 @@ impl State {
                 process,
             } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    if chat.loading_processes {
+                        chat.processes_stale = true;
+                    }
                     chat.background_processes.retain(|p| p.id != process.id);
                     if process.status == "running" {
                         let started_at_ms =
@@ -959,6 +958,9 @@ impl State {
                 process,
             } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    if chat.loading_processes {
+                        chat.processes_stale = true;
+                    }
                     chat.background_processes.retain(|p| p.id != process.id);
                 }
             }

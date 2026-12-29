@@ -18,7 +18,9 @@ pub const COMPACTION_POLL_WAKE: WakeKey = WakeKey::new(0x636d_7070_6f6c_u64);
 /// Target chunk size when splitting long summaries so streaming deltas only re-shape the tail.
 const OUTPUT_CHUNK_BYTES: usize = 4096;
 
-fn split_output_chunks(text: &str) -> Vec<Rc<str>> {
+/// Splits `text` into chunks ONLY after a `\n`, once the current chunk already holds at least
+/// `OUTPUT_CHUNK_BYTES` bytes. The `\n` separating two chunks is omitted so `chunks.join("\n") == text`.
+pub fn split_output_chunks(text: &str) -> Vec<Rc<str>> {
     if text.is_empty() {
         return Vec::new();
     }
@@ -27,43 +29,33 @@ fn split_output_chunks(text: &str) -> Vec<Rc<str>> {
     chunks
 }
 
-fn append_output_chunks(chunks: &mut Vec<Rc<str>>, added: &str) {
+pub fn append_output_chunks(chunks: &mut Vec<Rc<str>>, added: &str) {
     if added.is_empty() {
         return;
     }
-    let mut rest = added;
-    if let Some(last) = chunks.last_mut()
-        && last.len() < OUTPUT_CHUNK_BYTES
-    {
-        let room = OUTPUT_CHUNK_BYTES - last.len();
-        let take = cut_chunk_boundary(rest, room);
-        let mut merged = String::with_capacity(last.len() + take);
-        merged.push_str(last);
-        merged.push_str(&rest[..take]);
-        *last = Rc::from(merged);
-        rest = &rest[take..];
+    let cur = match chunks.pop() {
+        Some(last) => {
+            let mut s = String::with_capacity(last.len() + added.len());
+            s.push_str(&last);
+            s.push_str(added);
+            s
+        }
+        None => added.to_owned(),
+    };
+    let mut start = 0usize;
+    let bytes = cur.as_bytes();
+    while bytes.len() - start >= OUTPUT_CHUNK_BYTES {
+        let Some(rel_nl) = bytes[start + OUTPUT_CHUNK_BYTES..]
+            .iter()
+            .position(|&b| b == b'\n')
+        else {
+            break;
+        };
+        let nl = start + OUTPUT_CHUNK_BYTES + rel_nl;
+        chunks.push(Rc::from(&cur[start..nl]));
+        start = nl + 1;
     }
-    while !rest.is_empty() {
-        let take = cut_chunk_boundary(rest, OUTPUT_CHUNK_BYTES);
-        chunks.push(Rc::from(&rest[..take]));
-        rest = &rest[take..];
-    }
-}
-
-fn cut_chunk_boundary(s: &str, max_bytes: usize) -> usize {
-    if s.len() <= max_bytes {
-        return s.len();
-    }
-    let mut end = max_bytes;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    if let Some(nl) = s[..end].rfind('\n')
-        && nl > 0
-    {
-        return nl + 1;
-    }
-    end.max(s.chars().next().map_or(0, char::len_utf8))
+    chunks.push(Rc::from(&cur[start..]));
 }
 
 /// Active tab of the Live compaction dialog.
@@ -164,15 +156,10 @@ impl CompactionLiveSession {
             }
             return;
         };
-        if self.thinking_rc.len() != live.thinking_text.len()
-            || (self.thinking_rc.len() < 128
-                && self.thinking_rc.as_ref() != live.thinking_text.as_str())
-        {
+        if self.thinking_rc.as_ref() != live.thinking_text.as_str() {
             self.thinking_rc = Rc::from(live.thinking_text.as_str());
         }
-        if self.output_rc.len() != live.output_text.len()
-            || (self.output_rc.len() < 128 && self.output_rc.as_ref() != live.output_text.as_str())
-        {
+        if self.output_rc.as_ref() != live.output_text.as_str() {
             let text = live.output_text.as_str();
             let can_append = !self.output_chunks.is_empty()
                 && text.len() >= self.output_rc.len()
@@ -191,10 +178,7 @@ impl CompactionLiveSession {
             .as_ref()
             .and_then(|i| i.previous_checkpoint_preview.as_deref())
             .unwrap_or("");
-        if self.prev_checkpoint_rc.len() != prev_text.len()
-            || (self.prev_checkpoint_rc.len() < 128
-                && self.prev_checkpoint_rc.as_ref() != prev_text)
-        {
+        if self.prev_checkpoint_rc.as_ref() != prev_text {
             self.prev_checkpoint_rc = Rc::from(prev_text);
         }
     }
@@ -263,6 +247,7 @@ impl CompactionLiveSession {
             self.error = None;
             self.live = next;
         } else {
+            self.error = None;
             self.live = merge_live_snapshot(self.live.take(), incoming);
         }
         if !self.thinking_touched
@@ -284,6 +269,8 @@ impl CompactionLiveSession {
             self.buffered.push(event.clone());
             return false;
         }
+        let prev_len = self.live.as_ref().map_or(0, |l| l.output_text.len());
+        let was_truncated = self.live.as_ref().is_some_and(|l| l.output_truncated);
         self.live = apply_compaction_event(self.live.take(), event, &self.session_id);
         if !self.thinking_touched
             && self
@@ -293,7 +280,20 @@ impl CompactionLiveSession {
         {
             self.thinking_open = true;
         }
-        self.sync_text_caches();
+        if let Event::SessionSummaryProgress {
+            thinking: false,
+            delta,
+            ..
+        } = event
+            && !was_truncated
+            && let Some(live) = &self.live
+            && live.output_text.len() == prev_len + delta.len()
+        {
+            self.output_rc = Rc::from(live.output_text.as_str());
+            append_output_chunks(&mut self.output_chunks, delta);
+        } else {
+            self.sync_text_caches();
+        }
         matches!(
             event,
             Event::UtilityRetry {
