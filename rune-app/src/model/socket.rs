@@ -332,7 +332,19 @@ fn run(
                         }
                         continue;
                     }
-                    AuthState::Ok => continue,
+                    // The gate was closed, or a lockout ended just now.
+                    AuthState::Ok => {
+                        let _ = poller.wait(&mut Events::new(), Some(Duration::from_millis(20)));
+                        let Some(commands) = drain(inbox) else {
+                            return;
+                        };
+                        for command in commands {
+                            if matches!(command, Command::Watch { .. }) {
+                                watch = Some(command);
+                            }
+                        }
+                        continue;
+                    }
                 }
             }
         };

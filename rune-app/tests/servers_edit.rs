@@ -418,3 +418,39 @@ fn connect_to_reports_missing_and_failing_vault_tokens() {
         Some(("miss".into(), token_read_error("keychain denied")))
     );
 }
+
+#[test]
+fn connect_to_asks_before_dropping_attachments() {
+    let (mut state, _upd_rx) = make_state();
+    state.servers = ServerList {
+        selected: Some("a".into()),
+        servers: vec![
+            server_entry("a", "Alpha", "http://127.0.0.1:1"),
+            server_entry("b", "Beta", "http://127.0.0.1:2"),
+        ],
+        extra: Default::default(),
+    };
+    state.active_server_id = Some("a".into());
+    let mut files = mahcode_app::model::composer_attachments::ChatAttachments::default();
+    files.items.push(
+        mahcode_app::model::composer_attachments::ComposerAttachment {
+            id: "att-1".into(),
+            name: "note.txt".into(),
+            size: 1,
+            kind: mahcode_app::model::composer_attachments::AttachmentKind::Preparing,
+            phase: mahcode_app::model::composer_attachments::UploadPhase::Ready,
+            progress: 0.0,
+            stored: None,
+            upload_id: None,
+        },
+    );
+    state.attachments.insert("sess-1".into(), files);
+
+    state.connect_to("b");
+    assert_eq!(state.active_server_id.as_deref(), Some("a"));
+    assert_eq!(state.confirm_switch, Some(("b".into(), 1)));
+    state.confirm_pending_switch();
+    assert_eq!(state.active_server_id.as_deref(), Some("b"));
+    assert!(state.confirm_switch.is_none());
+    state.connection.take();
+}

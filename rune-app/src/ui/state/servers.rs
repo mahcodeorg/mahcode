@@ -8,14 +8,18 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use super::State;
+use super::{State, SwitchOutcome};
 use crate::connection::Updater;
-use crate::model::servers::{self, ServerDraft, Token, TokenVault};
+use crate::model::api::Client;
+use crate::model::auth::AuthGate;
+use crate::model::servers::{self, Server, ServerDraft, Token, TokenVault};
 
 pub const TOKEN_KEYCHAIN_SAVE_ERROR: &str =
     "Couldn't save the token in the system keychain. It is kept until the app closes.";
 pub const TOKEN_NOT_REMEMBERED: &str =
     "This token is not remembered on this device. Enter it again to connect.";
+
+pub const RELAY_NOT_YET: &str = "This app can't connect through a relay yet.";
 
 pub fn token_read_error(err: &str) -> String {
     format!("Couldn't read the token from the system keychain: {err}")
@@ -64,6 +68,8 @@ enum VaultCommand {
     Write { server_id: String, token: Token },
     Delete { server_id: String },
     ReadForConnect { seq: u64, server_id: String },
+    ReadForActive { generation: u64, server_id: String },
+    ReadForProbe { server_id: String },
     Stop,
 }
 
@@ -131,8 +137,8 @@ fn run_vault(vault: Arc<dyn TokenVault>, rx: Receiver<VaultCommand>, updater: Up
                     state.connecting_to = None;
                     match result {
                         Ok(Some(token)) => {
-                            state.session_tokens.insert(server_id.clone(), token);
-                            state.switch_server(&server_id);
+                            state.remember_for_now(&server_id, token);
+                            state.finish_connect(&server_id);
                         }
                         Ok(None) => {
                             state.server_error = Some((server_id, TOKEN_NOT_REMEMBERED.to_owned()));
@@ -142,6 +148,39 @@ fn run_vault(vault: Arc<dyn TokenVault>, rx: Receiver<VaultCommand>, updater: Up
                         }
                     }
                 });
+            }
+            VaultCommand::ReadForActive {
+                generation,
+                server_id,
+            } => {
+                let result = vault.read(&server_id);
+                updater.update(move |state, _| {
+                    if state.generation != generation {
+                        return;
+                    }
+                    let message = match result {
+                        Ok(Some(token)) => {
+                            state.remember_for_now(&server_id, token);
+                            state.reconnect();
+                            return;
+                        }
+                        Ok(None) => TOKEN_NOT_REMEMBERED.to_owned(),
+                        Err(err) => token_read_error(&err),
+                    };
+                    state.server_error = Some((server_id, message));
+                    if let Some(connection) = &state.connection {
+                        connection.reject_token();
+                    }
+                });
+            }
+            VaultCommand::ReadForProbe { server_id } => {
+                // Without its token the server just keeps its grey dot.
+                if let Ok(Some(token)) = vault.read(&server_id) {
+                    updater.update(move |state, _| {
+                        state.remember_for_now(&server_id, token);
+                        state.sync_probes();
+                    });
+                }
             }
             VaultCommand::Stop => return,
         }
@@ -162,6 +201,87 @@ impl State {
             self.vault_worker = Some(VaultWorker::start(Arc::clone(&self.token_vault), updater));
         }
         self.vault_worker.as_ref()
+    }
+
+    /// The token as read from the keychain, unless the server got another one or none meanwhile.
+    fn remember_for_now(&mut self, id: &str, token: Token) {
+        if self
+            .servers
+            .servers
+            .iter()
+            .any(|s| s.id == id && s.has_token)
+        {
+            self.session_tokens.entry(id.to_owned()).or_insert(token);
+        }
+    }
+
+    /// Whether the token has to come from the keychain first.
+    fn token_in_vault(&self, server: &Server) -> bool {
+        server.has_token && server.remember_token && !self.session_tokens.contains_key(&server.id)
+    }
+
+    /// The client for `server`. While its token is missing nothing goes out: the daemon would
+    /// count the request as a failed login. [`fetch_active_token`](Self::fetch_active_token)
+    /// must follow once the connection runs.
+    pub fn client_for(&self, server: &Server) -> Client {
+        let token = self.session_tokens.get(&server.id).cloned();
+        let gate = if server.has_token && token.is_none() {
+            AuthGate::held()
+        } else {
+            AuthGate::new()
+        };
+        Client::with_token_and_gate(&server.base_url, token, Arc::new(gate))
+    }
+
+    /// Gets the connected server's token from the keychain, off the UI thread, and reconnects.
+    pub fn fetch_active_token(&mut self, server: &Server) {
+        if !server.has_token || self.session_tokens.contains_key(&server.id) {
+            return;
+        }
+        let generation = self.generation;
+        if self.token_in_vault(server)
+            && let Some(worker) = self.ensure_vault_worker()
+        {
+            let _ = worker.tx.send(VaultCommand::ReadForActive {
+                generation,
+                server_id: server.id.clone(),
+            });
+            return;
+        }
+        self.server_error = Some((server.id.clone(), TOKEN_NOT_REMEMBERED.to_owned()));
+        if let Some(connection) = &self.connection {
+            connection.reject_token();
+        }
+    }
+
+    /// Reads the saved tokens of the other servers, so their dots can say whether they answer.
+    pub fn load_probe_tokens(&mut self) {
+        let ids: Vec<String> = self
+            .servers
+            .servers
+            .iter()
+            .filter(|s| !s.is_relay() && self.active_server_id.as_ref() != Some(&s.id))
+            .filter(|s| self.token_in_vault(s))
+            .map(|s| s.id.clone())
+            .collect();
+        for server_id in ids {
+            if let Some(worker) = self.ensure_vault_worker() {
+                let _ = worker.tx.send(VaultCommand::ReadForProbe { server_id });
+            }
+        }
+    }
+
+    fn finish_connect(&mut self, id: &str) {
+        if let SwitchOutcome::PendingAttachments { count } = self.switch_server(id) {
+            self.confirm_switch = Some((id.to_owned(), count));
+        }
+    }
+
+    /// The person agreed to drop the attachments.
+    pub fn confirm_pending_switch(&mut self) {
+        if let Some((id, _)) = self.confirm_switch.take() {
+            self.switch_server_anyway(&id);
+        }
     }
 
     fn clear_server_error_for(&mut self, id: &str) {
@@ -329,7 +449,9 @@ impl State {
 
         if self.active_server_id.as_deref() == Some(id) {
             if address_changed {
-                self.reconnect_new_address(id);
+                if let Some(server) = self.servers.servers.iter().find(|s| s.id == id).cloned() {
+                    self.open_server(&server, false);
+                }
             } else if token_changed {
                 self.reconnect();
             } else {
@@ -352,6 +474,15 @@ impl State {
             return false;
         }
         let was_active = self.active_server_id.as_deref() == Some(id);
+        let next = self
+            .servers
+            .servers
+            .iter()
+            .find(|s| s.id != id && !s.is_relay())
+            .map(|s| s.id.clone());
+        if was_active && next.is_none() {
+            return false;
+        }
         let snapshot = self.servers.clone();
         self.servers.remove(id);
         if let Some(path) = self.servers_path.clone()
@@ -372,7 +503,7 @@ impl State {
             worker.delete(id.to_owned());
         }
         if was_active {
-            if let Some(next_id) = self.servers.servers.first().map(|s| s.id.clone()) {
+            if let Some(next_id) = next {
                 self.switch_server_anyway(&next_id);
             }
         } else {
@@ -390,13 +521,18 @@ impl State {
         if self.active_server_id.as_deref() == Some(id) {
             return;
         }
+        self.confirm_switch = None;
+        if server.is_relay() {
+            self.server_error = Some((id.to_owned(), RELAY_NOT_YET.to_owned()));
+            return;
+        }
         self.connect_seq = self.connect_seq.wrapping_add(1);
         let seq = self.connect_seq;
         self.clear_server_error_for(id);
 
         if !server.has_token || self.session_tokens.contains_key(id) {
             self.connecting_to = None;
-            self.switch_server(id);
+            self.finish_connect(id);
             return;
         }
         if !server.remember_token {

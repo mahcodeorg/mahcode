@@ -27,7 +27,7 @@ use crate::model::types::Bot;
 
 pub use kit::Theme;
 pub use state::{
-    AddServerOutcome, Attention, Chat, Reply, Request, State, Switch, SwitchOutcome,
+    AddServerOutcome, Attention, Chat, RELAY_NOT_YET, Reply, Request, State, Switch, SwitchOutcome,
     TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit, UpdateServerOutcome,
     token_read_error,
 };

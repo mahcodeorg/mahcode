@@ -396,6 +396,13 @@ fn reconnect_with_new_token_brings_bots_and_keeps_draft_and_attachments() {
     drain_until(&upd_rx, &mut state, |s| s.auth == AuthState::TokenRejected);
 
     // User has a draft, an attachment, and an outbox item.
+    state.apply(mahcode_app::ui::Reply::Bots(Ok(
+        mahcode_app::model::api::parse_bots(
+            r#"[{"id":"bot-1","session_id":"sess-1","name":"Helper","status":"idle"}]"#,
+        )
+        .unwrap(),
+    )));
+    state.select("bot-1");
     state.draft.text = "keep this draft".into();
     let mut chat_att = ChatAttachments::default();
     chat_att.items.push(ComposerAttachment {
@@ -421,9 +428,88 @@ fn reconnect_with_new_token_brings_bots_and_keeps_draft_and_attachments() {
     drain_until(&upd_rx, &mut state, |s| {
         s.bots.iter().any(|b| b.id == "bot-1")
     });
+    assert_eq!(state.selected.as_deref(), Some("bot-1"));
     assert_eq!(state.draft.text, "keep this draft");
+    // The upload went down with the old connection; it starts over with the next send.
+    assert_eq!(
+        state.attachments["sess-1"].items[0].phase,
+        UploadPhase::Ready
+    );
     assert_eq!(state.pending_attachments_count(), 1);
     assert_eq!(state.auth, AuthState::Ok);
 
     state.connection.take();
+}
+
+/// A vault that answers late, like a keychain that asks to be unlocked first.
+struct LateVault(Option<&'static str>);
+
+impl mahcode_app::model::servers::TokenVault for LateVault {
+    fn read(&self, _: &str) -> Result<Option<Token>, String> {
+        std::thread::sleep(Duration::from_millis(300));
+        Ok(self.0.map(Token::new))
+    }
+    fn write(&self, _: &str, _: &Token) -> Result<(), String> {
+        Ok(())
+    }
+    fn delete(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Connects to a server whose token is only in the vault. Returns the state once `done` says so,
+/// and how many requests came without the right token.
+fn open_with_late_vault(token: Option<&'static str>, done: fn(&State) -> bool) -> (State, usize) {
+    let bad = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let bad_c = Arc::clone(&bad);
+    let srv = GateTestServer::start(move |path, headers, _| {
+        if !headers
+            .iter()
+            .any(|(k, v)| k == "authorization" && v == "Bearer good-tok")
+        {
+            bad_c.fetch_add(1, Ordering::Relaxed);
+            return (401, None, "{}".into());
+        }
+        match path {
+            p if p.starts_with("/api/ws") => (101, None, String::new()),
+            "/api/bots" => (
+                200,
+                None,
+                r#"[{"id":"bot-1","session_id":"sess-1","name":"Helper","status":"idle"}]"#.into(),
+            ),
+            _ => (200, None, "[]".into()),
+        }
+    });
+    let (unused_tx, _unused_rx) = mpsc::channel();
+    let (upd_tx, upd_rx) = mpsc::channel();
+    let mut state = State::new("Current".into(), unused_tx);
+    state.updater = Some(Updater::from_fn(move |f| {
+        let _ = upd_tx.send(f);
+    }));
+    state.set_token_vault(Arc::new(LateVault(token)));
+    let mut server = server_entry("tok", "TokenServer", &srv.base_url);
+    server.has_token = true;
+    server.remember_token = true;
+    state.servers.servers.push(server);
+    let before = std::time::Instant::now();
+    state.switch_server_anyway("tok");
+    assert!(before.elapsed() < Duration::from_millis(150));
+    drain_until(&upd_rx, &mut state, done);
+    state.connection.take();
+    (state, bad.load(Ordering::Relaxed))
+}
+
+#[test]
+fn nothing_is_sent_before_the_token_is_there() {
+    let (state, bad) = open_with_late_vault(Some("good-tok"), |s| !s.bots.is_empty());
+    assert_eq!(bad, 0);
+    assert_eq!(state.auth, AuthState::Ok);
+    assert!(state.server_error.is_none());
+}
+
+#[test]
+fn a_token_the_vault_lost_is_asked_for_without_a_request() {
+    let (state, bad) = open_with_late_vault(None, |s| s.auth == AuthState::TokenRejected);
+    assert_eq!(bad, 0);
+    assert!(state.server_error.is_some());
 }

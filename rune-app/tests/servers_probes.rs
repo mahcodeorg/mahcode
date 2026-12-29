@@ -328,3 +328,20 @@ fn apply_probe_returns_false_when_unchanged() {
     assert!(!state.apply_probe("a".into(), Probe::Ok));
     assert!(state.apply_probe("a".into(), Probe::Unreachable));
 }
+
+#[test]
+fn a_new_token_is_tried_at_once_after_a_refusal() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let probe: mahcode_app::model::probes::ProbeFn = Arc::new(|t| match &t.token {
+        Some(token) if token.expose() == "good" => Probe::Ok,
+        _ => Probe::Rejected,
+    });
+    let worker = ProbeWorker::start_with(Duration::from_secs(60), true, probe, move |id, r| {
+        let _ = tx.send((id, r));
+    });
+    let wait = Duration::from_secs(5);
+    worker.set_targets(vec![target("a", true, Some("bad"), false)]);
+    assert_eq!(rx.recv_timeout(wait), Ok(("a".into(), Probe::Rejected)));
+    worker.set_targets(vec![target("a", true, Some("good"), false)]);
+    assert_eq!(rx.recv_timeout(wait), Ok(("a".into(), Probe::Ok)));
+}

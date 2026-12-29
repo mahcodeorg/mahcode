@@ -11,6 +11,7 @@ use rune::{AppHandle, Tx};
 
 use crate::loader;
 use crate::model::app_prefs::SettingsSection;
+use crate::model::auth::AuthGate;
 use crate::model::context;
 use crate::model::overview::worker as overview_worker;
 use crate::model::pictures;
@@ -59,6 +60,7 @@ pub struct StartOptions {
 
 /// Active per-server connection. Dropping it stops the socket and all worker threads.
 pub struct Connection {
+    gate: Option<Arc<AuthGate>>,
     stop_loader: Arc<AtomicBool>,
     socket: Option<Arc<Socket>>,
     requests_tx: Option<Sender<Request>>,
@@ -71,6 +73,13 @@ pub struct Connection {
 }
 
 impl Connection {
+    /// No token can be had: nothing is sent, and the app says so.
+    pub fn reject_token(&self) {
+        if let Some(gate) = &self.gate {
+            gate.reject();
+        }
+    }
+
     /// The loader writes no more drafts; the caller makes the last save itself.
     pub fn stop_saving(&self) {
         self.stop_loader.store(true, Ordering::Release);
@@ -80,6 +89,9 @@ impl Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.stop_loader.store(true, Ordering::Release);
+        if let Some(gate) = &self.gate {
+            gate.close();
+        }
         // Explicit Stop wakes workers that keep a clone of their own sender for Done messages.
         if let Some(tx) = self.sidebar_tx.take() {
             let _ = tx.send(sidebar_worker::Command::Stop);
@@ -366,6 +378,7 @@ pub fn start_with_updater(
     });
 
     Connection {
+        gate: daemon.map(|(_, _, gate)| gate),
         stop_loader,
         socket: socket_arc,
         requests_tx: Some(requests_tx),

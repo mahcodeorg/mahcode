@@ -14,7 +14,7 @@ mod servers;
 mod switch;
 
 pub use servers::{
-    AddServerOutcome, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit,
+    AddServerOutcome, RELAY_NOT_YET, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit,
     UpdateServerOutcome, token_read_error,
 };
 pub use switch::SwitchOutcome;
@@ -311,6 +311,10 @@ pub struct State {
     pub probe_worker: Option<ProbeWorker>,
     /// Last server add/edit/remove/connect error `(server_id, message)`.
     pub server_error: Option<(String, String)>,
+    /// A switch that would drop this many attachments waits for a yes (`server_id`, count).
+    pub confirm_switch: Option<(String, usize)>,
+    /// The bot to open again once the bots are back after a reconnect.
+    pub(super) reopen: Option<String>,
     /// Server id whose remembered token is currently being loaded off the UI thread.
     pub connecting_to: Option<String>,
     pub(super) connect_seq: u64,
@@ -385,6 +389,8 @@ impl State {
             probes: HashMap::new(),
             probe_worker: None,
             server_error: None,
+            confirm_switch: None,
+            reopen: None,
             connecting_to: None,
             connect_seq: 0,
             vault_worker: None,

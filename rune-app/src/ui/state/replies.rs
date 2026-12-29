@@ -95,6 +95,11 @@ impl State {
                 self.bots_loaded = true;
                 self.bots_error = None;
                 self.preferences.sync_from_bots(&self.bots);
+                if let Some(id) = self.reopen.take()
+                    && self.selected.is_none()
+                {
+                    self.select(&id);
+                }
                 self.settle_running();
                 self.send_queued();
             }

@@ -87,12 +87,9 @@ fn options(args: &[String], env_url: Option<String>, headless: bool) -> Options 
                     .selected_server()
                     .cloned()
                     .unwrap_or_else(Server::local);
-                let token =
-                    servers::resolve_token(token_vault.as_ref(), &Default::default(), &selected)
-                        .ok()
-                        .flatten();
                 let id = selected.id.clone();
-                let client = Client::with_token(&selected.base_url, token);
+                // Its token is added in `main`, where the keychain can be read in the background.
+                let client = Client::new(&selected.base_url);
                 (Source::Daemon(client), Some(selected), Some(id))
             }
         }
@@ -207,6 +204,11 @@ fn main() {
         state.sync_probes();
     }
 
+    let saved_server = server.clone().filter(|_| state.active_server_id.is_some());
+    let source = match &saved_server {
+        Some(server) => Source::Daemon(state.client_for(server)),
+        None => source,
+    };
     let conn = connection::start_with_options(
         app.handle(),
         &mut state,
@@ -222,6 +224,9 @@ fn main() {
         },
     );
     state.connection = Some(conn);
+    if let Some(server) = &saved_server {
+        state.fetch_active_token(server);
+    }
 
     app.init(move || state).app_id("mahcode-app").run();
 }

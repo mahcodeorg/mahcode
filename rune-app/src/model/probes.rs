@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 use super::servers::{self, Server, Token};
 
 pub const PROBE_INTERVAL: Duration = Duration::from_secs(30);
+/// How long a server that refused us is left alone; the daemon locks out for as long.
+pub const REFUSED_PAUSE: Duration = Duration::from_secs(300);
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Result of the last background `GET /api/health` probe of a non-active server.
@@ -27,7 +29,7 @@ pub enum Probe {
 }
 
 /// Snapshot of a server needed by the probe worker.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ProbeTarget {
     pub id: String,
     pub base_url: String,
@@ -163,17 +165,18 @@ fn run(
     let mut targets: Vec<ProbeTarget> = Vec::new();
     let mut last: HashMap<String, Instant> = HashMap::new();
     let mut in_flight: HashSet<String> = HashSet::new();
-    let mut blocked: HashSet<String> = HashSet::new();
+    let mut blocked: HashMap<String, Instant> = HashMap::new();
     let mut last_results: HashMap<String, Probe> = HashMap::new();
 
     loop {
         let next_wait = if focused {
             let now = Instant::now();
+            blocked.retain(|_, until| *until > now);
             let mut soonest: Option<Duration> = None;
             for target in &targets {
                 if !target.is_probeable()
                     || in_flight.contains(&target.id)
-                    || blocked.contains(&target.id)
+                    || blocked.contains_key(&target.id)
                 {
                     continue;
                 }
@@ -205,7 +208,8 @@ fn run(
                     });
                 }
             }
-            soonest
+            let blocked_for = blocked.values().map(|until| *until - now).min();
+            soonest.into_iter().chain(blocked_for).min()
         } else {
             None
         };
@@ -223,10 +227,18 @@ fn run(
         };
 
         match event {
-            Event::SetTargets(new_targets) => targets = new_targets,
+            Event::SetTargets(new_targets) => {
+                // A new address or token, or a server just left: what was known is outdated.
+                for target in new_targets.iter().filter(|t| !targets.contains(t)) {
+                    blocked.remove(&target.id);
+                    last.remove(&target.id);
+                    last_results.remove(&target.id);
+                }
+                targets = new_targets;
+            }
             Event::SetFocused(f) => focused = f,
             Event::MarkBlocked(id) => {
-                blocked.insert(id);
+                blocked.insert(id, Instant::now() + REFUSED_PAUSE);
             }
             Event::ClearBlocked(id) => {
                 blocked.remove(&id);
@@ -235,7 +247,7 @@ fn run(
             Event::Done { id, result } => {
                 in_flight.remove(&id);
                 if result == Probe::Rejected {
-                    blocked.insert(id.clone());
+                    blocked.insert(id.clone(), Instant::now() + REFUSED_PAUSE);
                 }
                 if last_results.get(&id) != Some(&result) {
                     last_results.insert(id.clone(), result);

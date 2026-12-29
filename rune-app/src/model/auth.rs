@@ -75,7 +75,13 @@ enum GatePhase {
     Unknown,
     Open,
     TokenRejected,
-    Throttled { until_ms: i64 },
+    Throttled {
+        until_ms: i64,
+    },
+    /// The token is still being fetched: requests wait.
+    Held,
+    /// The connection is gone: requests that waited give up.
+    Closed,
 }
 
 type OnChangeFn = Arc<dyn Fn(AuthState) + Send + Sync>;
@@ -118,6 +124,30 @@ impl AuthGate {
         }
     }
 
+    /// A gate that lets nothing through until [`reject`](Self::reject) or [`close`](Self::close).
+    pub fn held() -> Self {
+        let gate = Self::new();
+        gate.lock().phase = GatePhase::Held;
+        gate
+    }
+
+    /// There is no usable token, so nothing is sent.
+    pub fn reject(&self) {
+        self.report_status(401, None, false);
+    }
+
+    /// Lets go of every request that waits here; none goes out any more.
+    pub fn close(&self) {
+        self.lock().phase = GatePhase::Closed;
+        self.cond.notify_all();
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Registers a callback invoked once whenever [`AuthState`] changes (outside the lock).
     pub fn set_on_change(&self, f: impl Fn(AuthState) + Send + Sync + 'static) {
         let mut inner = self
@@ -134,7 +164,9 @@ impl AuthGate {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match inner.phase {
-            GatePhase::Unknown | GatePhase::Open => AuthState::Ok,
+            GatePhase::Unknown | GatePhase::Open | GatePhase::Held | GatePhase::Closed => {
+                AuthState::Ok
+            }
             GatePhase::TokenRejected => AuthState::TokenRejected,
             GatePhase::Throttled { until_ms } => {
                 if until_ms <= now_ms() {
@@ -172,6 +204,13 @@ impl AuthGate {
             loop {
                 match inner.phase {
                     GatePhase::TokenRejected => break Err(TOKEN_REJECTED_MESSAGE.to_owned()),
+                    GatePhase::Closed => break Err("Disconnected".to_owned()),
+                    GatePhase::Held => {
+                        inner = self
+                            .cond
+                            .wait(inner)
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    }
                     GatePhase::Throttled { until_ms } => {
                         let now = now_ms();
                         if until_ms > now {
@@ -221,6 +260,9 @@ impl AuthGate {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if is_probe {
                 inner.in_flight = false;
+            }
+            if inner.phase == GatePhase::Closed {
+                return;
             }
             let mut changed = None;
             match status {
