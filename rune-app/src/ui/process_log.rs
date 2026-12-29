@@ -434,7 +434,7 @@ pub fn dialog(
         .px(space::M)
         .gap(space::S)
         .center_y()
-        .border_sides([1.0, 0.0, 1.0, 0.0], theme.hairline)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
         .child(copy_btn);
 
     if log.loading && log.loaded {

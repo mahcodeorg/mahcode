@@ -125,6 +125,7 @@ fn section_inner<M>(
                 .min_w(0.0),
         );
     }
+    let has_note = head.note.is_some();
     let mut note = row().grow(1.0).min_w(0.0).justify_end();
     if let Some((words, color)) = head.note {
         note = note.child(
@@ -139,9 +140,13 @@ fn section_inner<M>(
     } else {
         &icons::CHEVRON_RIGHT
     };
-    title = title
-        .child(note)
-        .child(icons::view(chevron, 13.0, theme.faint));
+    let chevron = icons::view(chevron, 13.0, theme.faint);
+    title = if has_note {
+        title.child(note).child(chevron)
+    } else {
+        // Without words the empty note would only add a gap and push the arrow out of line.
+        title.child(note.min_w(13.0).shrink_by(0.0).child(chevron))
+    };
     let mut header = row().w_full().center_y().child(title);
     if let Some(action) = action {
         header = header.child(

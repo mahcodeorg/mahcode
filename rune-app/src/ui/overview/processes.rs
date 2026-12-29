@@ -111,13 +111,13 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option
     }
 
     let now_ms = Utc::now().timestamp_millis();
-    let mut extra_row = row().gap(space::S).center_y().shrink_by(0.0);
+    let mut extra_row = row().gap(space::S).center_y().min_w(0.0);
     if view.running > 0 {
         extra_row = extra_row.child(
             row()
                 .gap(4.0)
                 .center_y()
-                .shrink_by(0.0)
+                .min_w(0.0)
                 .child(kit::pulse_dot(
                     "processes-running-dot",
                     6.0,
@@ -130,7 +130,8 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option
                         .font(theme.text(size::TINY, 500.0))
                         .font_features([(*b"tnum", 1)])
                         .color(theme.accent)
-                        .shrink_by(0.0),
+                        .min_w(0.0)
+                        .truncate(),
                 ),
         );
     }
