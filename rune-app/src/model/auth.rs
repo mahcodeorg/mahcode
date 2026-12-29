@@ -78,10 +78,12 @@ enum GatePhase {
     Throttled { until_ms: i64 },
 }
 
+type OnChangeFn = Arc<dyn Fn(AuthState) + Send + Sync>;
+
 struct Inner {
     phase: GatePhase,
     in_flight: bool,
-    on_change: Option<Arc<dyn Fn(AuthState) + Send + Sync>>,
+    on_change: Option<OnChangeFn>,
 }
 
 /// Single-flight gate around a server's HTTP and WebSocket calls.
@@ -161,7 +163,7 @@ impl AuthGate {
     /// Once a non-401/429 response arrives, the gate opens and callers proceed in parallel.
     /// While rejected or throttled, returns `Err(message)` immediately.
     pub fn enter(&self) -> Result<AuthPermit<'_>, String> {
-        let mut notify: Option<(Arc<dyn Fn(AuthState) + Send + Sync>, AuthState)> = None;
+        let mut notify: Option<(OnChangeFn, AuthState)> = None;
         let result = {
             let mut inner = self
                 .inner

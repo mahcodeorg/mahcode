@@ -42,12 +42,10 @@ impl State {
             Incoming::Refused { status } => {
                 match status {
                     401 => self.auth = AuthState::TokenRejected,
-                    429 => {
-                        if !matches!(self.auth, AuthState::Throttled { .. }) {
-                            self.auth = AuthState::Throttled {
-                                until_ms: auth::parse_retry_after(None, auth::now_ms()),
-                            };
-                        }
+                    429 if !matches!(self.auth, AuthState::Throttled { .. }) => {
+                        self.auth = AuthState::Throttled {
+                            until_ms: auth::parse_retry_after(None, auth::now_ms()),
+                        };
                     }
                     _ => {}
                 }
