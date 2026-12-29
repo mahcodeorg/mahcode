@@ -86,9 +86,9 @@ fn nav_visual(id: SettingsSection) -> (&'static rune::Icon, Tone) {
     }
 }
 
-pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
+pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
     if !s.app_settings.open {
-        return None;
+        return Vec::new();
     }
     let phone = width < kit::SETTINGS_PHONE_BREAK;
     let filtered = app_prefs::filter_groups(&s.app_settings.filter.text);
@@ -192,15 +192,11 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
         State::close_app_settings,
     );
 
-    Some(shell)
-}
-
-pub fn overlays(s: &State, theme: &Theme, width: f32, height: f32) -> Option<El> {
-    if !s.app_settings.open || s.app_settings.section != SettingsSection::Utility {
-        return None;
+    let mut layers = vec![shell];
+    if active == SettingsSection::Utility {
+        layers.extend(utility::overlays(s, theme, width, height, phone));
     }
-    let phone = width < kit::SETTINGS_PHONE_BREAK;
-    utility::overlays(s, theme, width, height, phone)
+    layers
 }
 
 fn placeholder(theme: &Theme, meta: SectionMeta, phone: bool) -> El {
