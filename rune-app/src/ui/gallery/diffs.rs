@@ -90,6 +90,7 @@ impl DiffsSamples {
                 placeholder_rows: None,
                 hide_stats: false,
                 output_override: None,
+                own_selection_group: true,
             },
             move |state: &mut M| map_mut(state).toggle_open(idx),
             move |state: &mut M| map_mut(state).toggle_raw(idx),

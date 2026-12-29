@@ -230,6 +230,7 @@ fn closed_cards_build_no_diff_rows_and_opening_one_builds_only_that_one() {
                     placeholder_rows: None,
                     hide_stats: false,
                     output_override: None,
+                    own_selection_group: true,
                 },
                 move |st: &mut State| st.open[i] = !st.open[i],
                 |_: &mut State| {},

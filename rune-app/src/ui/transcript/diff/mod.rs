@@ -273,6 +273,7 @@ pub fn try_view(
             placeholder_rows,
             hide_stats,
             output_override: call.result.as_deref(),
+            own_selection_group: false,
         },
         move |st: &mut State, tx: &mut Tx| {
             tx.keep_on_screen(format!("{k_toggle}-head"));

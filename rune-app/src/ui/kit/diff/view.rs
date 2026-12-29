@@ -147,6 +147,8 @@ pub struct DiffViewProps<'a> {
     pub show_all: bool,
     pub dimmed: bool,
     pub reduced_motion: bool,
+    /// When `false`, the code column joins an enclosing selection group (such as the transcript).
+    pub own_selection_group: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -157,6 +159,7 @@ struct RowMetrics {
     fg: Color,
     faint: Color,
     muted: Color,
+    selection: Color,
     palette: DiffPalette,
 }
 
@@ -330,6 +333,7 @@ fn build_code_row(
                     .color(m.fg)
                     .nowrap()
                     .selectable(true)
+                    .selection_color(m.selection)
             } else {
                 text("\u{200b}").font(*mono).color(m.fg)
             };
@@ -416,6 +420,7 @@ where
         } else {
             DiffPalette::for_theme(theme)
         },
+        selection: theme.selection,
     };
     let mono = code_style();
     let sep_font = sep_style();
@@ -425,7 +430,10 @@ where
     // Background layer fills the full width at any viewport size without inflating scroll width.
     let mut bg_col = col().w_full().py(2.0);
     let mut gutter_col = col().w(gutter_w).shrink_by(0.0).py(2.0);
-    let mut code_col = col().py(2.0).items_start().selection_group(true);
+    let mut code_col = col()
+        .py(2.0)
+        .items_start()
+        .selection_group(props.own_selection_group);
     let mut sticky_seps: Vec<(usize, String)> = Vec::new();
 
     if virtualize {

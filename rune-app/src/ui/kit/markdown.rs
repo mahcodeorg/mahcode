@@ -42,6 +42,7 @@ pub fn markdown<S: 'static>(theme: &Theme, key: &str, source: &str, prose: Prose
     let (border, ink) = (theme.border, theme.faint);
     let caption = theme.text(size::SMALL, 400.0);
     let document = Markdown::new(source)
+        .selectable(true)
         .hard_breaks(prose.breaks)
         .image_fallback(move |_, alt| Some(image(border, ink, caption, alt)))
         .on_link_tx(|_: &mut S, url, tx| {
@@ -56,7 +57,9 @@ pub fn markdown<S: 'static>(theme: &Theme, key: &str, source: &str, prose: Prose
     let body = document
         .render(style)
         .key(format!("md-{key}"))
+        // Join the transcript's outer selection group so drags cross messages.
+        .selection_group(false)
         .w_full()
         .min_w(0.0);
-    col().w_full().min_w(0.0).selectable(true).child(body)
+    col().w_full().min_w(0.0).child(body)
 }

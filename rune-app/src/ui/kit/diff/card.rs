@@ -138,6 +138,8 @@ pub struct DiffCardView<'a> {
     pub hide_stats: bool,
     /// Optional borrowed output override to avoid cloning `String` into `Arc<str>` every frame.
     pub output_override: Option<&'a str>,
+    /// When `false`, code joins an enclosing selection group (the transcript).
+    pub own_selection_group: bool,
 }
 
 /// Renders a collapsible diff card with animated height and rotating chevron.
@@ -280,7 +282,9 @@ where
                     .font(theme.mono(size::SMALL))
                     .color(theme.danger)
                     .wrap()
-                    .min_w(0.0),
+                    .min_w(0.0)
+                    .selectable(true)
+                    .selection_color(theme.selection),
             );
         let label = text("Failed")
             .font(theme.text(size::TINY, 600.0))
@@ -343,6 +347,7 @@ where
                     show_all,
                     dimmed: is_error,
                     reduced_motion: view.reduced_motion,
+                    own_selection_group: view.own_selection_group,
                 },
                 move |state: &mut S, tx: &mut Tx| cb(state, i, tx),
             ));
@@ -383,7 +388,9 @@ where
                 .color(theme.faint)
                 .grow(1.0)
                 .min_w(0.0)
-                .truncate(),
+                .truncate()
+                .selectable(true)
+                .selection_color(theme.selection),
         );
     } else {
         footer = footer.child(row().grow(1.0).min_w(0.0));
@@ -426,7 +433,8 @@ where
                     .font(theme.mono(size::SMALL))
                     .color(theme.muted)
                     .nowrap()
-                    .selectable(true),
+                    .selectable(true)
+                    .selection_color(theme.selection),
             );
         let label = text("Arguments")
             .font(theme.text(size::TINY, 600.0))

@@ -178,6 +178,8 @@ pub struct Theme {
     pub sidebar_card: Color,
     pub sidebar_card_border: Color,
     pub selected_wash: Color,
+    /// Accent at 30% alpha: the one selection highlight shared by text, code and diffs.
+    pub selection: Color,
     pub user_surface: Color,
     pub user_border: Color,
     pub markdown: MarkdownStyle,
@@ -271,6 +273,7 @@ impl Theme {
                 if dark { t.panel } else { t.canvas },
             ),
             selected_wash: solid(t.accent).alpha(if dark { 0.13 } else { 0.10 }),
+            selection: kit.selection(),
             user_surface: code_surface,
             user_border: mix(t.fg, if dark { 0.10 } else { 0.08 }, t.canvas),
             markdown,
