@@ -95,7 +95,27 @@ pub fn view(
     {
         return card;
     }
-    quiet_row(theme, key, call, running, open, reduced_motion)
+    let base = quiet_row(theme, key, call, running, open, reduced_motion);
+    if let Some(path) =
+        crate::model::attachments::tool_preview_path(&call.tool_name, call.result.as_deref())
+        && let Some(session_id) = s.chat_id()
+    {
+        let max_w = if narrow { 340.0 } else { 732.0 };
+        return col()
+            .w_full()
+            .gap(space::S)
+            .child(base)
+            .child(super::pictures::reply_image(
+                s,
+                theme,
+                &session_id,
+                &path,
+                "",
+                max_w,
+                reduced_motion,
+            ));
+    }
+    base
 }
 
 /// Renders one non-diff tool call as a quiet line (shared with `tool_group`).

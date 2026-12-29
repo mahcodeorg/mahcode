@@ -134,6 +134,15 @@ fn main() {
             state.diff_ui.cache.borrow_mut().drain();
         });
     });
+    let pic_handle = app.handle();
+    state.pictures.connect_wake(move || {
+        pic_handle.update(|_: &mut State, _| {});
+    });
+    let (pic_tx, pic_rx) = mpsc::channel();
+    state.pictures.connect(pic_tx.clone());
+    if matches!(source, Source::Fixtures(_)) {
+        state.pictures.connect_fixtures(source.clone());
+    }
     if let Some(url) = &daemon {
         if settings {
             state.open_app_settings(settings_section);
@@ -180,6 +189,14 @@ fn main() {
         {
             state.overview_shown(&id);
             ui::overview::serve_pending(&mut state, &commands, &source);
+            if let Some(session_id) = state.chat_id() {
+                let messages = state
+                    .chats
+                    .get(&session_id)
+                    .map(|c| c.transcript.messages.clone())
+                    .unwrap_or_default();
+                state.pictures.preload_fixtures(&session_id, &messages);
+            }
         }
     } else {
         state.retry();
@@ -213,6 +230,14 @@ fn main() {
         });
     });
     let (sidebar_handle, sidebar_source) = (app.handle(), source.clone());
+    let (pic_worker_handle, pic_source) = (app.handle(), source.clone());
+    std::thread::spawn(move || {
+        mahcode_app::model::pictures::run(pic_source, pic_rx, pic_tx, move |batch| {
+            pic_worker_handle.update(move |state: &mut State, _| {
+                state.pictures.apply_batch(batch);
+            });
+        });
+    });
     let (sidebar_send, sidebar_commands) = mpsc::channel();
     state.sidebar.connect(sidebar_send.clone());
     let _ = sidebar_send.send(sidebar_worker::Command::RefreshAll);

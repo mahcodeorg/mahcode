@@ -8,6 +8,7 @@ mod activity_args_tests;
 mod activity_tests;
 pub mod api;
 pub mod app_prefs;
+pub mod attachments;
 pub mod cards;
 pub mod compaction;
 #[cfg(test)]
@@ -23,6 +24,7 @@ pub mod overview;
 pub mod picker;
 #[cfg(test)]
 mod picker_tests;
+pub mod pictures;
 pub mod rows;
 pub mod settings;
 pub mod sidebar;

@@ -55,7 +55,7 @@ pub use fold::{divider, fold_line, meta_line, progress};
 pub use format::{WAITING_FOR_SLOT, format_duration, retry_text};
 pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
 pub use list::{Row, key_hint, list_row, section_title};
-pub use markdown::{Prose, markdown};
+pub use markdown::{Prose, markdown, markdown_with_images};
 pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
 pub use motion::{
     CONDENSE_FINISH_SECS, CONDENSE_READ_SECS, CONDENSE_THINK_SECS, CONDENSE_WAIT_SECS,

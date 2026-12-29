@@ -245,6 +245,54 @@ impl Source {
             }
         }
     }
+
+    pub fn attachment(
+        &self,
+        session_id: &str,
+        name: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, String> {
+        match self {
+            Source::Daemon(client) => client.attachment(session_id, name, max_bytes),
+            Source::Fixtures(dir) => {
+                if !super::pictures::is_safe_name(name)
+                    || !super::pictures::is_safe_name(session_id)
+                {
+                    return Err("Invalid attachment name".to_owned());
+                }
+                let scoped = dir.join("attachments").join(session_id).join(name);
+                let fallback = dir.join("attachments").join(name);
+                let target = if scoped.is_file() { scoped } else { fallback };
+                let file =
+                    std::fs::File::open(&target).map_err(|_| "Picture not found".to_owned())?;
+                super::pictures::read_limited(file, max_bytes)
+            }
+        }
+    }
+
+    pub fn image(
+        &self,
+        session_id: &str,
+        abs_path: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, String> {
+        match self {
+            Source::Daemon(client) => client.image(session_id, abs_path, max_bytes),
+            Source::Fixtures(dir) => {
+                if !super::pictures::is_absolute_local_path(abs_path) {
+                    return Err("Only absolute local image paths are allowed".to_owned());
+                }
+                let Some(base) = super::pictures::safe_image_basename(abs_path) else {
+                    return Err("Picture not found".to_owned());
+                };
+                // Fixtures only ever read from inside the fixtures folder, never arbitrary paths.
+                let target = dir.join("images").join(base);
+                let file =
+                    std::fs::File::open(&target).map_err(|_| "Picture not found".to_owned())?;
+                super::pictures::read_limited(file, max_bytes)
+            }
+        }
+    }
 }
 
 /// An optional fixtures file: nothing saved reads as nothing.
