@@ -69,9 +69,11 @@ pub fn personal_section(s: &State, cx: &Ctx<'_>) -> Option<El> {
     }
     let key = "section:personal";
     let open = !s.sidebar.collapsed.contains(key);
+    let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
+    let drag_spec = (ids.len() > 1).then_some((key, ids.as_slice()));
     let mut body = col().w_full().min_w(0.0).gap(space::HAIR);
     for bot in bots {
-        body = body.child(bot_row_el(s, bot, cx));
+        body = body.child(bot_row_el(s, bot, cx, drag_spec));
     }
     Some(kit::project_card(
         cx.theme,
@@ -101,8 +103,10 @@ fn bots_block(s: &State, mut body: El, project_id: &str, bots: &[&Bot], cx: &Ctx
         move |st: &mut State| st.toggle_sidebar_fold(&toggle),
     ));
     if open {
+        let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
+        let drag_spec = (ids.len() > 1).then_some((key.as_str(), ids.as_slice()));
         for bot in bots {
-            body = body.child(bot_row_el(s, bot, cx));
+            body = body.child(bot_row_el(s, bot, cx, drag_spec));
         }
         return body;
     }

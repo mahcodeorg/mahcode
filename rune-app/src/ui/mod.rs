@@ -27,6 +27,7 @@ pub const NARROW: f32 = 700.0;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
+    let reduced_motion = cx.system_reduced_motion();
     let theme = Rc::new(Theme::new(dark));
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
@@ -46,7 +47,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let body = if narrow {
         match s.bot() {
             Some(bot) if s.overview.open_in(place) => overview::panel(s, bot, &theme, place),
-            None if s.managed.is_none() => sidebar::view(s, &theme, true),
+            None if s.managed.is_none() => sidebar::view(s, &theme, true, height, reduced_motion),
             bot => main_pane(s, bot, &theme, true, place),
         }
     } else {
@@ -86,7 +87,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         row()
             .w_full()
             .h_full()
-            .child(sidebar::view(s, &theme, false))
+            .child(sidebar::view(s, &theme, false, height, reduced_motion))
             .child(centre)
     };
     let mut root = root.child(body).children(overview::dialogs(s, &theme));

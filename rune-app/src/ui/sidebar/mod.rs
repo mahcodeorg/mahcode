@@ -1,10 +1,14 @@
 //! The projects sidebar: personal bots, then rounded project cards with bots, sessions and
 //! worktrees underneath.
 
+pub mod drag;
 pub mod fork;
 pub mod menu;
 mod projects;
 mod rows;
+
+#[cfg(test)]
+mod drag_tests;
 
 use std::collections::HashSet;
 use std::sync::mpsc::Sender;
@@ -33,6 +37,8 @@ pub struct SidebarUi {
     pub menu: Option<menu::OpenBotMenu>,
     /// Currently open Fork bot dialog, if any.
     pub fork: Option<fork::ForkDialog>,
+    /// Active drag-to-reorder gesture on a bot row, if any.
+    pub drag: Option<drag::BotDragState>,
     /// Bot row currently hovered by the pointer.
     pub hovered_bot: Option<String>,
     /// Bot row that currently has keyboard focus within.
@@ -153,13 +159,21 @@ pub fn face(bot: &Bot) -> avatar::Face<'_> {
     }
 }
 
-pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
+pub fn view(
+    s: &State,
+    theme: &Theme,
+    narrow: bool,
+    window_height: f32,
+    reduced_motion: bool,
+) -> El {
     let maps = projects::build_maps(s);
     let groups = projects::build_view_groups(s, &maps);
     let cx = rows::Ctx {
         maps: &maps,
         now_ms: now_ms(),
         theme,
+        window_height,
+        reduced_motion,
     };
 
     let count_label = if !groups.is_empty() {
@@ -225,7 +239,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
     if groups.is_empty() && maps.personal.is_empty() && !s.bots.is_empty() {
         let mut fallback = col().w_full().min_w(0.0).gap(space::HAIR);
         for bot in &s.bots {
-            fallback = fallback.child(rows::bot_row_el(s, bot, &cx));
+            fallback = fallback.child(rows::bot_row_el(s, bot, &cx, None));
         }
         list = list.child(fallback);
     }

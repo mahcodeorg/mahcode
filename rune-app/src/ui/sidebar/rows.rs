@@ -2,7 +2,7 @@
 //! and `ChildWorkspaceCard`.
 
 use chrono::{DateTime, Local};
-use rune::{Color, Cursor, El, PointerKind, Tx, el, row};
+use rune::{Color, Cursor, Drag, El, Phase, PointerKind, Shadow, Spring, Tx, el, row};
 use serde_json::Value;
 
 use super::super::State;
@@ -10,6 +10,7 @@ use super::super::kit::{
     self, BotNotice, BotRowData, GaugeTone, MenuAnchor, RingState, SessionRowData, Theme, icons,
     radius,
 };
+use super::drag::{DRAG_THRESHOLD, drop_place_for, row_shift_y};
 use super::face;
 use super::projects::SidebarMaps;
 use crate::model::model_label::split_effort;
@@ -17,6 +18,7 @@ use crate::model::overview::types::Session;
 use crate::model::sidebar::model_info::{
     ContextGauge, GaugeLevel, ModelFamily, context_gauge, model_family, short_model_name,
 };
+use crate::model::sidebar::order::DropPlace;
 use crate::model::sidebar::status::{
     BotStatusTone, SessionUiState, bot_counts_text, bot_role, bot_row_status, session_ui_state,
 };
@@ -29,6 +31,8 @@ pub struct Ctx<'a> {
     pub maps: &'a SidebarMaps<'a>,
     pub now_ms: i64,
     pub theme: &'a Theme,
+    pub window_height: f32,
+    pub reduced_motion: bool,
 }
 
 pub fn ring_state(state: SessionUiState) -> RingState {
@@ -168,7 +172,7 @@ pub fn bot_face_el(s: &State, bot: &Bot, cx: &Ctx<'_>) -> El {
     )
 }
 
-pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>) -> El {
+pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, drag_spec: Option<(&str, &[String])>) -> El {
     let theme = cx.theme;
     let session = cx.maps.sessions_by_id.get(bot.session_id.as_str()).copied();
     let running = running_managed(cx, bot);
@@ -210,7 +214,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>) -> El {
         || s.sidebar.focused_bot.as_deref() == Some(bot.id.as_str())
         || s.sidebar.menu.as_ref().is_some_and(|m| m.bot_id == bot.id);
 
-    let inner = kit::bot_row(
+    let mut inner = kit::bot_row(
         theme,
         &format!("bot-{}", bot.id),
         BotRowData {
@@ -229,6 +233,31 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>) -> El {
         },
         move |state: &mut State| state.select(&bot_id),
     );
+
+    if let Some((section_key, section_ids)) = drag_spec {
+        let reduced = cx.reduced_motion;
+        let win_h = cx.window_height;
+        let d_sec = section_key.to_owned();
+        let d_id = bot.id.clone();
+        let d_ids = section_ids.to_vec();
+        let handle_drag = move |st: &mut State, drag: &mut Drag, tx: &mut Tx| match drag.phase {
+            Phase::Down => {
+                st.begin_bot_drag(d_sec.clone(), d_id.clone(), d_ids.clone(), drag.h);
+            }
+            Phase::Move => {
+                let wy = drag.start_y + drag.dy;
+                st.update_bot_drag(drag.dy, wy, win_h, tx);
+            }
+            Phase::Up => {
+                st.finish_bot_drag(drag.cancelled || drag.escaped, reduced, tx);
+            }
+        };
+        let handle_lp_drag = handle_drag.clone();
+        inner = inner
+            .drag_threshold(DRAG_THRESHOLD)
+            .on_drag(handle_drag)
+            .on_long_press_drag(handle_lp_drag);
+    }
 
     let hover_id = bot.id.clone();
     let focus_id = bot.id.clone();
@@ -266,7 +295,8 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>) -> El {
     let sec_focus_key = format!("bot-{}", bot.id);
     let lp_focus_key = sec_focus_key.clone();
 
-    el().key(format!("bot-wrap-{}", bot.id))
+    let mut wrap = el()
+        .key(format!("bot-wrap-{}", bot.id))
         .w_full()
         .min_w(0.0)
         .on_hover_change(move |st: &mut State, hovered, _tx| {
@@ -299,7 +329,62 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>) -> El {
             st.open_bot_menu(lp_id.clone(), MenuAnchor::Point([p.x, p.y]), ret);
         })
         .child(inner)
-        .child(menu_btn)
+        .child(menu_btn);
+
+    if let Some((section_key, _section_ids)) = drag_spec {
+        let is_dragged = s
+            .sidebar
+            .drag
+            .as_ref()
+            .is_some_and(|d| d.section_key == section_key && d.bot_id == bot.id);
+        let shift_y = s
+            .sidebar
+            .drag
+            .as_ref()
+            .map_or(0.0, |d| row_shift_y(d, section_key, &bot.id));
+        let drop_place = s
+            .sidebar
+            .drag
+            .as_ref()
+            .and_then(|d| drop_place_for(d, section_key, &bot.id));
+
+        if let Some(place) = drop_place {
+            let pin_top = (place == DropPlace::Before).then_some(-1.0);
+            let pin_bottom = (place == DropPlace::After).then_some(-1.0);
+            wrap = wrap.child(
+                el().key(format!("drop-line-{}", bot.id))
+                    .pin(pin_top, Some(4.0), pin_bottom, Some(4.0))
+                    .h(2.0)
+                    .radius(radius::PILL)
+                    .fill(theme.accent),
+            );
+        }
+
+        if is_dragged {
+            wrap = wrap
+                .radius(radius::M)
+                .fill(theme.panel.alpha(0.96))
+                .border(1.0, theme.accent.alpha(0.45))
+                .box_shadow(Shadow {
+                    x: 0.0,
+                    y: 8.0,
+                    blur: 20.0,
+                    spread: 0.0,
+                    color: Color::srgb(0x000000).alpha(if theme.dark { 0.45 } else { 0.16 }),
+                    inset: false,
+                })
+                .transform_matrix([1.015, 0.0, 0.0, 1.015, 0.0, shift_y]);
+        } else {
+            if shift_y.abs() > 0.1 {
+                wrap = wrap.transform_matrix([1.0, 0.0, 0.0, 1.0, 0.0, shift_y]);
+            }
+            if !cx.reduced_motion {
+                wrap = wrap.reflow_motion(Spring::SMOOTH);
+            }
+        }
+    }
+
+    wrap
 }
 
 fn last_at(session: &Session) -> &str {
