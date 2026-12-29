@@ -141,3 +141,32 @@ fn bot_role_and_counts() {
     assert_eq!(bot_counts_text(2, 1), "2 sessions · 1 schedule");
     assert_eq!(bot_counts_text(0, 3), "3 schedules");
 }
+
+/// The cases of the web's `botRowModel.test.ts` that the test above leaves out.
+#[test]
+fn compacting_and_quota_take_their_web_places() {
+    let label = |bot: &Bot, compacting| bot_row_status(bot, 0, compacting).map(|s| s.label);
+    let mut bot = Bot {
+        status: "running".into(),
+        attention: Some(json!("permission")),
+        unread: true,
+        ..Default::default()
+    };
+    assert_eq!(label(&bot, true).as_deref(), Some("Compacting…"));
+    bot.compacting = true;
+    assert_eq!(label(&bot, false).as_deref(), Some("Compacting…"));
+
+    let mut blocked = Bot {
+        status: "faulted".into(),
+        ..Default::default()
+    };
+    blocked.details.quota_blocked = Some(json!({}));
+    assert_eq!(
+        bot_row_status(&blocked, 0, false).map(|s| (s.label, s.tone)),
+        Some(("Quota limit".into(), BotStatusTone::Warn))
+    );
+    blocked.status = "running".into();
+    assert_eq!(label(&blocked, false).as_deref(), Some("Working"));
+    blocked.attention = Some(json!("permission"));
+    assert_eq!(label(&blocked, false).as_deref(), Some("Needs permission"));
+}

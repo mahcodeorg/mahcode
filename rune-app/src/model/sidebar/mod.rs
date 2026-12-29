@@ -19,3 +19,5 @@ mod status_tests;
 mod store_tests;
 #[cfg(test)]
 mod tree_tests;
+#[cfg(test)]
+mod tree_web_tests;
