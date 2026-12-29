@@ -230,6 +230,8 @@ pub struct State {
     pub expanded: HashSet<String>,
     /// Diff card choices (closed, raw open, show all) and bounded prepared-diff cache.
     pub diff_ui: super::transcript::diff::DiffUiState,
+    /// Decoded picture cache and worker sender for transcript thumbnails and previews.
+    pub pictures: super::transcript::pictures::PictureStore,
     /// The open chat's unsent text.
     pub draft: TextEdit,
     pub composer_focused: bool,
@@ -288,6 +290,7 @@ impl State {
             chats: HashMap::new(),
             expanded: HashSet::new(),
             diff_ui: super::transcript::diff::DiffUiState::default(),
+            pictures: super::transcript::pictures::PictureStore::default(),
             draft: TextEdit::default(),
             composer_focused: false,
             drafts: HashMap::new(),

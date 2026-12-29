@@ -2,6 +2,7 @@
 
 mod cards;
 pub mod diff;
+pub mod pictures;
 mod tool;
 mod tool_group;
 
@@ -57,6 +58,7 @@ pub fn view(
                 .then(|| s.chat().and_then(|c| c.summary_started_at_ms))
                 .flatten();
             user(
+                s,
                 theme,
                 key,
                 text,
@@ -104,7 +106,10 @@ pub fn view(
         ),
         RowKind::Access(request) => cards::access(s, theme, request),
         RowKind::Quota(limit) => cards::quota(theme, key, limit, open),
-        RowKind::Reply { text } => kit::markdown::<State>(theme, key, text, Prose::default()),
+        RowKind::Reply { text } => {
+            let max_w = if narrow { 340.0 } else { chat::COLUMN - 48.0 };
+            pictures::reply_markdown(s, theme, key, text, max_w, reduced_motion)
+        }
         RowKind::Thinking { text } => thinking(theme, key, text, open),
         RowKind::Tool { call, running } => {
             tool::view(s, theme, key, call, *running, open, narrow, reduced_motion)
@@ -141,7 +146,9 @@ fn day(theme: &Theme, label: &str) -> El {
 }
 
 /// What the person wrote: a bubble at the right.
+#[allow(clippy::too_many_arguments)]
 fn user(
+    s: &State,
     theme: &Theme,
     key: &str,
     message: &str,
@@ -150,18 +157,59 @@ fn user(
     delivery: Option<&(String, Delivery)>,
     (compacting, compacting_since_ms, reduced_motion): (bool, Option<i64>, bool),
 ) -> El {
+    let split = crate::model::attachments::split_attachments(message);
+    let session_id = s.chat_id().unwrap_or_default();
+    let has_attachments = !split.images.is_empty() || !split.files.is_empty();
     let prose = Prose {
         breaks: true,
         ..Prose::default()
     };
+    let mut inner = col().max_w_full().items_end();
+    if !split.images.is_empty() {
+        let mut thumbs = row().flex_wrap().justify_end().gap(space::XS + 2.0);
+        for img in &split.images {
+            thumbs = thumbs.child(pictures::sent_thumbnail(
+                s,
+                theme,
+                &session_id,
+                img,
+                reduced_motion,
+            ));
+        }
+        if !split.text.is_empty() || !split.files.is_empty() {
+            thumbs = thumbs.pb(space::S);
+        }
+        inner = inner.child(thumbs);
+    }
+    if !split.files.is_empty() {
+        let mut files = row().flex_wrap().justify_end().gap(space::XS + 2.0);
+        for file in &split.files {
+            files = files.child(pictures::file_chip(theme, file));
+        }
+        if !split.text.is_empty() {
+            files = files.pb(space::S);
+        }
+        inner = inner.child(files);
+    }
+    if !split.text.is_empty() {
+        inner = inner.child(kit::markdown::<State>(theme, key, &split.text, prose));
+    }
     let bubble = col()
         .max_w_full()
-        .px(space::L)
-        .py(space::M)
+        .px(if has_attachments && split.text.is_empty() {
+            space::S
+        } else {
+            space::L
+        })
+        .py(if has_attachments && split.text.is_empty() {
+            space::S
+        } else {
+            space::M
+        })
         .radius(radius::L)
         .fill(theme.user_surface)
         .border(1.0, theme.user_border)
-        .child(kit::markdown::<State>(theme, key, message, prose));
+        .child(inner);
     let mut foot = row().gap(space::S).center_y();
     if telegram {
         foot = foot.child(kit::meta_line(

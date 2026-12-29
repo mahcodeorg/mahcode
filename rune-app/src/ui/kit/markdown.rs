@@ -34,17 +34,29 @@ fn image(border: Color, ink: Color, style: TextStyle, alt: &str) -> El {
 }
 
 pub fn markdown<S: 'static>(theme: &Theme, key: &str, source: &str, prose: Prose) -> El {
+    let (border, ink) = (theme.border, theme.faint);
+    let caption = theme.text(size::SMALL, 400.0);
+    markdown_with_images::<S>(theme, key, source, prose, move |_, alt| {
+        Some(image(border, ink, caption, alt))
+    })
+}
+
+pub fn markdown_with_images<S: 'static>(
+    theme: &Theme,
+    key: &str,
+    source: &str,
+    prose: Prose,
+    image_fn: impl Fn(&str, &str) -> Option<El> + 'static,
+) -> El {
     let style = if prose.card {
         &theme.card_markdown
     } else {
         &theme.markdown
     };
-    let (border, ink) = (theme.border, theme.faint);
-    let caption = theme.text(size::SMALL, 400.0);
     let document = Markdown::new(source)
         .selectable(true)
         .hard_breaks(prose.breaks)
-        .image_fallback(move |_, alt| Some(image(border, ink, caption, alt)))
+        .image_fallback(image_fn)
         .on_link_tx(|_: &mut S, url, tx| {
             // Only web and mail links open; anything else in a chat stays text.
             if ["http://", "https://", "mailto:"]
