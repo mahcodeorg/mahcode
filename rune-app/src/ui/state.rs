@@ -12,6 +12,8 @@ use crate::model::outbox::{Outbox, Outgoing, SendState};
 use crate::model::overview::store::Store;
 use crate::model::picker;
 use crate::model::rows::{self, Delivery, Row};
+use crate::model::sidebar::order::{OrderMove, PendingMove, replay_moves, sort_by_order};
+use crate::model::sidebar::types::UiState;
 use crate::model::store::Saved;
 use crate::model::transcript::Transcript;
 use crate::model::types::{AccessRequest, Bot, Engine, Model, Page, SwitchPreview};
@@ -22,6 +24,11 @@ use crate::model::wire::{Command, WaitingMessage};
 pub enum Request {
     Bots,
     BotOrder,
+    SaveBotOrder {
+        base_revision: u64,
+        base_order: Vec<String>,
+        batch: Vec<PendingMove>,
+    },
     Models,
     Favorites,
     Engines,
@@ -65,7 +72,11 @@ pub enum Request {
 #[derive(Debug)]
 pub enum Reply {
     Bots(Result<Vec<Bot>, String>),
-    BotOrder(Result<Vec<String>, String>),
+    BotOrder(Result<UiState, String>),
+    BotOrderSaved {
+        batch_len: usize,
+        result: Result<UiState, String>,
+    },
     Models(Result<Vec<Model>, String>),
     Favorites(Result<Vec<String>, String>),
     Engines(Result<Vec<Engine>, String>),
@@ -283,8 +294,16 @@ pub struct State {
     pub bots: Vec<Bot>,
     pub bots_loaded: bool,
     pub bots_error: Option<String>,
-    /// The bots' arranged order, by id.
+    /// The bots' saved arranged order, by id.
     pub bot_order: Vec<String>,
+    /// Revision of the last accepted `UiState` document.
+    pub ui_state_revision: u64,
+    /// Reorder moves shown optimistically while waiting for the daemon.
+    pub pending_moves: Vec<PendingMove>,
+    /// True while a `PUT /api/ui-state` batch is in flight.
+    pub saving_order: bool,
+    /// Last error message from a failed bot-order save (cleared on retry/dismiss).
+    pub order_error: Option<String>,
     pub models: Vec<Model>,
     /// The same, one per model: what the picker lists.
     pub choices: Vec<Model>,
@@ -333,6 +352,10 @@ impl State {
             bots_loaded: false,
             bots_error: None,
             bot_order: Vec::new(),
+            ui_state_revision: 0,
+            pending_moves: Vec::new(),
+            saving_order: false,
+            order_error: None,
             models: Vec::new(),
             choices: Vec::new(),
             favorites: None,
@@ -614,18 +637,60 @@ impl State {
         }
     }
 
-    /// Puts the bots in the daemon's order, then the person's.
+    /// The bot order currently displayed: saved order with any queued moves replayed.
+    pub fn displayed_bot_order(&self) -> Vec<String> {
+        if self.pending_moves.is_empty() {
+            self.bot_order.clone()
+        } else {
+            replay_moves(&self.bot_order, &self.pending_moves)
+        }
+    }
+
+    /// Shows a reorder move at once and queues it to be saved one batch at a time.
+    pub fn move_bot(&mut self, mv: OrderMove, known: Vec<String>) {
+        self.pending_moves.push(PendingMove { mv, known });
+        self.sort_bots();
+        self.flush_bot_order();
+    }
+
+    fn flush_bot_order(&mut self) {
+        if self.saving_order || self.pending_moves.is_empty() {
+            return;
+        }
+        self.saving_order = true;
+        let batch = self.pending_moves.clone();
+        self.ask(Request::SaveBotOrder {
+            base_revision: self.ui_state_revision,
+            base_order: self.bot_order.clone(),
+            batch,
+        });
+    }
+
+    /// Applies a `UiState` document if its revision is at least as new as ours (or strictly newer
+    /// when `require_newer` is set, to ignore our own echo).
+    pub(super) fn apply_ui_state_doc(&mut self, doc: UiState, require_newer: bool) -> bool {
+        if require_newer && doc.revision <= self.ui_state_revision {
+            return false;
+        }
+        if !require_newer && doc.revision < self.ui_state_revision {
+            return false;
+        }
+        self.ui_state_revision = doc.revision;
+        self.bot_order = doc.bot_order.clone();
+        self.sidebar.store.ui_state = doc;
+        self.sidebar.store.ui_state_loaded = true;
+        self.sidebar.store.ui_state_error = None;
+        self.sidebar.seed_collapsed();
+        self.sort_bots();
+        true
+    }
+
+    /// Puts the bots in the daemon's order, then the person's (with pending moves replayed).
     fn sort_bots(&mut self) {
         self.bots
             .sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-        let rank: HashMap<&str, usize> = self
-            .bot_order
-            .iter()
-            .enumerate()
-            .map(|(i, id)| (id.as_str(), i))
-            .collect();
-        self.bots
-            .sort_by_key(|b| rank.get(b.id.as_str()).copied().unwrap_or(rank.len()));
+        let order = self.displayed_bot_order();
+        self.bots = sort_by_order(&self.bots, &order, |b| b.id.as_str());
     }
 
     pub fn apply(&mut self, reply: Reply) {
@@ -640,9 +705,31 @@ impl State {
             }
             Reply::Bots(Err(error)) => self.bots_error = Some(error),
             Reply::BotOrder(order) => {
-                if let Ok(order) = order {
-                    self.bot_order = order;
-                    self.sort_bots();
+                if let Ok(doc) = order {
+                    self.apply_ui_state_doc(doc, false);
+                }
+            }
+            Reply::BotOrderSaved { batch_len, result } => {
+                self.saving_order = false;
+                match result {
+                    Ok(saved) => {
+                        self.apply_ui_state_doc(saved, false);
+                        let drop_n = batch_len.min(self.pending_moves.len());
+                        self.pending_moves.drain(..drop_n);
+                        self.order_error = None;
+                        self.sort_bots();
+                        self.flush_bot_order();
+                    }
+                    Err(err) => {
+                        self.pending_moves.clear();
+                        self.sort_bots();
+                        let reason = if err.is_empty() {
+                            "unknown error"
+                        } else {
+                            err.as_str()
+                        };
+                        self.order_error = Some(format!("Could not save the bot order: {reason}"));
+                    }
                 }
             }
             Reply::Models(models) => {

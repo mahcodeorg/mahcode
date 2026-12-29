@@ -88,6 +88,14 @@ impl State {
     /// The one way the sidebar's fresh data gets in. The sessions go to the overview's store,
     /// which holds the app's only list of them.
     pub fn apply_sidebar(&mut self, want: &Want, result: Result<Data, String>) {
+        if *want == Want::UiState {
+            if let Ok(Data::UiState(doc)) = result {
+                self.apply_ui_state_doc(*doc, false);
+            } else {
+                self.sidebar.apply(want, result);
+            }
+            return;
+        }
         if *want != Want::Sessions {
             self.sidebar.apply(want, result);
             return;

@@ -520,9 +520,18 @@ impl State {
                     });
                 }
             }
-            Event::UiStateChanged {} => {
-                self.ask(Request::BotOrder);
-                self.read_sidebar(sidebar_api::Want::UiState);
+            Event::UiStateChanged { revision, state } => {
+                if let Some(rev) = revision
+                    && rev <= self.ui_state_revision
+                {
+                    return;
+                }
+                if let Some(doc) = state {
+                    self.apply_ui_state_doc(doc, true);
+                } else {
+                    self.ask(Request::BotOrder);
+                    self.read_sidebar(sidebar_api::Want::UiState);
+                }
             }
             Event::Other => {}
         }

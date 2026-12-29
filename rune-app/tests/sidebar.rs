@@ -288,7 +288,12 @@ fn live_events_ask_for_what_changed() {
         }));
     });
     assert_eq!(asked(&h), [Want::Workspaces("p2".into())]);
-    h.rt.update(|s, _| s.live(event(Event::UiStateChanged {})));
+    h.rt.update(|s, _| {
+        s.live(event(Event::UiStateChanged {
+            revision: None,
+            state: None,
+        }))
+    });
     assert_eq!(asked(&h), [Want::UiState]);
     h.rt.update(|s, _| {
         s.live(event(Event::SessionStatusChanged {

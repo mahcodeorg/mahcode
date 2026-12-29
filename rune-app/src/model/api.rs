@@ -3,7 +3,12 @@
 
 use std::time::Duration;
 
+use super::sidebar::order::{PendingMove, replay_moves};
+use super::sidebar::types::UiState;
 use super::types::{AccessRequest, Bot, Engine, Message, Model, Page, SwitchPreview};
+
+/// Maximum retry attempts on `revision_conflict` when saving `bot_order` (`useUiStateSync.ts`).
+pub const ORDER_WRITE_ATTEMPTS: usize = 5;
 
 /// How many messages one page asks for.
 pub const PAGE_SIZE: usize = 60;
@@ -28,14 +33,21 @@ pub fn parse_access(body: &str) -> Result<Vec<AccessRequest>, String> {
 }
 
 pub fn parse_bot_order(body: &str) -> Result<Vec<String>, String> {
-    #[derive(serde::Deserialize)]
-    struct UiState {
-        #[serde(default)]
-        bot_order: Vec<String>,
-    }
-    serde_json::from_str::<UiState>(body)
-        .map(|s| s.bot_order)
-        .map_err(|e| format!("unexpected UI state response: {e}"))
+    Ok(parse_ui_state(body)?.bot_order)
+}
+
+pub fn parse_ui_state(body: &str) -> Result<UiState, String> {
+    serde_json::from_str::<UiState>(body).map_err(|e| format!("unexpected UI state response: {e}"))
+}
+
+fn error_message(status: u16, body: &str) -> String {
+    let value: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    ["message", "error"]
+        .iter()
+        .find_map(|k| value.get(*k).and_then(serde_json::Value::as_str))
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("The daemon answered {status}"))
 }
 
 pub fn parse_branch(body: &str) -> Result<Option<String>, String> {
@@ -146,9 +158,80 @@ impl Client {
             .map_err(|e| e.to_string())
     }
 
+    /// The shared UI state document (`GET /api/ui-state`).
+    pub fn ui_state(&self) -> Result<UiState, String> {
+        parse_ui_state(&self.get("/api/ui-state")?.0)
+    }
+
     /// The order the person arranged the bots in, from the shared UI state.
     pub fn bot_order(&self) -> Result<Vec<String>, String> {
-        parse_bot_order(&self.get("/api/ui-state")?.0)
+        Ok(self.ui_state()?.bot_order)
+    }
+
+    /// Sends a `PUT /api/ui-state` patch containing **only** `bot_order`.
+    /// Returns `Ok(Ok(saved))` on 2xx, `Ok(Err(current))` on 409 `revision_conflict`, or `Err`.
+    pub fn put_bot_order(
+        &self,
+        base_revision: u64,
+        bot_order: &[String],
+    ) -> Result<Result<UiState, Option<UiState>>, String> {
+        let url = format!("{}/api/ui-state", self.base);
+        let payload = serde_json::json!({
+            "base_revision": base_revision,
+            "patch": {
+                "bot_order": bot_order,
+            },
+        })
+        .to_string();
+        let mut response = self
+            .agent
+            .put(&url)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .header("content-type", "application/json")
+            .send(payload)
+            .map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        let body = response.body_mut().read_to_string().unwrap_or_default();
+        if (200..300).contains(&status) {
+            return parse_ui_state(&body).map(Ok);
+        }
+        if status == 409 {
+            let current = serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|v| v.get("current").cloned())
+                .and_then(|v| serde_json::from_value::<UiState>(v).ok());
+            return Ok(Err(current));
+        }
+        Err(error_message(status, &body))
+    }
+
+    /// Replays `batch` onto the current order and saves it with revision checking, retrying on
+    /// 409 `revision_conflict` up to [`ORDER_WRITE_ATTEMPTS`] times (matching `useUiStateSync.ts`).
+    pub fn write_bot_order(
+        &self,
+        base_revision: u64,
+        base_order: &[String],
+        batch: &[PendingMove],
+    ) -> Result<UiState, String> {
+        let mut rev = base_revision;
+        let mut order = base_order.to_vec();
+        for attempt in 1..=ORDER_WRITE_ATTEMPTS {
+            let next = replay_moves(&order, batch);
+            match self.put_bot_order(rev, &next)? {
+                Ok(saved) => return Ok(saved),
+                Err(_) if attempt >= ORDER_WRITE_ATTEMPTS => {
+                    return Err("revision_conflict".to_owned());
+                }
+                Err(_) => {
+                    let fresh = self.ui_state()?;
+                    rev = fresh.revision;
+                    order = fresh.bot_order;
+                }
+            }
+        }
+        Err("revision_conflict".to_owned())
     }
 
     /// The branch a chat's folder is on; `None` outside a repository.

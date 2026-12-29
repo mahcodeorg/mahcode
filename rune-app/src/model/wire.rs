@@ -242,7 +242,12 @@ pub enum Event {
         #[serde(default)]
         project_id: String,
     },
-    UiStateChanged {},
+    UiStateChanged {
+        #[serde(default)]
+        revision: Option<u64>,
+        #[serde(default)]
+        state: Option<crate::model::sidebar::types::UiState>,
+    },
     #[serde(other)]
     Other,
 }

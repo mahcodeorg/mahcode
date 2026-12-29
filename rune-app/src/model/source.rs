@@ -8,6 +8,8 @@
 use std::path::{Path, PathBuf};
 
 use super::api::{self, Client, PAGE_SIZE};
+use super::sidebar::order::PendingMove;
+use super::sidebar::types::UiState;
 use super::types::{AccessRequest, Bot, Engine, Model, Page, SwitchPreview};
 
 #[derive(Clone)]
@@ -45,10 +47,30 @@ impl Source {
         }
     }
 
+    pub fn ui_state(&self) -> Result<UiState, String> {
+        match self {
+            Source::Daemon(client) => client.ui_state(),
+            Source::Fixtures(dir) => saved(dir, "ui-state.json", api::parse_ui_state),
+        }
+    }
+
     pub fn bot_order(&self) -> Result<Vec<String>, String> {
         match self {
             Source::Daemon(client) => client.bot_order(),
             Source::Fixtures(dir) => saved(dir, "ui-state.json", api::parse_bot_order),
+        }
+    }
+
+    /// Fixtures are read only and never written to.
+    pub fn write_bot_order(
+        &self,
+        base_revision: u64,
+        base_order: &[String],
+        batch: &[PendingMove],
+    ) -> Result<UiState, String> {
+        match self {
+            Source::Daemon(client) => client.write_bot_order(base_revision, base_order, batch),
+            Source::Fixtures(_) => Err("Saved responses are read only".to_owned()),
         }
     }
 

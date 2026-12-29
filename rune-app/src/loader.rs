@@ -15,7 +15,15 @@ const REFRESH: Duration = Duration::from_secs(15);
 pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
     Some(match request {
         Request::Bots => Reply::Bots(source.bots()),
-        Request::BotOrder => Reply::BotOrder(source.bot_order()),
+        Request::BotOrder => Reply::BotOrder(source.ui_state()),
+        Request::SaveBotOrder {
+            base_revision,
+            base_order,
+            batch,
+        } => Reply::BotOrderSaved {
+            batch_len: batch.len(),
+            result: source.write_bot_order(base_revision, &base_order, &batch),
+        },
         Request::Models => Reply::Models(source.models()),
         Request::Favorites => Reply::Favorites(source.favorites()),
         Request::Engines => Reply::Engines(source.engines()),
