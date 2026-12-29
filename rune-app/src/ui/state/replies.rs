@@ -101,6 +101,68 @@ impl State {
             Reply::Bots(Err(error)) => self.bots_error = Some(error),
             Reply::Health(Ok(health)) => self.health = health,
             Reply::Health(Err(_)) => {}
+            Reply::UtilityModels(Ok(models)) => {
+                self.app_settings.utility_models = Some(models);
+                self.app_settings.utility_loaded = true;
+                if matches!(
+                    self.app_settings.utility_error,
+                    Some((crate::ui::app_settings::UtilityArea::Load, _))
+                ) {
+                    self.app_settings.utility_error = None;
+                }
+            }
+            Reply::UtilityModels(Err(err)) => {
+                let msg = if err.is_empty() {
+                    "Could not load the utility models.".to_owned()
+                } else {
+                    err
+                };
+                self.app_settings.utility_error =
+                    Some((crate::ui::app_settings::UtilityArea::Load, msg));
+            }
+            Reply::UtilityModelsSaved { area, result } => {
+                self.app_settings.utility_saving = false;
+                match result {
+                    Ok(models) => {
+                        self.app_settings.utility_models = Some(models);
+                        self.app_settings.utility_loaded = true;
+                        self.app_settings.utility_status = Some(area);
+                        self.app_settings.utility_error = None;
+                    }
+                    Err(err) => {
+                        let msg = if err.is_empty() {
+                            "Could not save.".to_owned()
+                        } else {
+                            err
+                        };
+                        self.app_settings.utility_error = Some((area, msg));
+                    }
+                }
+            }
+            Reply::UtilityConcurrency(Ok(limit)) => {
+                self.app_settings.utility_concurrency = limit;
+            }
+            Reply::UtilityConcurrency(Err(_)) => {}
+            Reply::UtilityConcurrencySaved(result) => {
+                self.app_settings.utility_saving = false;
+                match result {
+                    Ok(limit) => {
+                        self.app_settings.utility_concurrency = Some(limit);
+                        self.app_settings.utility_status =
+                            Some(crate::ui::app_settings::UtilityArea::Limit);
+                        self.app_settings.utility_error = None;
+                    }
+                    Err(err) => {
+                        let msg = if err.is_empty() {
+                            "Could not save the parallel call limit.".to_owned()
+                        } else {
+                            err
+                        };
+                        self.app_settings.utility_error =
+                            Some((crate::ui::app_settings::UtilityArea::Limit, msg));
+                    }
+                }
+            }
             Reply::BotOrder(order) => {
                 if let Ok(doc) = order {
                     self.apply_ui_state_doc(doc, false);
