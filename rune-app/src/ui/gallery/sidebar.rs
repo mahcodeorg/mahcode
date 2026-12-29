@@ -17,6 +17,16 @@ fn face(name: &'static str, icon: &'static str, mood: avatar::Mood) -> avatar::F
     }
 }
 
+/// Key, name, avatar, status word, notice and face of one bot row.
+type StateRow = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<(&'static str, Color)>,
+    BotNotice,
+    avatar::Mood,
+);
+
 pub fn view(g: &Gallery, theme: &Theme) -> El {
     let pills = row()
         .w_full()
@@ -66,7 +76,7 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
     use BotNotice as N;
     use GaugeTone as G;
     use avatar::Mood as M;
-    let states: [(&str, &str, &str, Option<(&str, Color)>, N, M); 14] = [
+    let states: [StateRow; 14] = [
         (
             "idle",
             "Atlas Planner",

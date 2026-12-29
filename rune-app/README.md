@@ -83,10 +83,13 @@ session a bot manages cannot change the model.
 - `src/model/overview/` — what the overview reads and does. `store.rs` holds it, and
   `Store::apply` is the one way fresh data gets in. Live events ask for the sessions early;
   the open panel also polls (`ui/overview/actions.rs`).
-- `src/model/sidebar/` — types, read-only GET requests, store (`Store::apply`), background polling
-  worker and pure grouping/status/model/time logic with unit tests.
+- `src/model/sidebar/` — types, read-only GET requests, store (`Store::apply`), the worker that
+  reads them and pure grouping/status/model/time logic with unit tests. The worker reads what a
+  live event names, at most three requests at a time, with one poll a minute as a fallback. The
+  session list is one, in the overview's store.
 - `src/ui/sidebar/` — personal bots section and rounded project cards with bots, sessions and
-  worktrees underneath, smooth animated folding and read-only fixture/offline states.
+  worktrees underneath, smooth animated folding and read-only fixture/offline states. A session
+  opens in the chat view with or without a bot selected; nothing is sent to it.
 - `src/ui/overview/` — the panel, its dialogs and the view of a managed session. The bot's chat
   stays laid out under that view; hiding it moved its scroll place.
 - `src/ui/kit/` — reusable components: plain data and callbacks in, no knowledge of chats or app

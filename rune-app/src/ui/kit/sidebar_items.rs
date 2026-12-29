@@ -696,9 +696,11 @@ pub fn project_card<M>(
     if let Some(branch) = branch
         && !branch.is_empty()
     {
+        // The branch gives way before the name does, but stays readable.
         header = header.child(
             row()
-                .min_w(0.0)
+                .min_w(64.0)
+                .shrink_by(4.0)
                 .gap(3.0)
                 .center_y()
                 .child(icons::view(&icons::GIT_BRANCH, 11.0, theme.faint))
@@ -720,7 +722,7 @@ pub fn project_card<M>(
     let mut inner = col()
         .w_full()
         .min_w(0.0)
-        .px(space::XS)
+        .px(space::HAIR)
         .pb(space::S)
         .gap(space::HAIR)
         .child(
@@ -742,6 +744,9 @@ pub fn project_card<M>(
         .radius(radius::L)
         .fill(theme.sidebar_card)
         .border(1.0, theme.sidebar_card_border)
+        // The header's hover fill stays inside the border.
+        .px(1.0)
+        .py(1.0)
         .child(header)
         .child(
             col()
