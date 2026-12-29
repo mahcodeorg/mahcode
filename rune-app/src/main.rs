@@ -76,6 +76,10 @@ fn main() {
             }
         }
         loader::serve_pending(&mut state, &requests, &source);
+        if matches!(source, Source::Fixtures(_)) {
+            mahcode_app::model::sidebar::worker::fetch_all_sync(&source, &mut state.sidebar.store);
+            state.sidebar.seed_collapsed();
+        }
         if matches!(source, Source::Fixtures(_))
             && let Some(id) = state.selected.clone()
         {
@@ -92,6 +96,26 @@ fn main() {
     std::thread::spawn(move || {
         worker::run(overview_source, commands, move |message| {
             panel.update(move |state: &mut State, _| state.apply_overview(message));
+        });
+    });
+    let (sb_handle, sb_source) = (app.handle(), source.clone());
+    let (sb_send, sb_rx) = mpsc::channel();
+    let _ = sb_send.send(mahcode_app::model::sidebar::worker::Command::RefreshAll(
+        state
+            .sidebar
+            .store
+            .projects
+            .iter()
+            .map(|p| p.id.clone())
+            .collect(),
+    ));
+    let _ = sb_send.send(mahcode_app::model::sidebar::worker::Command::Watch(
+        std::time::Duration::from_secs(5),
+    ));
+    std::thread::spawn(move || {
+        mahcode_app::model::sidebar::worker::run(sb_source, sb_rx, move |msg| {
+            sb_handle
+                .update(move |state: &mut State, _| state.apply_sidebar(&msg.want, msg.result));
         });
     });
     std::thread::spawn(move || {

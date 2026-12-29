@@ -103,9 +103,10 @@ pub struct State {
     pub bots_error: Option<String>,
     /// The selected bot's id.
     pub selected: Option<String>,
-    /// A session the selected bot manages, open instead of the bot's own chat.
+    /// A session open instead of a bot's own chat.
     pub managed: Option<String>,
     pub overview: overview::Overview,
+    pub sidebar: sidebar::SidebarUi,
     /// By session id.
     pub chats: HashMap<String, Chat>,
     /// Rows the person opened.
@@ -127,6 +128,7 @@ impl State {
             selected: None,
             managed: None,
             overview: overview::Overview::default(),
+            sidebar: sidebar::SidebarUi::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
             draft: TextEdit::default(),
@@ -148,12 +150,9 @@ impl State {
 
     /// The session whose transcript is open.
     pub fn chat_id(&self) -> Option<String> {
-        let bot = self.bot()?;
-        Some(
-            self.managed
-                .clone()
-                .unwrap_or_else(|| bot.session_id.clone()),
-        )
+        self.managed
+            .clone()
+            .or_else(|| self.bot().map(|b| b.session_id.clone()))
     }
 
     pub fn chat(&self) -> Option<&Chat> {
@@ -182,9 +181,15 @@ impl State {
         }
     }
 
-    /// Opens a managed session over the bot's chat, which keeps its place underneath.
+    /// Opens a managed or standalone session in the chat view.
     pub fn open_managed(&mut self, session_id: &str) {
-        let Some(private) = self.overview.store.session(session_id).map(|s| s.private) else {
+        let Some(private) = self
+            .overview
+            .store
+            .session(session_id)
+            .or_else(|| self.sidebar.store.session(session_id))
+            .map(|s| s.private)
+        else {
             return;
         };
         self.overview.list_open = false;
@@ -310,6 +315,19 @@ impl State {
         if !self.expanded.remove(key) {
             self.expanded.insert(key.to_owned());
         }
+    }
+
+    pub fn toggle_sidebar_fold(&mut self, key: &str) {
+        self.sidebar.toggle_collapsed(key);
+    }
+
+    /// Single entry point for fresh sidebar data (HTTP poll or future live events).
+    pub fn apply_sidebar(
+        &mut self,
+        want: &crate::model::sidebar::api::Want,
+        result: Result<crate::model::sidebar::api::Data, String>,
+    ) {
+        self.sidebar.apply(want, result);
     }
 
     pub fn apply(&mut self, reply: Reply) {
