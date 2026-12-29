@@ -319,6 +319,26 @@ fn a_bot_row_has_a_52px_avatar_tile() {
     let tile = h.rect("bot-b1-avatar");
     assert!((tile[2] - 52.0).abs() < 0.01, "tile width {}", tile[2]);
     assert!((tile[3] - 52.0).abs() < 0.01, "tile height {}", tile[3]);
+    let text = h.rect("bot-b1-text");
+    let row = h.rect("bot-b1");
+    let tile_mid = tile[1] + tile[3] / 2.0;
+    let text_mid = text[1] + text[3] / 2.0;
+    assert!(
+        (text_mid - tile_mid).abs() <= 1.0,
+        "text centre {text_mid} vs avatar centre {tile_mid}"
+    );
+    assert!(
+        text[1] >= row[1],
+        "text top {} above row top {}",
+        text[1],
+        row[1]
+    );
+    assert!(
+        text[1] + text[3] <= row[1] + row[3],
+        "text bottom {} below row bottom {}",
+        text[1] + text[3],
+        row[1] + row[3]
+    );
 }
 
 #[test]
@@ -394,5 +414,22 @@ fn an_unread_bot_badge_is_28px_and_sits_right_of_the_status() {
     assert!(
         badge[0] >= status[0] + status[2] - 0.01,
         "badge {badge:?} is not right of status {status:?}"
+    );
+}
+
+#[test]
+fn a_hovered_unread_bot_keeps_the_menu_button_off_its_badge() {
+    let mut h = Harness::new("sidebar-badge-menu", WIDE);
+    h.rt.update(|s, _| {
+        s.bots[0].unread = true;
+        s.bots[0].status = "idle".into();
+        s.sidebar.hovered_bot = Some("b1".into());
+    });
+    h.settle();
+    let badge = h.rect("bot-b1-badge");
+    let menu = h.rect("bot-menu-b1");
+    assert!(
+        badge[0] + badge[2] <= menu[0] + 0.01,
+        "badge {badge:?} runs under the menu button {menu:?}"
     );
 }

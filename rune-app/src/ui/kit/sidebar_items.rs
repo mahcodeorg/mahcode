@@ -380,6 +380,8 @@ pub fn bot_row<M>(
         );
     }
 
+    let badge = notice_badge(theme, data.notice);
+
     let mut line1 = row()
         .w_full()
         .min_w(0.0)
@@ -395,7 +397,7 @@ pub fn bot_row<M>(
                 .shrink_by(0.0),
         );
     }
-    if data.menu_room {
+    if data.menu_room && badge.is_none() {
         line1 = line1.child(el().w(16.0).shrink_by(0.0));
     }
 
@@ -450,6 +452,7 @@ pub fn bot_row<M>(
     bottom_left = bottom_left.child(line3);
 
     let middle = col()
+        .key(format!("{key}-text"))
         .grow(1.0)
         .min_w(0.0)
         .gap(space::HAIR)
@@ -466,8 +469,12 @@ pub fn bot_row<M>(
         .child(avatar_box)
         .child(middle);
     // The badge is a column at the end of the whole row, over its full height.
-    if let Some(badge) = notice_badge(theme, data.notice) {
+    if let Some(badge) = badge {
         body = body.child(badge.key(format!("{key}-badge")));
+        // The menu button is pinned over the row's end, so the badge makes room for it.
+        if data.menu_room {
+            body = body.child(el().w(16.0).shrink_by(0.0));
+        }
     }
 
     let mut card = focusable(row(), theme)
