@@ -144,7 +144,8 @@ pub(super) fn avatars(theme: &Theme, form: &ForkDialog) -> El {
             .help(choice.name.clone())
             .cursor(Cursor::Pointer)
             .hover_fill(theme.hover)
-            .child(avatar::view(
+            .hover_group()
+            .child(avatar::picker_view(
                 avatar::Face {
                     name: &choice.name,
                     icon: &choice.icon,
@@ -152,6 +153,7 @@ pub(super) fn avatars(theme: &Theme, form: &ForkDialog) -> El {
                     mood: avatar::Mood::Idle,
                 },
                 38.0,
+                active,
                 theme,
             ));
         if active {

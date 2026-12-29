@@ -87,9 +87,19 @@ fn header(s: &State, bot: &Bot, theme: &Theme, narrow: bool, place: overview::Pl
             State::deselect,
         ));
     }
-    let line = line
-        .child(avatar::view(sidebar::face(bot), 32.0, theme))
-        .child(names);
+    let av = avatar::view(sidebar::face(bot), 32.0, theme);
+    let av = if bot.compacting || bot.summarizing {
+        avatar::ring(
+            theme,
+            avatar::Ring::Compacting,
+            "chat-avatar-ring",
+            (32.0_f32 * 0.28).round(),
+            av,
+        )
+    } else {
+        av
+    };
+    let line = line.child(av).child(names);
     // Aligned with the reading column below it; the empty side balances the button.
     let side = || row().w(40.0).shrink_by(0.0).justify_center();
     let mut bar = row()

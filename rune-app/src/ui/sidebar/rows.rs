@@ -130,7 +130,7 @@ fn status_color(theme: &Theme, tone: BotStatusTone) -> Color {
 /// The ring and badge of a bot, in the web's order (`botAvatarNotice`, then the activity).
 pub fn bot_notice(bot: &Bot, running_managed: usize) -> BotNotice {
     if bot.compacting || bot.summarizing {
-        BotNotice::None
+        BotNotice::Compacting
     } else if bot.running() {
         BotNotice::Working
     } else if bot.attention.is_some() || bot.details.access_waiting > 0 {

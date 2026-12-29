@@ -234,7 +234,10 @@ fn tool(
 }
 
 pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
-    let theme = &Theme::new(cx.env().system_dark);
+    let mut theme_val = Theme::new(cx.env().system_dark);
+    theme_val.avatar_motion =
+        !cx.is_reduced_motion() && (cx.window_focused() || rune::is_headless());
+    let theme = &theme_val;
     let badges = TONES
         .iter()
         .map(|(tone, name)| kit::badge(theme, *tone, Some(&icons::CLOCK), name))
