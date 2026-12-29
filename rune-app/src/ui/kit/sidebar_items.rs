@@ -427,7 +427,13 @@ pub fn bot_row<M>(
                 .shrink_by(0.0),
         );
     }
-    let mut line3 = row().w_full().min_w(0.0).gap(5.0).center_y().child(facts);
+    let mut line3 = row()
+        .key(format!("{key}-facts"))
+        .w_full()
+        .min_w(0.0)
+        .gap(5.0)
+        .center_y()
+        .child(facts);
     if !data.ago.is_empty() {
         line3 = line3.child(
             text(data.ago.to_owned())
@@ -437,7 +443,7 @@ pub fn bot_row<M>(
         );
     }
 
-    let mut bottom_left = col().grow(1.0).min_w(0.0).gap(space::HAIR);
+    let mut bottom_left = col().w_full().min_w(0.0).gap(space::HAIR);
     if let Some(role) = data.role
         && !role.is_empty()
     {

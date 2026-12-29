@@ -397,6 +397,20 @@ fn a_long_bot_name_truncates_and_the_project_chip_stays_inside_the_row() {
         chip[0] + chip[2] <= status[0] + 0.01,
         "chip runs under the status"
     );
+    let facts = rt.presented("chip-row-facts").expect("facts").0;
+    let avatar = rt.presented("chip-row-avatar").expect("avatar").0;
+    assert!(
+        facts[1] + facts[3] <= row[1] + row[3] + 0.01,
+        "facts bottom {} runs past row bottom {}",
+        facts[1] + facts[3],
+        row[1] + row[3]
+    );
+    let text_mid = (name[1] + facts[1] + facts[3]) / 2.0;
+    let avatar_mid = avatar[1] + avatar[3] / 2.0;
+    assert!(
+        (text_mid - avatar_mid).abs() <= 2.0,
+        "text middle {text_mid} vs avatar middle {avatar_mid}"
+    );
 }
 
 #[test]
