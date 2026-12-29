@@ -374,6 +374,13 @@ fn middle_truncate(name: &str) -> (String, String) {
     )
 }
 
+/// The thin line around a picture. It lies on top: a border on the picture itself is drawn white.
+fn edge(color: rune::Color) -> El {
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(8.0)
+        .border(1.0, color)
+}
+
 /// 64x64 rounded thumbnail for a sent picture in a user message (`Transcript.tsx`).
 pub fn sent_thumbnail(
     s: &State,
@@ -398,9 +405,9 @@ pub fn sent_thumbnail(
             .key(element_key)
             .size(SENT_THUMB_SIZE, SENT_THUMB_SIZE)
             .radius(8.0)
-            .border(1.0, theme.border)
             .fill(theme.raised)
             .pixels_fit(image.pixels(), SurfaceFit::Fill)
+            .child(edge(theme.border))
             .role("image")
             .label(att.name.clone()),
         Some(Entry::Failed(_)) => failed_thumb(theme, element_key, key, &att.name),
@@ -636,9 +643,9 @@ fn render_reply_image(
                 el().key(element_key)
                     .size(dw, dh)
                     .radius(8.0)
-                    .border(1.0, st.border)
                     .fill(st.raised)
                     .pixels_fit(image.pixels(), SurfaceFit::Fit)
+                    .child(edge(st.border))
                     .role("image")
                     .label(label.to_owned())
             } else {
