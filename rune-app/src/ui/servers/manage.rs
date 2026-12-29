@@ -28,7 +28,12 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
         return None;
     }
     let rows = server_rows(s);
-    let usable_count = s.servers.servers.iter().filter(|srv| !srv.is_relay()).count();
+    let usable_count = s
+        .servers
+        .servers
+        .iter()
+        .filter(|srv| !srv.is_relay())
+        .count();
 
     let mut cards = col().w_full().px(space::L).pb(space::L).gap(space::S + 2.0);
     for server in &s.servers.servers {

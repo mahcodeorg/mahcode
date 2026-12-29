@@ -162,12 +162,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_key_preview(|s: &mut State, ev, _| s.handle_server_shortcut(ev));
 
     if !s.bots_loaded {
-        let bar_wrap = row().w_full().justify_center().child(
-            col()
+        let bar_wrap =
+            row()
                 .w_full()
-                .max_w(sidebar::WIDTH)
-                .child(servers::bar::view(s, &theme, cx.hover_none(), reduced_motion)),
-        );
+                .justify_center()
+                .child(
+                    col()
+                        .w_full()
+                        .max_w(sidebar::WIDTH)
+                        .child(servers::bar::view(
+                            s,
+                            &theme,
+                            cx.hover_none(),
+                            reduced_motion,
+                        )),
+                );
         let mut root = root
             .children(make_strip())
             .children(servers::auth_notice(s, &theme))

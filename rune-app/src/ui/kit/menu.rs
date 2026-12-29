@@ -21,8 +21,8 @@ pub struct MenuItem<S: 'static> {
     pub key: String,
     pub label: String,
     pub icon: Option<&'static Icon>,
-    pub lead: Option<El>,
-    pub trail: Option<El>,
+    pub lead: Option<Box<El>>,
+    pub trail: Option<Box<El>>,
     pub disabled: bool,
     pub danger: bool,
     pub on_select: MenuAction<S>,
@@ -60,14 +60,14 @@ impl<S: 'static> MenuEntry<S> {
 
     pub fn lead(mut self, lead: El) -> Self {
         if let MenuEntry::Item(item) = &mut self {
-            item.lead = Some(lead);
+            item.lead = Some(Box::new(lead));
         }
         self
     }
 
     pub fn trail(mut self, trail: El) -> Self {
         if let MenuEntry::Item(item) = &mut self {
-            item.trail = Some(trail);
+            item.trail = Some(Box::new(trail));
         }
         self
     }
@@ -239,7 +239,7 @@ pub fn menu<S: 'static>(
                     .role("menuitem")
                     .label(item.label.clone());
                 if let Some(lead) = item.lead {
-                    row_el = row_el.child(lead);
+                    row_el = row_el.child(*lead);
                 } else if let Some(icon) = item.icon {
                     row_el = row_el.child(icons::view(icon, 14.0, icon_ink));
                 }
@@ -252,7 +252,7 @@ pub fn menu<S: 'static>(
                         .min_w(0.0),
                 );
                 if let Some(trail) = item.trail {
-                    row_el = row_el.child(trail);
+                    row_el = row_el.child(*trail);
                 }
                 if item.disabled {
                     row_el = row_el.disabled(true).opacity(0.5);
@@ -352,7 +352,7 @@ pub fn menu_preview<S: 'static>(
                     .center_y()
                     .radius(radius::S);
                 if let Some(lead) = item.lead {
-                    r = r.child(lead);
+                    r = r.child(*lead);
                 } else if let Some(icon) = item.icon {
                     r = r.child(icons::view(icon, 14.0, icon_ink));
                 }
@@ -365,7 +365,7 @@ pub fn menu_preview<S: 'static>(
                         .min_w(0.0),
                 );
                 if let Some(trail) = item.trail {
-                    r = r.child(trail);
+                    r = r.child(*trail);
                 }
                 if item.disabled {
                     r = r.opacity(0.5);

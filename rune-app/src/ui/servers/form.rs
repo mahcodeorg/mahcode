@@ -1,6 +1,8 @@
 //! Add/Edit server dialog matching `frontend/src/components/servers/ServerForm.tsx`.
 
-use rune::{Color, El, Key, KeyEvent, ScrollSpec, Shadow, TextEdit, Tx, col, row, text, text_input};
+use rune::{
+    Color, El, Key, KeyEvent, ScrollSpec, Shadow, TextEdit, Tx, col, row, text, text_input,
+};
 
 use super::super::State;
 use super::super::kit::{self, Dialog, Look, Theme, Tone, focusable, icons, radius, size, space};
@@ -53,7 +55,13 @@ fn field_box(theme: &Theme, focused: bool, input: El) -> El {
     box_el
 }
 
-fn labelled_field(theme: &Theme, label: &str, control: El, hint: Option<&str>, action: Option<El>) -> El {
+fn labelled_field(
+    theme: &Theme,
+    label: &str,
+    control: El,
+    hint: Option<&str>,
+    action: Option<El>,
+) -> El {
     let mut head = row().w_full().center_y().gap(space::S).child(
         text(label.to_owned())
             .font(theme.text(size::UI, 500.0))
@@ -64,7 +72,11 @@ fn labelled_field(theme: &Theme, label: &str, control: El, hint: Option<&str>, a
     if let Some(action) = action {
         head = head.child(action);
     }
-    let mut out = col().w_full().gap(space::XS + 2.0).child(head).child(control);
+    let mut out = col()
+        .w_full()
+        .gap(space::XS + 2.0)
+        .child(head)
+        .child(control);
     if let Some(hint) = hint {
         out = out.child(
             text(hint.to_owned())
@@ -158,7 +170,12 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El> {
     let mut body_inner = col().w_full().px(space::L).pb(space::L).gap(space::M);
 
     if let Some(notice) = &form.notice {
-        body_inner = body_inner.child(kit::notice(theme, "server-form-notice", Tone::Neutral, notice.clone()));
+        body_inner = body_inner.child(kit::notice(
+            theme,
+            "server-form-notice",
+            Tone::Neutral,
+            notice.clone(),
+        ));
     }
 
     let mut name_input = text_input(&form.name, theme.text(size::UI, 400.0))
@@ -258,8 +275,8 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El> {
             remove_btn,
         ));
 
-        let has_token_value = !form.token.text.trim().is_empty()
-            || (form.had_saved_token && !form.token_removed);
+        let has_token_value =
+            !form.token.text.trim().is_empty() || (form.had_saved_token && !form.token_removed);
         let url_trimmed = form.base_url.text.trim();
         let insecure = has_token_value
             && !url_trimmed.is_empty()
@@ -330,9 +347,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El> {
                 }
             })
             .on_key(|st: &mut State, ev, _| {
-                if matches!(ev.key, Key::Enter)
-                    || matches!(&ev.key, Key::Text(c) if c == " ")
-                {
+                if matches!(ev.key, Key::Enter) || matches!(&ev.key, Key::Text(c) if c == " ") {
                     if let Some(f) = st.servers_ui.form.as_mut() {
                         f.remember_token = !f.remember_token;
                     }

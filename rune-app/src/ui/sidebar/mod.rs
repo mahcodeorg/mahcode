@@ -236,7 +236,10 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
         .child(header);
     let sessions_failed = s.overview.store.sessions().error.is_some();
     if s.auth == AuthState::Ok
-        && (s.lost || s.bots_error.is_some() || s.sidebar.store.error().is_some() || sessions_failed)
+        && (s.lost
+            || s.bots_error.is_some()
+            || s.sidebar.store.error().is_some()
+            || sessions_failed)
     {
         pane = pane.child(
             row()

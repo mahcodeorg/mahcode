@@ -12,7 +12,7 @@ use super::kit::{self, Theme, ToastTone, icons, size, space};
 use super::{State, TOKEN_NOT_REMEMBERED, TokenEdit};
 use crate::model::auth::{AuthState, TOKEN_REJECTED_MESSAGE, now_ms, throttled_message};
 use crate::model::server_rows::server_rows;
-use crate::model::servers::{ServerDraft, Token};
+use crate::model::servers::{Server, ServerDraft, Token};
 
 /// Editable state of the Add/Edit server dialog. `Debug` never prints the token text.
 pub struct ServerFormState {
@@ -64,28 +64,19 @@ impl ServerFormState {
         }
     }
 
-    pub fn for_edit(
-        id: String,
-        name: String,
-        base_url: String,
-        is_relay: bool,
-        has_token: bool,
-        remember_token: bool,
-        notice: Option<String>,
-        from_manage: bool,
-    ) -> Self {
+    pub fn for_edit(server: &Server, notice: Option<String>, from_manage: bool) -> Self {
         Self {
-            editing_id: Some(id),
-            is_relay,
-            had_saved_token: has_token,
+            editing_id: Some(server.id.clone()),
+            is_relay: server.is_relay(),
+            had_saved_token: server.has_token,
             token_removed: false,
             from_manage,
             notice,
             error: None,
-            name: TextEdit::new(name),
-            base_url: TextEdit::new(base_url),
+            name: TextEdit::new(server.name.clone()),
+            base_url: TextEdit::new(server.base_url.clone()),
             token: TextEdit::default().secure(),
-            remember_token,
+            remember_token: server.remember_token,
         }
     }
 
@@ -194,17 +185,7 @@ impl State {
         if from_manage {
             self.servers_ui.manage_open = false;
         }
-        let is_relay = server.is_relay();
-        self.servers_ui.form = Some(ServerFormState::for_edit(
-            server.id,
-            server.name,
-            server.base_url,
-            is_relay,
-            server.has_token,
-            server.remember_token,
-            notice,
-            from_manage,
-        ));
+        self.servers_ui.form = Some(ServerFormState::for_edit(&server, notice, from_manage));
     }
 
     pub fn close_server_form(&mut self) {

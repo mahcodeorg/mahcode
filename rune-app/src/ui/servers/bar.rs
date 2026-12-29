@@ -3,7 +3,9 @@
 use rune::{El, Tx, col, row, text};
 
 use super::super::State;
-use super::super::kit::{self, MenuAnchor, MenuEntry, MenuSpec, Theme, focusable, icons, radius, size, space};
+use super::super::kit::{
+    self, MenuAnchor, MenuEntry, MenuSpec, Theme, focusable, icons, radius, size, space,
+};
 use crate::model::server_rows::{RowStatus, server_rows};
 
 pub const BAR_KEY: &str = "server-bar";
@@ -130,7 +132,8 @@ pub fn menu_overlay(s: &State, theme: &Theme, reduced_motion: bool) -> Option<El
     entries.push(MenuEntry::label("Servers"));
 
     for (idx, srv) in rows.iter().enumerate() {
-        let is_connecting = s.connecting_to.as_deref() == Some(srv.id.as_str()) && !srv.id.is_empty();
+        let is_connecting =
+            s.connecting_to.as_deref() == Some(srv.id.as_str()) && !srv.id.is_empty();
         let dot = status_dot(
             format!("server-menu-dot-{idx}"),
             srv.status,
@@ -159,13 +162,18 @@ pub fn menu_overlay(s: &State, theme: &Theme, reduced_motion: bool) -> Option<El
             format!("server-menu-item-{}", srv.id)
         };
         entries.push(
-            MenuEntry::item(key, srv.name.clone(), None, move |st: &mut State, tx: &mut Tx| {
-                st.close_server_menu(tx, true);
-                if !active && !id.is_empty() {
-                    st.connect_to(&id);
-                    st.sync_server_error();
-                }
-            })
+            MenuEntry::item(
+                key,
+                srv.name.clone(),
+                None,
+                move |st: &mut State, tx: &mut Tx| {
+                    st.close_server_menu(tx, true);
+                    if !active && !id.is_empty() {
+                        st.connect_to(&id);
+                        st.sync_server_error();
+                    }
+                },
+            )
             .lead(dot)
             .trail(trail),
         );
