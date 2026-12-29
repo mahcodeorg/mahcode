@@ -24,6 +24,7 @@ use rune::TextEdit;
 
 pub use dialogs::view as dialogs;
 pub use panel::view as panel;
+pub use sections::context_bar_color;
 
 use super::State;
 use crate::model::context::{ContextCommand, StampedContextCommand};
@@ -79,7 +80,7 @@ pub struct Overview {
     beside_open: bool,
     /// Whether the panel over the chat, or as a page, is open.
     over_open: bool,
-    /// Folded sections; MCP servers start folded, as on the web.
+    /// Folded sections; every section starts open.
     folded: HashSet<&'static str>,
     /// Every MCP server is listed, not only the first few.
     pub mcp_all: bool,
@@ -126,7 +127,7 @@ impl Default for Overview {
             commands: None,
             beside_open: true,
             over_open: false,
-            folded: HashSet::from(["mcp"]),
+            folded: HashSet::new(),
             mcp_all: false,
             mcp_open: None,
             list_open: false,

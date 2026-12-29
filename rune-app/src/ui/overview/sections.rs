@@ -10,7 +10,17 @@ use super::panel::head_button;
 use crate::model::overview::api::Want;
 use crate::model::overview::store::Section;
 use crate::model::overview::text::{self, plural};
+use crate::model::sidebar::model_info::{GaugeLevel, gauge_level};
 use crate::model::types::Bot;
+
+/// Fill colour for the context meter bar based on `ratio = used / auto_compact_tokens`.
+pub fn context_bar_color(theme: &Theme, ratio: f32) -> rune::Color {
+    match gauge_level(ratio) {
+        GaugeLevel::Ok => theme.accent,
+        GaugeLevel::Warn => theme.warn,
+        GaugeLevel::Danger => theme.danger,
+    }
+}
 
 /// The permission switches the daemon knows.
 const PERMISSIONS: usize = 9;
@@ -115,7 +125,6 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
     } else {
         format!("{} (auto off)", text::token_count(used))
     };
-    let near = ratio.is_some_and(|r| r >= 0.85);
     let store = &s.overview.store;
     let models = store.models().data.unwrap_or_default();
     let compactor = match &details.compactor_model {
@@ -190,7 +199,6 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
     if !can_inspect && (busy || bot.running()) {
         compact = compact.disabled(true).opacity(0.45);
     }
-    let fill = if near { theme.working } else { theme.accent };
     let mut meter = col().key("section-context").w_full().gap(6.0).child(
         row()
             .w_full()
@@ -206,22 +214,7 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
             .child(compact),
     );
     if let Some(ratio) = ratio {
-        let filled = kit::sweep(
-            theme,
-            kit::Sweep {
-                seconds: 1.8,
-                alpha: 0.35,
-                is_bar: true,
-                active: bot.running() && !reduced_motion,
-                reduced_motion,
-            },
-            Some(rune::Color::srgb(0xFF_FF_FF)),
-            rune::el()
-                .w_full()
-                .h(6.0)
-                .radius(kit::radius::PILL)
-                .fill(fill),
-        );
+        let fill = context_bar_color(theme, ratio);
         meter = meter.child(
             row()
                 .w_full()
@@ -231,11 +224,11 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
                 .fill(theme.fg.alpha(0.10))
                 .child(
                     rune::el()
+                        .key("context-fill")
                         .h(6.0)
                         .w_frac(ratio.clamp(0.0, 1.0))
                         .radius(kit::radius::PILL)
-                        .clip_rounded(kit::radius::PILL)
-                        .child(filled),
+                        .fill(fill),
                 ),
         );
     }

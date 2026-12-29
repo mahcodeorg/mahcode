@@ -1,13 +1,26 @@
 //! The message box: a panel that glows while it has the keyboard, a growing text field and a
 //! toolbar with what to the left and the action button to the right.
 
-use rune::{Color, El, IntoPressHandler, Shadow, TextEdit, Tx, col, row, text, text_input};
+use rune::{
+    Color, El, IntoPressHandler, Shadow, TextEdit, TextStyle, Tx, col, row, text, text_input,
+};
 
 use super::theme::{radius, size, space};
 use super::{Theme, focusable, icons, placeholder};
 
-/// The tallest the field grows before it scrolls.
-const FIELD_MAX: f32 = 240.0;
+/// Line height and padding of the message field (web `Composer.tsx`: `px-3 pt-2 pb-1 text-[15px] leading-6`).
+const FIELD_SIZE: f32 = 15.0;
+const FIELD_LINE_H: f32 = 24.0;
+const FIELD_PAD_X: f32 = 12.0;
+const FIELD_PAD_TOP: f32 = 8.0;
+const FIELD_PAD_BOTTOM: f32 = 4.0;
+const FIELD_PAD_Y: f32 = FIELD_PAD_TOP + FIELD_PAD_BOTTOM;
+/// The text area with its padding is at least 48 high (so the field itself is at least 36).
+const FIELD_MIN: f32 = 36.0 + FIELD_PAD_Y;
+/// Grows to 12 lines, then scrolls.
+const FIELD_MAX: f32 = 12.0 * FIELD_LINE_H + FIELD_PAD_Y;
+/// Outer padding of the composer box (`p-1.5`).
+const BOX_PAD: f32 = 6.0;
 
 /// What the field shows and reports.
 pub struct Field<'a, S> {
@@ -23,14 +36,18 @@ pub struct Field<'a, S> {
 
 /// The multi-line text field of a [`panel`].
 pub fn field<S: 'static>(theme: &Theme, field: Field<'_, S>) -> El {
-    text_input(field.value, theme.text(size::BODY, 400.0))
+    let style = TextStyle::new(FIELD_SIZE, 400.0).lh(FIELD_LINE_H);
+    text_input(field.value, style)
         .key(field.key.to_owned())
         .placeholder(placeholder(field.placeholder), theme.faint)
         .color(theme.fg)
         .caret_color(theme.accent)
         .label("Message")
         .w_full()
-        .min_h(24.0)
+        .px(FIELD_PAD_X)
+        .pt(FIELD_PAD_TOP)
+        .pb(FIELD_PAD_BOTTOM)
+        .min_h(FIELD_MIN)
         .max_h(FIELD_MAX)
         .on_edit(field.edit)
         .on_submit(field.submit)
@@ -62,6 +79,8 @@ pub fn panel<S: 'static>(
     };
     let toolbar = row()
         .w_full()
+        .px(space::XS)
+        .pb(space::XS)
         .gap(space::XS)
         .center_y()
         .children(leading)
@@ -69,13 +88,12 @@ pub fn panel<S: 'static>(
         .child(action);
     let mut panel = col()
         .w_full()
-        .gap(space::S)
-        .padding(space::S)
-        .radius(radius::XL)
+        .padding(BOX_PAD)
+        .radius(radius::L)
         .fill(theme.panel)
         .border(1.0, border)
         .on_focus_within_change(on_focus)
-        .child(col().w_full().px(space::S).pt(space::XS).child(field))
+        .child(field)
         .child(toolbar);
     if focused {
         panel = panel.box_shadow(glow(3.0, 6.0, theme.accent.alpha(0.16)));

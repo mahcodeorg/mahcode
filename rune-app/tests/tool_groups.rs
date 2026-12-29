@@ -346,3 +346,119 @@ fn hovering_quiet_line_keeps_size_and_settles() {
     let after = h.rect("line-a1:c1").expect("restored quiet line rect");
     assert_eq!(after, before, "leaving hover must settle to the same rect");
 }
+
+#[test]
+fn live_turn_rows_height_never_shrinks() {
+    let msgs = json!([msg("u1", "user", "check things", json!([]))]);
+    let mut h = Harness::open("group_monotonic", msgs, (1200.0, 800.0));
+
+    let settle = |h: &mut Harness| -> f32 {
+        for _ in 0..30 {
+            h.rt.frame(1.0 / 60.0);
+        }
+        h.rect("rows").expect("rows rect")[3]
+    };
+
+    h.send_event(Event::SessionStatusChanged {
+        session_id: "s1".to_owned(),
+        status: "running".to_owned(),
+    });
+    let mut max_h = settle(&mut h);
+
+    let events = vec![
+        (
+            "text A",
+            Event::TokenDelta {
+                session_id: "s1".to_owned(),
+                message_id: "a1".to_owned(),
+                delta: "First I will inspect the files.".to_owned(),
+            },
+        ),
+        (
+            "call 1",
+            Event::ToolStarted {
+                session_id: "s1".to_owned(),
+                message_id: "a1".to_owned(),
+                call_id: "c1".to_owned(),
+                tool_name: "shell".to_owned(),
+                arguments: Some(json!({"command": "echo one"})),
+            },
+        ),
+        (
+            "result 1",
+            Event::ToolCompleted {
+                session_id: "s1".to_owned(),
+                message_id: "a1".to_owned(),
+                call_id: "c1".to_owned(),
+                is_error: false,
+                output: Some("one".to_owned()),
+            },
+        ),
+        (
+            "call 2",
+            Event::ToolStarted {
+                session_id: "s1".to_owned(),
+                message_id: "a1".to_owned(),
+                call_id: "c2".to_owned(),
+                tool_name: "shell".to_owned(),
+                arguments: Some(json!({"command": "echo two"})),
+            },
+        ),
+        (
+            "result 2",
+            Event::ToolCompleted {
+                session_id: "s1".to_owned(),
+                message_id: "a1".to_owned(),
+                call_id: "c2".to_owned(),
+                is_error: false,
+                output: Some("two".to_owned()),
+            },
+        ),
+        (
+            "text B",
+            Event::TokenDelta {
+                session_id: "s1".to_owned(),
+                message_id: "a2".to_owned(),
+                delta: "Now running one more check.".to_owned(),
+            },
+        ),
+        (
+            "call 3",
+            Event::ToolStarted {
+                session_id: "s1".to_owned(),
+                message_id: "a2".to_owned(),
+                call_id: "c3".to_owned(),
+                tool_name: "shell".to_owned(),
+                arguments: Some(json!({"command": "echo three"})),
+            },
+        ),
+        (
+            "result 3",
+            Event::ToolCompleted {
+                session_id: "s1".to_owned(),
+                message_id: "a2".to_owned(),
+                call_id: "c3".to_owned(),
+                is_error: false,
+                output: Some("three".to_owned()),
+            },
+        ),
+        (
+            "text C",
+            Event::TokenDelta {
+                session_id: "s1".to_owned(),
+                message_id: "a3".to_owned(),
+                delta: "Everything looks good.".to_owned(),
+            },
+        ),
+    ];
+
+    for (label, ev) in events {
+        h.send_event(ev);
+        let cur_h = settle(&mut h);
+        assert!(
+            cur_h >= max_h - 0.5,
+            "rows shrank at '{label}': {max_h:.2} -> {cur_h:.2}"
+        );
+        max_h = max_h.max(cur_h);
+    }
+}

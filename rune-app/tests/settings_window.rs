@@ -451,3 +451,206 @@ fn utility_models_hides_parallel_calls_when_missing() {
     assert!(dump.contains("Until you choose, long chats of General bots"));
     assert!(!dump.contains("Parallel utility calls"));
 }
+
+fn seed_utility(h: &mut Harness) {
+    let Source::Fixtures(ref dir) = h.source else {
+        unreachable!();
+    };
+    let models = json!([
+        { "id": "openai/gpt-5-mini", "name": "GPT-5 Mini" },
+        { "id": "anthropic/claude-haiku-4-5", "name": "Claude Haiku 4.5" },
+        { "id": "deepseek/deepseek-chat", "name": "DeepSeek Chat" }
+    ]);
+    let utility = json!({
+        "general": "openai/gpt-5-mini",
+        "private": null,
+        "general_off": false,
+        "free_models": ["openai/gpt-5-mini"],
+        "new_project_bots": "general",
+        "new_personal_bots": "general"
+    });
+    std::fs::write(dir.join("models.json"), models.to_string()).unwrap();
+    std::fs::write(dir.join("utility.json"), utility.to_string()).unwrap();
+    std::fs::write(
+        dir.join("utility_concurrency.json"),
+        json!({ "limit": 4 }).to_string(),
+    )
+    .unwrap();
+    h.rt.update(|state, _| state.retry());
+    h.serve();
+}
+
+#[test]
+fn utility_overlays_keep_settings_shell_steady_and_scroll_position() {
+    let mut h = Harness::new("settings_utility_steady", (1400.0, 900.0), None, false);
+    seed_utility(&mut h);
+    h.click("sidebar-settings");
+    h.click("app-settings-nav-1-1");
+    for _ in 0..20 {
+        h.rt.frame(1.0 / 60.0);
+    }
+    let page_before_scroll = h.rt.presented("app-settings-page-Utility").expect("page").0;
+    let shell_before = h.rt.presented("app-settings").expect("shell");
+    let scroll_x = page_before_scroll[0] + page_before_scroll[2] * 0.5;
+    let scroll_y = page_before_scroll[1] + 200.0;
+    h.rt.wheel(scroll_x, scroll_y, -120.0);
+    for _ in 0..10 {
+        h.rt.frame(1.0 / 60.0);
+    }
+    let scrolled_y = h.rt.presented("app-settings-page-Utility").expect("page").0[1];
+
+    let check_steady = |h: &mut Harness, label: &str| {
+        for f in 0..30 {
+            h.rt.frame(1.0 / 60.0);
+            let (rect, opacity) =
+                h.rt.presented("app-settings")
+                    .unwrap_or_else(|| panic!("{label} frame {f}: missing app-settings"));
+            assert_eq!(
+                rect, shell_before.0,
+                "{label} frame {f}: shell moved/resized"
+            );
+            assert!(
+                (opacity - 1.0).abs() < 0.001,
+                "{label} frame {f}: shell opacity dipped to {opacity}"
+            );
+        }
+        let cur_y = h.rt.presented("app-settings-page-Utility").expect("page").0[1];
+        assert!(
+            (cur_y - scrolled_y).abs() < 0.5,
+            "{label}: scroll position shifted {scrolled_y} -> {cur_y}"
+        );
+    };
+
+    // 1. Model picker open + close with Escape.
+    h.rt.click("app-settings-utility-private-btn");
+    check_steady(&mut h, "open model picker");
+    assert!(h.rt.presented("picker").is_some(), "picker open");
+    h.rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    });
+    check_steady(&mut h, "close model picker");
+    assert!(h.rt.presented("picker").is_none(), "picker closed");
+    assert!(h.rt.state.app_settings.open, "settings still open");
+
+    // 2. Parallel utility calls menu open + close with Escape.
+    h.rt.wheel(scroll_x, scroll_y, -400.0);
+    for _ in 0..10 {
+        h.rt.frame(1.0 / 60.0);
+    }
+    let scrolled_y = h.rt.presented("app-settings-page-Utility").expect("page").0[1];
+    h.rt.click("app-settings-utility-limit");
+    for f in 0..30 {
+        h.rt.frame(1.0 / 60.0);
+        let (rect, opacity) =
+            h.rt.presented("app-settings")
+                .unwrap_or_else(|| panic!("open limit menu frame {f}: missing app-settings"));
+        assert_eq!(
+            rect, shell_before.0,
+            "open limit menu frame {f}: shell moved/resized"
+        );
+        assert!(
+            (opacity - 1.0).abs() < 0.001,
+            "open limit menu frame {f}: shell opacity dipped to {opacity}"
+        );
+    }
+    assert!(
+        (h.rt.presented("app-settings-page-Utility").expect("page").0[1] - scrolled_y).abs() < 0.5,
+        "open limit menu: scroll position shifted"
+    );
+    h.rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    });
+    for f in 0..30 {
+        h.rt.frame(1.0 / 60.0);
+        let (rect, opacity) =
+            h.rt.presented("app-settings")
+                .unwrap_or_else(|| panic!("close limit menu frame {f}: missing app-settings"));
+        assert_eq!(
+            rect, shell_before.0,
+            "close limit menu frame {f}: shell moved/resized"
+        );
+        assert!(
+            (opacity - 1.0).abs() < 0.001,
+            "close limit menu frame {f}: shell opacity dipped to {opacity}"
+        );
+    }
+    assert!(
+        (h.rt.presented("app-settings-page-Utility").expect("page").0[1] - scrolled_y).abs() < 0.5,
+        "close limit menu: scroll position shifted"
+    );
+    assert!(h.rt.state.app_settings.open, "settings still open");
+}
+
+#[test]
+fn utility_picker_matches_composer_two_pane_width_at_1400x900() {
+    let mut h = Harness::new("settings_utility_width", (1400.0, 900.0), None, false);
+    seed_utility(&mut h);
+    h.rt.update(|s, _| {
+        s.select("b1");
+    });
+    h.serve();
+    h.click("overview-toggle");
+    h.rt.update(|s, tx| s.open_picker(tx));
+    h.rt.frame(1.0 / 60.0);
+    let composer_w = h.rt.presented("picker").expect("composer picker").0[2];
+    h.rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    });
+    h.rt.frame(1.0 / 60.0);
+
+    h.click("sidebar-settings");
+    h.click("app-settings-nav-1-1");
+    h.click("app-settings-utility-private-btn");
+    let picker = h.rt.presented("picker").expect("settings picker").0;
+    assert!(
+        h.rt.presented("picker-providers").is_some(),
+        "settings picker should show two-pane provider column at 1400x900"
+    );
+    assert!(
+        (picker[2] - composer_w).abs() <= 0.5,
+        "settings picker width {} != composer picker width {composer_w}",
+        picker[2]
+    );
+    assert!(
+        picker[0] >= 0.0
+            && picker[1] >= 0.0
+            && picker[0] + picker[2] <= 1400.0
+            && picker[1] + picker[3] <= 900.0,
+        "settings picker outside 1400x900 window: {picker:?}"
+    );
+}
+
+#[test]
+fn escape_closes_utility_list_then_settings() {
+    let mut h = Harness::new("settings_utility_esc", (1400.0, 900.0), None, false);
+    seed_utility(&mut h);
+    h.click("sidebar-settings");
+    h.click("app-settings-nav-1-1");
+    h.click("app-settings-utility-private-btn");
+    assert!(h.rt.state.app_settings.utility_picker.open);
+    h.rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    });
+    h.rt.frame(1.0 / 60.0);
+    assert!(
+        !h.rt.state.app_settings.utility_picker.open,
+        "first Escape closes picker"
+    );
+    assert!(
+        h.rt.state.app_settings.open,
+        "first Escape keeps Settings open"
+    );
+    h.rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    });
+    h.rt.frame(1.0 / 60.0);
+    assert!(
+        !h.rt.state.app_settings.open,
+        "second Escape closes Settings"
+    );
+}

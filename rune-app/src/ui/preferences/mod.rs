@@ -511,7 +511,7 @@ pub fn overlays(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
             utility::picker_host(),
             kit::picker::Frame {
                 anchor: utility::PICKER_ANCHOR,
-                width: width.min(520.0) - 2.0 * kit::space::L,
+                width: kit::picker::frame_width(width, width < kit::SETTINGS_PHONE_BREAK),
                 window_height: height,
                 sheet: width < kit::SETTINGS_PHONE_BREAK,
             },

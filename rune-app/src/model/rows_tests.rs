@@ -338,3 +338,29 @@ fn tool_group_leaves_single_call_alone_and_splits_on_reply_or_edit() {
             .all(|r| !matches!(r.kind, RowKind::ToolGroup { .. }))
     );
 }
+
+#[test]
+fn running_turn_keeps_text_and_commands_in_order() {
+    let mut a = msg("a", Role::Assistant, "Checking files.");
+    a.tool_calls = vec![call("a1", Some("ok"), false), call("a2", Some("ok"), false)];
+    let mut b = msg("b", Role::Assistant, "Running check.");
+    b.tool_calls = vec![call("b1", Some("ok"), false)];
+    let c = msg("c", Role::Assistant, "All done.");
+
+    let before_c = build(
+        &[msg("u", Role::User, "go"), a.clone(), b.clone()],
+        true,
+        &[],
+    );
+    assert_eq!(
+        keys(&before_c),
+        ["day-u", "u", "turn:u", "a", "group:a:a1", "b", "b:b1"]
+    );
+
+    let after_c = build(&[msg("u", Role::User, "go"), a, b, c], true, &[]);
+    assert_eq!(
+        keys(&after_c),
+        ["day-u", "u", "turn:u", "a", "group:a:a1", "b", "b:b1", "c"]
+    );
+    assert_eq!(&keys(&after_c)[..before_c.len()], keys(&before_c));
+}

@@ -6,7 +6,7 @@ mod view;
 
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
-pub use view::view;
+pub use view::{frame_width, view};
 
 use crate::model::picker::{self, Action, Catalog, Nav, Pane, Press, base_id};
 

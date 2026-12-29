@@ -221,6 +221,7 @@ fn turn(
         .iter()
         .rfind(|m| m.role == Role::Assistant)
         .filter(|m| !m.content.trim().is_empty())
+        .filter(|m| !running || m.tool_calls.is_empty())
         .map(|m| m.id.as_str());
 
     let mut steps = Vec::new();
