@@ -7,6 +7,7 @@ use rune::{Cx, El, ScrollSpec, TextEdit, Tx, col, row, text};
 
 use super::kit::{self, Card, Disclosure, Prose, Theme, Tone, avatar, icons, size, space};
 
+mod motion;
 mod panels;
 mod picks;
 mod settings;
@@ -404,6 +405,7 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
         ))
         .child(section(theme, "Model picker", picks::parts(g, theme)))
         .child(section(theme, "Quiet lines and progress", quiet))
+        .child(motion::view(g, theme, cx.is_reduced_motion()))
         .child(section(theme, "Disclosure rows", tools))
         .child(section(theme, "Cards", cards))
         .child(section(

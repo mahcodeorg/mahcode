@@ -17,6 +17,7 @@ mod items;
 mod list;
 mod markdown;
 mod menu;
+mod motion;
 mod notice;
 pub mod picker;
 mod popover;
@@ -26,6 +27,7 @@ mod section;
 mod settings;
 mod sidebar_items;
 mod slider;
+mod summary;
 mod theme;
 mod toast;
 
@@ -48,6 +50,10 @@ pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
 pub use list::{Row, key_hint, list_row, section_title};
 pub use markdown::{Prose, markdown};
 pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
+pub use motion::{
+    Segment, SummaryStage, WAITING_FOR_SLOT, format_duration, retry_text, segmented, shimmer_text,
+    slide_in, snake_border, spinner_ring, stage_in, stage_sweep, summary_animation,
+};
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};
 pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
@@ -63,6 +69,10 @@ pub use sidebar_items::{
     more_row, project_card, section_heading, session_row, state_ring, worktree_row,
 };
 pub use slider::step_slider;
+pub use summary::{
+    RetryInfo, SUMMARY_STEPS, SummaryProgressProps, SummaryStep, format_commas, stage_label,
+    summary_progress_card, words_text,
+};
 pub use theme::{Shades, Theme, Tone, radius, size, space};
 pub use toast::{Toast, ToastTone, toast, toast_layer};
 
