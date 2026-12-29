@@ -95,7 +95,7 @@ impl State {
     pub fn apply_bot_step(&mut self, mv: OrderMove, known: Vec<String>, tx: &mut Tx) {
         let focus_key = format!("bot-menu-{}", mv.id);
         self.sidebar.focused_bot = Some(mv.id.clone());
-        self.move_bot(mv, known);
+        self.step_bot(mv, known, tx);
         tx.focus(focus_key, true);
     }
 }

@@ -39,6 +39,8 @@ pub struct SidebarUi {
     pub fork: Option<fork::ForkDialog>,
     /// Active drag-to-reorder gesture on a bot row, if any.
     pub drag: Option<drag::BotDragState>,
+    /// The row just let go, gliding into place.
+    pub settle: Option<drag::Settle>,
     /// Bot row currently hovered by the pointer.
     pub hovered_bot: Option<String>,
     /// Bot row that currently has keyboard focus within.
@@ -159,21 +161,13 @@ pub fn face(bot: &Bot) -> avatar::Face<'_> {
     }
 }
 
-pub fn view(
-    s: &State,
-    theme: &Theme,
-    narrow: bool,
-    window_height: f32,
-    reduced_motion: bool,
-) -> El {
+pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
     let maps = projects::build_maps(s);
     let groups = projects::build_view_groups(s, &maps);
     let cx = rows::Ctx {
         maps: &maps,
         now_ms: now_ms(),
         theme,
-        window_height,
-        reduced_motion,
     };
 
     let count_label = if !groups.is_empty() {
@@ -256,13 +250,14 @@ pub fn view(
     } else {
         theme.kit.scroll_bar(
             col()
-                .key("sidebar-scroll")
+                .key(drag::SCROLL_KEY)
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .on_scroll_offset_state(|st: &mut State, _, tx| st.measure_drag(tx))
                 .child(list),
         )
     };

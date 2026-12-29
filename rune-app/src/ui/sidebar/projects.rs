@@ -3,10 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{El, col};
+use rune::{El, col, el};
 
 use super::super::State;
-use super::super::kit::{self, space};
+use super::super::kit::{self, radius, space};
 use super::rows::{Ctx, bot_face_el, bot_row_el, ring_state, session_row_el, worktree_row_el};
 use crate::model::overview::types::Session;
 use crate::model::sidebar::status::{SessionUiState, session_ui_state};
@@ -69,12 +69,7 @@ pub fn personal_section(s: &State, cx: &Ctx<'_>) -> Option<El> {
     }
     let key = "section:personal";
     let open = !s.sidebar.collapsed.contains(key);
-    let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
-    let drag_spec = (ids.len() > 1).then_some((key, ids.as_slice()));
-    let mut body = col().w_full().min_w(0.0).gap(space::HAIR);
-    for bot in bots {
-        body = body.child(bot_row_el(s, bot, cx, drag_spec));
-    }
+    let body = bot_list(s, key, bots, cx);
     Some(kit::project_card(
         cx.theme,
         kit::ProjectCard {
@@ -90,6 +85,31 @@ pub fn personal_section(s: &State, cx: &Ctx<'_>) -> Option<El> {
     ))
 }
 
+/// The rows of one section, with the slot a dragged one would land in behind them.
+fn bot_list(s: &State, section: &str, bots: &[&Bot], cx: &Ctx<'_>) -> El {
+    let slot = s
+        .sidebar
+        .drag
+        .as_ref()
+        .filter(|d| d.section_key == section)
+        .and_then(|d| d.slot());
+    let draggable = (bots.len() > 1).then_some(section);
+    col()
+        .key(format!("bot-list-{section}"))
+        .w_full()
+        .min_w(0.0)
+        .gap(space::HAIR)
+        .children(slot.map(|(top, height)| {
+            el().key("bot-drop-slot")
+                .pin(Some(2.0), Some(top), Some(2.0), None)
+                .h(height)
+                .radius(radius::L)
+                .fill(cx.theme.accent.alpha(0.10))
+                .border(1.5, cx.theme.accent.alpha(0.55))
+        }))
+        .children(bots.iter().map(|bot| bot_row_el(s, bot, cx, draggable)))
+}
+
 /// A project's bots: a row each, or a strip of faces once the heading is folded.
 fn bots_block(s: &State, mut body: El, project_id: &str, bots: &[&Bot], cx: &Ctx<'_>) -> El {
     let key = bots_collapsed_key(project_id);
@@ -103,12 +123,7 @@ fn bots_block(s: &State, mut body: El, project_id: &str, bots: &[&Bot], cx: &Ctx
         move |st: &mut State| st.toggle_sidebar_fold(&toggle),
     ));
     if open {
-        let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
-        let drag_spec = (ids.len() > 1).then_some((key.as_str(), ids.as_slice()));
-        for bot in bots {
-            body = body.child(bot_row_el(s, bot, cx, drag_spec));
-        }
-        return body;
+        return body.child(bot_list(s, &key, bots, cx));
     }
     let faces = bots.iter().map(|bot| bot_face_el(s, bot, cx));
     body.child(kit::face_strip(&key, faces))
