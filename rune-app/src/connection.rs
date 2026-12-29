@@ -11,6 +11,7 @@ use rune::{AppHandle, Tx};
 
 use crate::loader;
 use crate::model::app_prefs::SettingsSection;
+use crate::model::auth::AuthGate;
 use crate::model::context;
 use crate::model::overview::worker as overview_worker;
 use crate::model::pictures;
@@ -53,10 +54,13 @@ pub struct StartOptions {
     pub settings: bool,
     pub settings_section: Option<SettingsSection>,
     pub headless: bool,
+    /// Reconnecting to the same server: keep in-memory drafts, outbox and attachments.
+    pub reconnect: bool,
 }
 
 /// Active per-server connection. Dropping it stops the socket and all worker threads.
 pub struct Connection {
+    gate: Option<Arc<AuthGate>>,
     stop_loader: Arc<AtomicBool>,
     socket: Option<Arc<Socket>>,
     requests_tx: Option<Sender<Request>>,
@@ -69,6 +73,13 @@ pub struct Connection {
 }
 
 impl Connection {
+    /// No token can be had: nothing is sent, and the app says so.
+    pub fn reject_token(&self) {
+        if let Some(gate) = &self.gate {
+            gate.reject();
+        }
+    }
+
     /// The loader writes no more drafts; the caller makes the last save itself.
     pub fn stop_saving(&self) {
         self.stop_loader.store(true, Ordering::Release);
@@ -78,6 +89,9 @@ impl Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.stop_loader.store(true, Ordering::Release);
+        if let Some(gate) = &self.gate {
+            gate.close();
+        }
         // Explicit Stop wakes workers that keep a clone of their own sender for Done messages.
         if let Some(tx) = self.sidebar_tx.take() {
             let _ = tx.send(sidebar_worker::Command::Stop);
@@ -137,17 +151,23 @@ pub fn start_with_updater(
 
     let mut saved = None;
     let daemon = match &source {
-        Source::Daemon(client) => Some((client.base().to_owned(), client.token().cloned())),
+        Source::Daemon(client) => Some((
+            client.base().to_owned(),
+            client.token().cloned(),
+            Arc::clone(client.auth_gate()),
+        )),
         Source::Fixtures(_) => None,
     };
 
     let persist = state.persist_in_headless || !opts.headless;
-    if let (Some((url, _)), true) = (&daemon, persist) {
+    if let (Some((url, _, _)), true) = (&daemon, persist) {
         state.marks_read = !opts.headless;
         saved = store::path(url);
         state.saved_path = saved.clone();
         if let Some(path) = &saved {
-            state.restore(store::load(path));
+            if !opts.reconnect {
+                state.restore(store::load(path));
+            }
             state.persists = true;
         }
     } else {
@@ -164,18 +184,27 @@ pub fn start_with_updater(
 
     let mut socket_arc = None;
     state.link = None;
-    if let Some((url, token)) = &daemon {
+    if let Some((url, token, gate)) = &daemon {
+        let auth_updater = updater.clone();
+        gate.set_on_change(move |new_auth| {
+            auth_updater.update(move |state: &mut State, _| {
+                if state.generation == generation {
+                    state.auth = new_auth;
+                }
+            });
+        });
         if opts.settings {
             state.open_app_settings(opts.settings_section);
         }
         let ws_updater = updater.clone();
-        let socket = Socket::start_with_token(url, token.clone(), move |incoming| {
-            ws_updater.update(move |state: &mut State, _| {
-                if state.generation == generation {
-                    state.live(incoming);
-                }
+        let socket =
+            Socket::start_with_gate(url, token.clone(), Arc::clone(gate), move |incoming| {
+                ws_updater.update(move |state: &mut State, _| {
+                    if state.generation == generation {
+                        state.live(incoming);
+                    }
+                });
             });
-        });
         match socket {
             Ok(socket) => {
                 let socket = Arc::new(socket);
@@ -349,6 +378,7 @@ pub fn start_with_updater(
     });
 
     Connection {
+        gate: daemon.map(|(_, _, gate)| gate),
         stop_loader,
         socket: socket_arc,
         requests_tx: Some(requests_tx),

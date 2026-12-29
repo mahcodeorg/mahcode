@@ -10,19 +10,26 @@ use rune::TextEdit;
 
 mod chat;
 mod replies;
+mod servers;
 mod switch;
 
+pub use servers::{
+    AddServerOutcome, RELAY_NOT_YET, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit,
+    UpdateServerOutcome, token_read_error,
+};
 pub use switch::SwitchOutcome;
 
 use super::composer_attachments::{ComposerThumbStore, PendingSend};
 use super::kit::picker::PickerState;
-use super::{app_settings, overview, preferences, sidebar};
+use super::{app_settings, overview, preferences, servers as servers_ui, sidebar};
 use crate::model::api::UtilityModelsPatch;
 use crate::model::app_prefs::{AppPrefs, HealthInfo, SettingsSection, ThemePref};
+use crate::model::auth::AuthState;
 use crate::model::composer_attachments::ChatAttachments;
 use crate::model::composer_prepare::PrepareCommand;
 use crate::model::outbox::Outbox;
 use crate::model::overview::types::UtilityModels;
+use crate::model::probes::{Probe, ProbeTarget, ProbeWorker};
 use crate::model::servers::{MemoryVault, ServerList, Token, TokenVault};
 use crate::model::sidebar::order::{OrderMove, PendingMove, replay_moves};
 use crate::model::sidebar::types::UiState;
@@ -234,6 +241,8 @@ pub struct State {
     pub app_settings: app_settings::AppSettingsState,
     pub health: Option<HealthInfo>,
     pub sidebar: sidebar::SidebarUi,
+    /// Server bar, menu, and dialog state (persists across `reset_for_server`).
+    pub servers_ui: servers_ui::ServersUi,
     /// By session id.
     pub chats: HashMap<String, Chat>,
     /// Rows the person opened.
@@ -264,8 +273,8 @@ pub struct State {
     pub online: bool,
     /// It was up and broke, or never came up.
     pub lost: bool,
-    /// Non-recoverable auth or rate-limit refusal status (e.g. 401 or 429) from the socket.
-    pub auth_problem: Option<u16>,
+    /// Auth health for the connected server (ok, rejected token, or throttled).
+    pub auth: AuthState,
     /// Commands for the live connection; none without a daemon.
     pub link: Option<Box<dyn Fn(Command)>>,
     /// Looking at a chat in a focused window marks it read.
@@ -298,6 +307,20 @@ pub struct State {
     pub token_vault: Arc<dyn TokenVault>,
     /// Session-only tokens for servers with `remember_token: false`.
     pub session_tokens: HashMap<String, Token>,
+    /// Last background health-probe result for each non-active server.
+    pub probes: HashMap<String, Probe>,
+    /// Optional background probe coordinator (never started automatically in headless mode).
+    pub probe_worker: Option<ProbeWorker>,
+    /// Last server add/edit/remove/connect error `(server_id, message)`.
+    pub server_error: Option<(String, String)>,
+    /// A switch that would drop this many attachments waits for a yes (`server_id`, count).
+    pub confirm_switch: Option<(String, usize)>,
+    /// The bot to open again once the bots are back after a reconnect.
+    pub(super) reopen: Option<String>,
+    /// Server id whose remembered token is currently being loaded off the UI thread.
+    pub connecting_to: Option<String>,
+    pub(super) connect_seq: u64,
+    pub(super) vault_worker: Option<servers::VaultWorker>,
     /// Updater used by `switch_server` to spawn the new connection's workers.
     pub updater: Option<crate::connection::Updater>,
     requests: Sender<Request>,
@@ -330,6 +353,7 @@ impl State {
             app_settings: app_settings::AppSettingsState::default(),
             health: None,
             sidebar: sidebar::SidebarUi::default(),
+            servers_ui: servers_ui::ServersUi::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
             diff_ui: super::transcript::diff::DiffUiState::default(),
@@ -347,7 +371,7 @@ impl State {
             outbox: Outbox::default(),
             online: false,
             lost: false,
-            auth_problem: None,
+            auth: AuthState::Ok,
             link: None,
             marks_read: false,
             clock_tick: 0,
@@ -365,9 +389,45 @@ impl State {
             persist_in_headless: false,
             token_vault: Arc::new(MemoryVault::new()),
             session_tokens: HashMap::new(),
+            probes: HashMap::new(),
+            probe_worker: None,
+            server_error: None,
+            confirm_switch: None,
+            reopen: None,
+            connecting_to: None,
+            connect_seq: 0,
+            vault_worker: None,
             updater: None,
             requests,
         }
+    }
+
+    /// Applies a background health-probe result. Returns `true` only when the value changed.
+    pub fn apply_probe(&mut self, id: String, result: Probe) -> bool {
+        if self.probes.get(&id) == Some(&result) {
+            return false;
+        }
+        self.probes.insert(id, result);
+        true
+    }
+
+    /// Sends the current non-active probeable servers to the probe worker, if running.
+    pub fn sync_probes(&self) {
+        let Some(worker) = &self.probe_worker else {
+            return;
+        };
+        let targets = self
+            .servers
+            .servers
+            .iter()
+            .filter(|s| self.active_server_id.as_deref() != Some(s.id.as_str()))
+            .filter(|s| !s.is_relay())
+            .map(|s| {
+                let token = self.session_tokens.get(&s.id).cloned();
+                ProbeTarget::from_server(s, token)
+            })
+            .collect();
+        worker.set_targets(targets);
     }
 
     /// Replaces the loader request sender when a new connection starts.

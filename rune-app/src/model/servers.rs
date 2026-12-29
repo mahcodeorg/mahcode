@@ -169,8 +169,15 @@ impl ServerList {
             }
             return true;
         }
+        let prev_has_token = server.has_token;
+        let prev_url = server.base_url.clone();
         let extra = std::mem::take(&mut server.extra);
-        *server = from_draft(id.to_owned(), draft);
+        let next = from_draft(id.to_owned(), draft);
+        let origin_same = same_origin(&prev_url, &next.base_url);
+        *server = next;
+        if draft.token.is_none() && origin_same {
+            server.has_token = prev_has_token;
+        }
         server.extra = extra;
         server.strip_secrets();
         true
@@ -287,6 +294,21 @@ pub fn host_label(url: &str) -> String {
         .and_then(|u| u.authority().map(|a| a.as_str().to_owned()))
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| url.to_owned())
+}
+
+/// True when two URLs share the same scheme, host (case-insensitive), and effective port.
+pub fn same_origin(a: &str, b: &str) -> bool {
+    let parse = |s: &str| -> Option<(String, String, u16)> {
+        let uri = normalize_base_url(s).parse::<ureq::http::Uri>().ok()?;
+        let scheme = uri.scheme_str()?.to_ascii_lowercase();
+        let host = uri.host()?.to_ascii_lowercase();
+        let port = uri.port_u16().unwrap_or(match scheme.as_str() {
+            "https" | "wss" => 443,
+            _ => 80,
+        });
+        Some((scheme, host, port))
+    };
+    matches!((parse(a), parse(b)), (Some(x), Some(y)) if x == y)
 }
 
 /// True when `base_url` uses a transport allowed to carry a bearer token: HTTPS/WSS to any host,

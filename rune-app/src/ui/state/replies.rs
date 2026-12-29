@@ -38,6 +38,11 @@ impl State {
 
     /// Whether any visible elapsed clock needs the shared 1-second timer right now.
     pub fn has_running_clock(&self) -> bool {
+        if let crate::model::auth::AuthState::Throttled { until_ms } = self.auth
+            && until_ms > crate::model::auth::now_ms()
+        {
+            return true;
+        }
         if let Some(bot) = self.bot() {
             if bot.compacting || bot.summarizing || bot.running() {
                 return true;
@@ -95,6 +100,11 @@ impl State {
                 self.bots_loaded = true;
                 self.bots_error = None;
                 self.preferences.sync_from_bots(&self.bots);
+                if let Some(id) = self.reopen.take()
+                    && self.selected.is_none()
+                {
+                    self.select(&id);
+                }
                 self.settle_running();
                 self.send_queued();
             }

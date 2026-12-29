@@ -12,6 +12,7 @@ mod models;
 pub mod overview;
 pub mod preferences;
 mod send;
+pub mod servers;
 pub mod sidebar;
 mod state;
 pub mod time;
@@ -26,7 +27,11 @@ use rune::{Align, Color, Cx, El, Tx, col, el, row, text};
 use crate::model::types::Bot;
 
 pub use kit::Theme;
-pub use state::{Attention, Chat, Reply, Request, State, Switch, SwitchOutcome};
+pub use state::{
+    AddServerOutcome, Attention, Chat, RELAY_NOT_YET, Reply, Request, State, Switch, SwitchOutcome,
+    TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit, UpdateServerOutcome,
+    token_read_error,
+};
 
 /// Below this window width the list and the chat take turns.
 pub const NARROW: f32 = 700.0;
@@ -38,7 +43,8 @@ const COMPACTION_HIDE_WAKE: rune::WakeKey = rune::WakeKey::new(0x636d_7068_6964_
 
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut dirty = s.expire_toast(clock, tx);
+    let mut dirty = s.sync_server_error();
+    dirty |= s.expire_toast(clock, tx);
     dirty |= s.diff_ui.poll(clock);
     dirty |= s.poll_compaction_live(clock, tx);
     dirty |= viewer::poll(s, clock, tx);
@@ -152,21 +158,44 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(theme.canvas)
-        .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused));
+        .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused))
+        .on_key_preview(|s: &mut State, ev, _| s.handle_server_shortcut(ev));
 
     if !s.bots_loaded {
-        return root
+        let bar_wrap = row().w_full().justify_center().child(
+            col()
+                .w_full()
+                .max_w(sidebar::WIDTH)
+                .child(servers::bar::view(s, &theme, narrow, reduced_motion)),
+        );
+        let mut root = root
             .children(make_strip())
+            .children(servers::auth_notice(s, &theme))
+            .child(bar_wrap)
             .child(
                 col()
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
                     .child(match &s.bots_error {
-                        Some(error) => unreachable(&theme, &s.source_name, error),
+                        Some(error) => unreachable(&theme, s.server_address(), error),
                         None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
                     }),
-            );
+            )
+            .children(servers::overlays(
+                s,
+                &theme,
+                width,
+                height,
+                narrow,
+                reduced_motion,
+            ));
+        if let Some(toast) = &s.toast {
+            root = root.child(kit::toast_layer(&theme, toast, |st: &mut State| {
+                st.dismiss_toast();
+            }));
+        }
+        return root;
     }
     let place = overview::place(width, narrow);
     let content_h = height - strip_h;
@@ -250,6 +279,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(menu) = sidebar::menu::overlay(s, &theme) {
         root = root.child(menu);
     }
+    root = root.children(servers::overlays(
+        s,
+        &theme,
+        width,
+        height,
+        narrow,
+        reduced_motion,
+    ));
     if let Some(toast) = &s.toast {
         root = root.child(kit::toast_layer(&theme, toast, |st: &mut State| {
             st.dismiss_toast();
@@ -298,21 +335,30 @@ fn main_pane(
 ) -> El {
     let chat =
         bot.map(|bot| chat::view(s, bot, theme, narrow, place, reduced_motion).key("bot-chat"));
-    let mut pane = col().w_full().h_full().min_h(0.0);
+    // The strip takes its height from the chat below it, so the message box stays in the window.
+    let around = |pane: El| {
+        col()
+            .w_full()
+            .h_full()
+            .min_h(0.0)
+            .children(servers::auth_notice(s, theme))
+            .child(pane)
+    };
+    let mut pane = col().w_full().grow(1.0).min_h(0.0);
     let Some(id) = &s.managed else {
-        return pane.children(chat);
+        return around(pane.children(chat));
     };
     let session = overview::session_view::view(s, bot, id, theme, narrow, place, reduced_motion)
         .w_full()
         .h_full()
         .fill(theme.canvas);
-    match chat {
+    around(match chat {
         Some(chat) => {
             pane = pane.child(chat.inert());
             pane.child(session.absolute(0.0, 0.0))
         }
         None => pane.child(session),
-    }
+    })
 }
 
 /// The panel over the chat's right edge; a press beside the card closes it.

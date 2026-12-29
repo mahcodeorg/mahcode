@@ -9,6 +9,7 @@ mod activity_tests;
 pub mod api;
 pub mod app_prefs;
 pub mod attachments;
+pub mod auth;
 pub mod cards;
 pub mod compaction;
 #[cfg(test)]
@@ -27,7 +28,9 @@ pub mod picker;
 #[cfg(test)]
 mod picker_tests;
 pub mod pictures;
+pub mod probes;
 pub mod rows;
+pub mod server_rows;
 pub mod servers;
 #[cfg(test)]
 mod servers_tests;

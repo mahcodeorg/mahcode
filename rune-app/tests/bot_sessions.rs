@@ -53,6 +53,7 @@ impl Harness {
         let (tx, _rx) = mpsc::channel();
         let mut state = State::new("test".to_owned(), tx);
         state.sidebar.tab = Tab::Bots;
+        state.online = true;
         state.sidebar.store.projects = vec![Project {
             id: "p1".to_owned(),
             name: "greenhouse".to_owned(),

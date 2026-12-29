@@ -1,11 +1,14 @@
 //! Leaving one server and connecting to another.
 
+use std::collections::HashMap;
+
 use rune::TextEdit;
 
 use super::State;
-use crate::model::api::Client;
+use crate::model::auth::AuthState;
+use crate::model::composer_attachments::UploadPhase;
 use crate::model::outbox::Outbox;
-use crate::model::servers;
+use crate::model::servers::{self, Server};
 use crate::model::source::Source;
 use crate::model::store;
 use crate::ui::kit::picker::PickerState;
@@ -63,56 +66,97 @@ impl State {
         if self.active_server_id.as_deref() == Some(id) {
             return SwitchOutcome::AlreadyActive;
         }
+        self.servers.select(&server.id);
+        if let Some(path) = &self.servers_path
+            && let Err(err) = servers::save(path, &self.servers)
+        {
+            self.server_error = Some((server.id.clone(), format!("Couldn't save servers: {err}")));
+        }
+        self.active_server_id = Some(server.id.clone());
+        self.open_server(&server, false);
+        SwitchOutcome::Switched
+    }
+
+    /// Starts a fresh connection to the same server, with the token it has now. Drafts, messages
+    /// waiting to be sent, attachments and the open chat stay.
+    pub fn reconnect(&mut self) -> bool {
+        let Some(server) = self
+            .active_server_id
+            .as_deref()
+            .and_then(|id| self.servers.servers.iter().find(|s| s.id == id))
+            .cloned()
+        else {
+            return false;
+        };
+        self.open_server(&server, true);
+        true
+    }
+
+    /// Leaves the current connection and opens `server`. `stay` takes the person's unsent work
+    /// along; everything read from the daemon is read again, because answers still on their way
+    /// belong to the old connection and are ignored.
+    pub(super) fn open_server(&mut self, server: &Server, stay: bool) {
         // The last save is made here, not by the loader; from now on that one writes nothing.
         if let Some(connection) = &self.connection {
             connection.stop_saving();
         }
+        if stay {
+            self.outbox.disconnected();
+        }
+        let snapshot = self.saved_snapshot();
         if self.persists
             && let Some(path) = &self.saved_path
         {
-            let _ = store::save(path, &self.saved_snapshot());
+            let _ = store::save(path, &snapshot);
+        }
+        let (mut attachments, mut reopen) = (HashMap::new(), None);
+        if stay {
+            attachments = std::mem::take(&mut self.attachments);
+            for item in attachments.values_mut().flat_map(|a| &mut a.items) {
+                if item.phase == UploadPhase::Uploading {
+                    item.phase = UploadPhase::Ready;
+                    item.progress = 0.0;
+                    item.upload_id = None;
+                }
+            }
+            reopen = self.selected.take().or_else(|| self.reopen.take());
         }
         // End the old connection before replacing channels or clearing state.
         self.link = None;
         self.connection.take();
         self.generation = self.generation.wrapping_add(1);
-        let generation = self.generation;
+        self.probes.remove(&server.id);
 
-        self.servers.select(&server.id);
-        self.active_server_id = Some(server.id.clone());
-        if let Some(path) = &self.servers_path {
-            let _ = servers::save(path, &self.servers);
+        let (kept_prefs, kept_dark) = (self.app_prefs.clone(), self.dark);
+        self.reset_for_server(server.name.clone());
+        self.attachments = attachments;
+        self.reopen = reopen;
+        if stay {
+            self.restore(snapshot);
         }
 
-        let token =
-            servers::resolve_token(self.token_vault.as_ref(), &self.session_tokens, &server)
-                .ok()
-                .flatten();
-        let source = Source::Daemon(Client::with_token(&server.base_url, token));
-
-        let kept_prefs = self.app_prefs.clone();
-        let kept_dark = self.dark;
-        self.reset_for_server(server.name.clone());
-
         if let Some(updater) = self.updater.clone() {
+            let source = Source::Daemon(self.client_for(server));
             let conn = crate::connection::start_with_updater(
                 updater,
                 self,
                 source,
-                Some(&server),
-                generation,
+                Some(server),
+                self.generation,
                 crate::connection::StartOptions {
                     headless: rune::is_headless(),
+                    reconnect: stay,
                     ..crate::connection::StartOptions::default()
                 },
             );
             self.connection = Some(conn);
+            self.fetch_active_token(server);
         }
         // Theme stays with the app window across server switches.
         self.app_prefs = kept_prefs;
         self.dark = kept_dark;
+        self.sync_probes();
         self.save();
-        SwitchOutcome::Switched
     }
 
     fn reset_for_server(&mut self, source_name: String) {
@@ -156,7 +200,7 @@ impl State {
         self.outbox = Outbox::default();
         self.online = false;
         self.lost = false;
-        self.auth_problem = None;
+        self.auth = AuthState::Ok;
         self.link = None;
         self.source_name = source_name;
     }

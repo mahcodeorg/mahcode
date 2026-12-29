@@ -54,6 +54,11 @@ const PICKER_SHORTCUTS: &[ShortcutDoc] = &[
     },
 ];
 
+const SERVER_SHORTCUTS: &[ShortcutDoc] = &[ShortcutDoc {
+    label: "Switch server",
+    keys: if MACOS { "⌘1…9" } else { "Ctrl+1…9" },
+}];
+
 const DIALOG_SHORTCUTS: &[ShortcutDoc] = &[
     ShortcutDoc {
         label: "Close dialog or menu",
@@ -106,6 +111,7 @@ pub fn view(_s: &State, theme: &Theme, phone: bool) -> El {
             !phone,
         ))
         .child(shortcut_group(theme, "Composer", COMPOSER_SHORTCUTS))
+        .child(shortcut_group(theme, "Servers", SERVER_SHORTCUTS))
         .child(shortcut_group(theme, "Model picker", PICKER_SHORTCUTS))
         .child(shortcut_group(
             theme,

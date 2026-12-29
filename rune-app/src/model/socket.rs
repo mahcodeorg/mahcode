@@ -13,6 +13,7 @@ use tungstenite::client::IntoClientRequest;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Connector, Message, WebSocket};
 
+use super::auth::{AuthGate, AuthState};
 use super::servers::{self, Token};
 use super::wire::{self, Command, ServerMessage};
 
@@ -23,7 +24,6 @@ const PING: Duration = Duration::from_secs(25);
 /// A connection that delivers nothing for this long, not even a pong, is dead.
 const STALE: Duration = Duration::from_secs(60);
 const BACKOFF_MS: [u64; 6] = [500, 1_000, 2_000, 4_000, 8_000, 15_000];
-const REFUSED_RETRY: Duration = Duration::from_secs(15);
 const KEY: usize = 1;
 
 /// What the thread reports.
@@ -102,7 +102,17 @@ impl Socket {
         token: Option<Token>,
         deliver: impl Fn(Incoming) + Send + 'static,
     ) -> std::io::Result<Socket> {
-        Self::start_with_connector(base, token, None, deliver)
+        Self::start_with_connector_and_gate(base, token, None, Arc::new(AuthGate::new()), deliver)
+    }
+
+    /// Connects to the daemon at `base`, sharing `gate` with the HTTP client.
+    pub fn start_with_gate(
+        base: &str,
+        token: Option<Token>,
+        gate: Arc<AuthGate>,
+        deliver: impl Fn(Incoming) + Send + 'static,
+    ) -> std::io::Result<Socket> {
+        Self::start_with_connector_and_gate(base, token, None, gate, deliver)
     }
 
     /// Connects using an optional caller-supplied TLS `Connector` (used by tests to trust a local
@@ -114,6 +124,24 @@ impl Socket {
         connector: Option<Connector>,
         deliver: impl Fn(Incoming) + Send + 'static,
     ) -> std::io::Result<Socket> {
+        Self::start_with_connector_and_gate(
+            base,
+            token,
+            connector,
+            Arc::new(AuthGate::new()),
+            deliver,
+        )
+    }
+
+    /// Connects using an optional TLS `Connector` and shared [`AuthGate`].
+    #[doc(hidden)]
+    pub fn start_with_connector_and_gate(
+        base: &str,
+        token: Option<Token>,
+        connector: Option<Connector>,
+        gate: Arc<AuthGate>,
+        deliver: impl Fn(Incoming) + Send + 'static,
+    ) -> std::io::Result<Socket> {
         let target = ws_url(base)
             .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidInput, msg))?;
         let (commands, inbox) = channel();
@@ -121,7 +149,17 @@ impl Socket {
         let waker = poller.clone();
         std::thread::Builder::new()
             .name("mahcode-ws".into())
-            .spawn(move || run(&target, token.as_ref(), connector, &inbox, &waker, &deliver))?;
+            .spawn(move || {
+                run(
+                    &target,
+                    token.as_ref(),
+                    connector,
+                    &gate,
+                    &inbox,
+                    &waker,
+                    &deliver,
+                )
+            })?;
         Ok(Socket { commands, poller })
     }
 
@@ -144,7 +182,10 @@ impl Drop for Socket {
 
 enum ConnectResult {
     Connected(Box<WebSocket<MaybeTlsStream<TcpStream>>>),
-    Refused(u16),
+    Refused {
+        status: u16,
+        retry_after: Option<String>,
+    },
     Failed,
 }
 
@@ -213,7 +254,15 @@ fn connect(
         Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(resp))) => {
             let status = resp.status().as_u16();
             if status == 401 || status == 429 {
-                ConnectResult::Refused(status)
+                let retry_after = resp
+                    .headers()
+                    .get(tungstenite::http::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned);
+                ConnectResult::Refused {
+                    status,
+                    retry_after,
+                }
             } else {
                 ConnectResult::Failed
             }
@@ -238,6 +287,7 @@ fn run(
     target: &WsTarget,
     token: Option<&Token>,
     connector: Option<Connector>,
+    gate: &AuthGate,
     inbox: &Receiver<Command>,
     poller: &Poller,
     deliver: &dyn Fn(Incoming),
@@ -246,8 +296,61 @@ fn run(
     let mut failures = 0usize;
     let mut last_refused: Option<u16> = None;
     loop {
+        let permit = match gate.enter() {
+            Ok(permit) => permit,
+            Err(_) => {
+                match gate.state() {
+                    AuthState::TokenRejected => {
+                        if last_refused != Some(401) {
+                            deliver(Incoming::Refused { status: 401 });
+                        }
+                        // Never retry a rejected token automatically; wait until dropped.
+                        loop {
+                            let _ = poller.wait(&mut Events::new(), None);
+                            if drain(inbox).is_none() {
+                                return;
+                            }
+                        }
+                    }
+                    AuthState::Throttled { .. } => {
+                        if last_refused != Some(429) {
+                            last_refused = Some(429);
+                            deliver(Incoming::Refused { status: 429 });
+                        }
+                        let wait = gate.retry_wait().unwrap_or(Duration::from_millis(50));
+                        let until = Instant::now() + wait;
+                        while let Some(left) = until.checked_duration_since(Instant::now()) {
+                            let _ = poller.wait(&mut Events::new(), Some(left));
+                            let Some(commands) = drain(inbox) else {
+                                return;
+                            };
+                            for command in commands {
+                                if matches!(command, Command::Watch { .. }) {
+                                    watch = Some(command);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    // The gate was closed, or a lockout ended just now.
+                    AuthState::Ok => {
+                        let _ = poller.wait(&mut Events::new(), Some(Duration::from_millis(20)));
+                        let Some(commands) = drain(inbox) else {
+                            return;
+                        };
+                        for command in commands {
+                            if matches!(command, Command::Watch { .. }) {
+                                watch = Some(command);
+                            }
+                        }
+                        continue;
+                    }
+                }
+            }
+        };
         let wait = match connect(target, token, connector.as_ref()) {
             ConnectResult::Connected(socket) => {
+                permit.report_status(101, None);
                 failures = 0;
                 last_refused = None;
                 deliver(Incoming::Up);
@@ -259,15 +362,29 @@ fn run(
                 failures += 1;
                 w
             }
-            ConnectResult::Refused(status) => {
+            ConnectResult::Refused {
+                status,
+                retry_after,
+            } => {
+                permit.report_status(status, retry_after.as_deref());
                 failures = 0;
                 if last_refused != Some(status) {
                     last_refused = Some(status);
                     deliver(Incoming::Refused { status });
                 }
-                REFUSED_RETRY
+                if status == 401 {
+                    // Never retry a rejected token automatically; wait until dropped.
+                    loop {
+                        let _ = poller.wait(&mut Events::new(), None);
+                        if drain(inbox).is_none() {
+                            return;
+                        }
+                    }
+                }
+                gate.retry_wait().unwrap_or(Duration::from_millis(50))
             }
             ConnectResult::Failed => {
+                permit.report_connection_error();
                 if failures == 0 && last_refused.is_none() {
                     deliver(Incoming::Down);
                 }

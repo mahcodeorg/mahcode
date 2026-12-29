@@ -6,6 +6,7 @@ mod stream;
 use std::collections::HashSet;
 
 use super::state::{Attention, Chat, Request, State};
+use crate::model::auth::{self, AuthState};
 use crate::model::outbox::SendState;
 use crate::model::sidebar::{api as sidebar_api, worker as sidebar_worker};
 use crate::model::socket::Incoming;
@@ -39,7 +40,15 @@ impl State {
             Incoming::Up => self.connected(),
             Incoming::Down => self.disconnected(),
             Incoming::Refused { status } => {
-                self.auth_problem = Some(status);
+                match status {
+                    401 => self.auth = AuthState::TokenRejected,
+                    429 if !matches!(self.auth, AuthState::Throttled { .. }) => {
+                        self.auth = AuthState::Throttled {
+                            until_ms: auth::parse_retry_after(None, auth::now_ms()),
+                        };
+                    }
+                    _ => {}
+                }
                 self.disconnected();
             }
             Incoming::Messages(messages) => {
@@ -89,7 +98,7 @@ impl State {
 
     fn connected(&mut self) {
         self.online = true;
-        self.auth_problem = None;
+        self.auth = AuthState::Ok;
         let back = std::mem::take(&mut self.lost);
         self.watch();
         if !back {
