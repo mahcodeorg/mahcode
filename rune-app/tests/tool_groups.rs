@@ -1,5 +1,7 @@
 //! Headless Runtime tests for grouped quiet tool call cards.
 
+mod support;
+
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
@@ -9,7 +11,7 @@ use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::wire::{Event, ServerMessage};
 use mahcode_app::ui::{self, Request, State};
-use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{App, AppSpec, Env, Key, KeyEvent, Runtime};
 use serde_json::{Value, json};
 
 fn write_fixtures(name: &str, messages: Value) -> Source {
@@ -135,7 +137,7 @@ impl Harness {
     fn copy(&mut self) -> String {
         self.rt.key(KeyEvent {
             key: Key::Text("c".into()),
-            mods: Mods::CTRL,
+            mods: support::keys::primary_mods(),
         });
         self.rt.frame(1.0 / 60.0);
         self.mem.text().map(|t| t.to_string()).unwrap_or_default()
