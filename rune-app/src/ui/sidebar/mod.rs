@@ -1,6 +1,7 @@
 //! The projects sidebar: personal bots, then rounded project cards with bots, sessions and
 //! worktrees underneath.
 
+pub mod menu;
 mod projects;
 mod rows;
 
@@ -27,6 +28,12 @@ pub struct SidebarUi {
     pub store: Store,
     /// Keys folded (or `more:<ws>` expanded) while the app runs.
     pub collapsed: HashSet<String>,
+    /// Currently open bot context menu, if any.
+    pub menu: Option<menu::OpenBotMenu>,
+    /// Bot row currently hovered by the pointer.
+    pub hovered_bot: Option<String>,
+    /// Bot row that currently has keyboard focus within.
+    pub focused_bot: Option<String>,
     collapsed_seeded: bool,
     commands: Option<Sender<Command>>,
 }

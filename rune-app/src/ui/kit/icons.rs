@@ -64,4 +64,10 @@ icons! {
     EXTERNAL = r#"<path d="M9 3H13V7M13 3L7.500 8.500M11.500 9.500V12a1 1 0 01-1 1H4a1 1 0 01-1-1V5.500a1 1 0 011-1H6.500"/>"#;
     PIN = r#"<path d="M5.500 2.500H10.500L10 6.500L12 9H4L6 6.500ZM8 9V13.500"/>"#;
     GIT_BRANCH = r#"<circle cx="5" cy="3.500" r="1.500"/><circle cx="5" cy="12.500" r="1.500"/><circle cx="11.500" cy="5" r="1.500"/><path d="M5 5V11M11.500 6.500C11.500 9 5 8.500 5 11"/>"#;
+    COPY = r#"<rect x="5.500" y="5.500" width="8" height="8" rx="1.500"/><path d="M10.500 5.500V4a1.500 1.500 0 00-1.500-1.500H4A1.500 1.500 0 002.500 4v5A1.500 1.500 0 004 10.500h1.500"/>"#;
+    GIT_FORK = r#"<circle cx="4.500" cy="3.800" r="1.500"/><circle cx="11.500" cy="3.800" r="1.500"/><circle cx="8" cy="12.200" r="1.500"/><path d="M4.500 5.300V7c0 1.200 1 2 3.500 2s3.500-.8 3.500-2V5.300M8 9v1.700"/>"#;
+    ARROW_UP = r#"<path d="M8 13V3.500M4 7.500L8 3.500L12 7.500"/>"#;
+    ARROW_DOWN = r#"<path d="M8 3v9.500M4 8.500L8 12.500L12 8.500"/>"#;
+    MORE_HORIZONTAL = r#"<circle cx="3.500" cy="8" r="1" fill="currentColor"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="12.500" cy="8" r="1" fill="currentColor"/>"#;
+    SETTINGS = r#"<circle cx="8" cy="8" r="2.200"/><path d="M8 2.200V3.800M8 12.200V13.800M2.200 8H3.800M12.200 8H13.800M3.900 3.900L5 5M11 11L12.100 12.100M12.100 3.900L11 5M5 11L3.900 12.100"/>"#;
 }

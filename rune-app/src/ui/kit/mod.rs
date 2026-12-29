@@ -13,6 +13,7 @@ pub mod icons;
 mod items;
 mod list;
 mod markdown;
+mod menu;
 mod notice;
 pub mod picker;
 mod popover;
@@ -22,6 +23,7 @@ mod section;
 mod sidebar_items;
 mod slider;
 mod theme;
+mod toast;
 
 pub use basics::{
     Look, badge, button, centered_note, chip, dot, focusable, icon_button, small_button, status,
@@ -35,6 +37,7 @@ pub use fold::{divider, fold_line, meta_line, progress};
 pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
 pub use list::{Row, key_hint, list_row, section_title};
 pub use markdown::{Prose, markdown};
+pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button};
 pub use popover::{Popover, popover};
 pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
@@ -47,6 +50,7 @@ pub use sidebar_items::{
 };
 pub use slider::step_slider;
 pub use theme::{Shades, Theme, Tone, radius, size, space};
+pub use toast::{Toast, ToastTone, toast, toast_layer};
 
 /// A field's placeholder, set off so that the caret of an empty field does not cover its first
 /// letter.

@@ -304,6 +304,9 @@ pub struct State {
     pub saving_order: bool,
     /// Last error message from a failed bot-order save (cleared on retry/dismiss).
     pub order_error: Option<String>,
+    /// Transient toast notification shown at the bottom of the window.
+    pub toast: Option<super::kit::Toast>,
+    pub(super) toast_seq: u64,
     pub models: Vec<Model>,
     /// The same, one per model: what the picker lists.
     pub choices: Vec<Model>,
@@ -356,6 +359,8 @@ impl State {
             pending_moves: Vec::new(),
             saving_order: false,
             order_error: None,
+            toast: None,
+            toast_seq: 0,
             models: Vec::new(),
             choices: Vec::new(),
             favorites: None,
@@ -547,6 +552,9 @@ impl State {
         });
     }
 
+    /// Placeholder wired in Step 4 (Fork bot dialog).
+    pub fn open_fork_dialog(&mut self, _bot_id: &str) {}
+
     /// Back to the list, in the one-column layout.
     pub fn deselect(&mut self) {
         self.picker.open = false;
@@ -728,7 +736,9 @@ impl State {
                         } else {
                             err.as_str()
                         };
-                        self.order_error = Some(format!("Could not save the bot order: {reason}"));
+                        let msg = format!("Could not save the bot order: {reason}");
+                        self.order_error = Some(msg.clone());
+                        self.show_toast(msg, super::kit::ToastTone::Error);
                     }
                 }
             }

@@ -1,0 +1,197 @@
+//! Bot action menu (right-click, `...` button, touch long press, Menu / Shift+F10).
+//! Follows `frontend/src/components/bots/useBotMenu.tsx` and `ReorderMenu.tsx`.
+
+use rune::{El, Tx};
+
+use super::super::State;
+use super::super::kit::{self, MenuAnchor, MenuEntry, MenuSpec, Theme, ToastTone, icons};
+use crate::model::sidebar::order::{OrderMove, step_move};
+use crate::model::sidebar::tree::{partition_bots, sort_by_order};
+use crate::model::types::Bot;
+
+pub const MENU_KEY: &str = "bot-action-menu";
+pub const MENU_WIDTH: f32 = 196.0;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenBotMenu {
+    pub bot_id: String,
+    pub anchor: MenuAnchor,
+    pub return_focus: Option<String>,
+}
+
+/// Placeholder until `State::open_preferences(bot_id, page)` is connected by the manager.
+/// Returning `None` omits the Preferences item while keeping the integration point in one place.
+fn preferences_not_available_yet() -> Option<fn(&mut State, &str)> {
+    None
+}
+
+/// Visible bot ids in the same section as `bot` (personal or its project), sorted by the
+/// currently displayed order.
+pub fn section_bot_ids(s: &State, bot: &Bot) -> Vec<String> {
+    let (personal, by_project) = partition_bots(&s.bots);
+    let list: Vec<&Bot> = if bot.personal() {
+        personal
+    } else {
+        by_project
+            .get(&bot.details.project_id)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let mut created = list;
+    created.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+    let order = s.displayed_bot_order();
+    sort_by_order(&created, &order, |b| b.id.as_str())
+        .into_iter()
+        .map(|b| b.id.clone())
+        .collect()
+}
+
+/// All bot ids in creation order, so moving a bot in one project keeps other projects' places.
+pub fn known_bot_ids(s: &State) -> Vec<String> {
+    let mut all: Vec<&Bot> = s.bots.iter().collect();
+    all.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+    all.into_iter().map(|b| b.id.clone()).collect()
+}
+
+impl State {
+    pub fn open_bot_menu(
+        &mut self,
+        bot_id: String,
+        anchor: MenuAnchor,
+        return_focus: Option<String>,
+    ) {
+        self.sidebar.menu = Some(OpenBotMenu {
+            bot_id,
+            anchor,
+            return_focus,
+        });
+    }
+
+    pub fn close_bot_menu(&mut self, tx: &mut Tx, restore_focus: bool) {
+        let Some(open) = self.sidebar.menu.take() else {
+            return;
+        };
+        if restore_focus && let Some(key) = open.return_focus {
+            if key.starts_with("bot-menu-") {
+                self.sidebar.focused_bot = Some(open.bot_id);
+            }
+            tx.return_focus(key, tx.by_keys());
+        }
+    }
+
+    pub fn show_toast(&mut self, message: impl Into<String>, tone: ToastTone) {
+        self.toast_seq = self.toast_seq.wrapping_add(1);
+        self.toast = Some(kit::Toast {
+            id: self.toast_seq,
+            message: message.into(),
+            tone,
+        });
+    }
+
+    pub fn dismiss_toast(&mut self) {
+        self.toast = None;
+    }
+
+    pub fn apply_bot_step(&mut self, mv: OrderMove, known: Vec<String>, tx: &mut Tx) {
+        let focus_key = format!("bot-menu-{}", mv.id);
+        self.sidebar.focused_bot = Some(mv.id.clone());
+        self.move_bot(mv, known);
+        tx.focus(focus_key, true);
+    }
+}
+
+/// Renders the open bot action menu overlay, if any.
+pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
+    let open = s.sidebar.menu.as_ref()?;
+    let bot = s.bots.iter().find(|b| b.id == open.bot_id)?;
+    let label = format!("Actions for {}", bot.name);
+    let visible = section_bot_ids(s, bot);
+    let known = known_bot_ids(s);
+    let can_reorder = true;
+
+    let mut entries: Vec<MenuEntry<State>> = Vec::new();
+
+    if let Some(open_prefs) = preferences_not_available_yet() {
+        let id = bot.id.clone();
+        entries.push(MenuEntry::item(
+            "bot-menu-item-prefs",
+            "Preferences",
+            Some(&icons::SETTINGS),
+            move |st: &mut State, tx: &mut Tx| {
+                st.close_bot_menu(tx, false);
+                open_prefs(st, &id);
+            },
+        ));
+    }
+
+    let name_to_copy = bot.name.clone();
+    entries.push(MenuEntry::item(
+        "bot-menu-item-copy",
+        "Copy bot name",
+        Some(&icons::COPY),
+        move |st: &mut State, tx: &mut Tx| {
+            st.close_bot_menu(tx, true);
+            tx.copy(name_to_copy.clone());
+            st.show_toast("Bot name copied", ToastTone::Info);
+        },
+    ));
+
+    let fork_id = bot.id.clone();
+    entries.push(MenuEntry::item(
+        "bot-menu-item-fork",
+        "Fork bot",
+        Some(&icons::GIT_FORK),
+        move |st: &mut State, tx: &mut Tx| {
+            st.close_bot_menu(tx, false);
+            st.open_fork_dialog(&fork_id);
+        },
+    ));
+
+    if can_reorder {
+        let up = step_move(&visible, &bot.id, -1);
+        let down = step_move(&visible, &bot.id, 1);
+        let known_up = known.clone();
+        let known_down = known;
+        entries.push(MenuEntry::Separator);
+        entries.push(
+            MenuEntry::item(
+                "bot-menu-item-up",
+                "Move up",
+                Some(&icons::ARROW_UP),
+                move |st: &mut State, tx: &mut Tx| {
+                    st.close_bot_menu(tx, false);
+                    if let Some(mv) = up.clone() {
+                        st.apply_bot_step(mv, known_up.clone(), tx);
+                    }
+                },
+            )
+            .disabled(step_move(&visible, &bot.id, -1).is_none()),
+        );
+        entries.push(
+            MenuEntry::item(
+                "bot-menu-item-down",
+                "Move down",
+                Some(&icons::ARROW_DOWN),
+                move |st: &mut State, tx: &mut Tx| {
+                    st.close_bot_menu(tx, false);
+                    if let Some(mv) = down.clone() {
+                        st.apply_bot_step(mv, known_down.clone(), tx);
+                    }
+                },
+            )
+            .disabled(step_move(&visible, &bot.id, 1).is_none()),
+        );
+    }
+
+    Some(kit::menu(
+        theme,
+        MenuSpec {
+            key: MENU_KEY,
+            label: &label,
+            anchor: open.anchor.clone(),
+            width: MENU_WIDTH,
+        },
+        entries,
+        |st: &mut State, tx: &mut Tx| st.close_bot_menu(tx, true),
+    ))
+}

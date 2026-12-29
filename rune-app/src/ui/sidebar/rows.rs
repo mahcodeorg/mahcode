@@ -2,11 +2,14 @@
 //! and `ChildWorkspaceCard`.
 
 use chrono::{DateTime, Local};
-use rune::{Color, El};
+use rune::{Color, Cursor, El, PointerKind, Tx, el, row};
 use serde_json::Value;
 
 use super::super::State;
-use super::super::kit::{self, BotNotice, BotRowData, GaugeTone, RingState, SessionRowData, Theme};
+use super::super::kit::{
+    self, BotNotice, BotRowData, GaugeTone, MenuAnchor, RingState, SessionRowData, Theme, icons,
+    radius,
+};
 use super::face;
 use super::projects::SidebarMaps;
 use crate::model::model_label::split_effort;
@@ -200,7 +203,14 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>) -> El {
     let ago = format_ago(last_at, cx.now_ms);
 
     let bot_id = bot.id.clone();
-    kit::bot_row(
+    let bot_name = bot.name.clone();
+    let has_role = role.as_deref().is_some_and(|r| !r.is_empty());
+    let menu_btn_key = format!("bot-menu-{}", bot.id);
+    let show_menu_btn = s.sidebar.hovered_bot.as_deref() == Some(bot.id.as_str())
+        || s.sidebar.focused_bot.as_deref() == Some(bot.id.as_str())
+        || s.sidebar.menu.as_ref().is_some_and(|m| m.bot_id == bot.id);
+
+    let inner = kit::bot_row(
         theme,
         &format!("bot-{}", bot.id),
         BotRowData {
@@ -218,7 +228,78 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>) -> El {
             selected: selected(s, bot),
         },
         move |state: &mut State| state.select(&bot_id),
-    )
+    );
+
+    let hover_id = bot.id.clone();
+    let focus_id = bot.id.clone();
+    let sec_id = bot.id.clone();
+    let lp_id = bot.id.clone();
+    let btn_id = bot.id.clone();
+    let btn_anchor_key = menu_btn_key.clone();
+    let btn_return_key = menu_btn_key.clone();
+
+    let menu_btn = kit::focusable(row(), theme)
+        .key(menu_btn_key)
+        .pin(
+            Some(if has_role { 6.0 } else { 14.0 }),
+            Some(6.0),
+            None,
+            None,
+        )
+        .size(20.0, 20.0)
+        .center()
+        .radius(radius::S)
+        .role("button")
+        .label(format!("{bot_name} actions"))
+        .cursor(Cursor::Pointer)
+        .hover_fill(theme.raised)
+        .opacity(if show_menu_btn { 1.0 } else { 0.0 })
+        .on_press(move |st: &mut State, _tx: &mut Tx| {
+            st.open_bot_menu(
+                btn_id.clone(),
+                MenuAnchor::Key(btn_anchor_key.clone()),
+                Some(btn_return_key.clone()),
+            );
+        })
+        .child(icons::view(&icons::MORE_HORIZONTAL, 13.0, theme.muted));
+
+    let sec_focus_key = format!("bot-{}", bot.id);
+    let lp_focus_key = sec_focus_key.clone();
+
+    el().key(format!("bot-wrap-{}", bot.id))
+        .w_full()
+        .min_w(0.0)
+        .on_hover_change(move |st: &mut State, hovered, _tx| {
+            if hovered {
+                st.sidebar.hovered_bot = Some(hover_id.clone());
+            } else if st.sidebar.hovered_bot.as_deref() == Some(hover_id.as_str()) {
+                st.sidebar.hovered_bot = None;
+            }
+        })
+        .on_focus_within_change(move |st: &mut State, focused, _tx| {
+            if focused {
+                st.sidebar.focused_bot = Some(focus_id.clone());
+            } else if st.sidebar.focused_bot.as_deref() == Some(focus_id.as_str()) {
+                st.sidebar.focused_bot = None;
+            }
+        })
+        .on_secondary_press(move |st: &mut State, p, tx| {
+            let ret = tx
+                .focused()
+                .map(str::to_owned)
+                .or_else(|| Some(sec_focus_key.clone()));
+            st.open_bot_menu(sec_id.clone(), MenuAnchor::Point([p.x, p.y]), ret);
+        })
+        .long_press_pointer_kinds([PointerKind::Touch])
+        .on_long_press(move |st: &mut State, p, tx| {
+            let ret = tx
+                .focused()
+                .map(str::to_owned)
+                .or_else(|| Some(lp_focus_key.clone()));
+            st.open_bot_menu(lp_id.clone(), MenuAnchor::Point([p.x, p.y]), ret);
+        })
+        .child(inner)
+        .child(menu_btn)
 }
 
 fn last_at(session: &Session) -> &str {

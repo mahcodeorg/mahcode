@@ -332,6 +332,75 @@ pub fn view(g: &Gallery, cx: &mut Cx<Gallery>) -> El {
         .child(section(theme, "Avatars", vec![line(faces)]))
         .child(section(theme, "Composer", composers(g, theme)))
         .child(section(theme, "Live chat", live(theme)))
+        .child(section(
+            theme,
+            "Menus and toasts",
+            vec![line(vec![
+                kit::menu_preview::<Gallery>(
+                    theme,
+                    "g-menu-preview",
+                    200.0,
+                    vec![
+                        kit::MenuEntry::item(
+                            "g-m-prefs",
+                            "Preferences",
+                            Some(&icons::SETTINGS),
+                            |_, _| {},
+                        ),
+                        kit::MenuEntry::item(
+                            "g-m-copy",
+                            "Copy bot name",
+                            Some(&icons::COPY),
+                            |_, _| {},
+                        ),
+                        kit::MenuEntry::item(
+                            "g-m-fork",
+                            "Fork bot",
+                            Some(&icons::GIT_FORK),
+                            |_, _| {},
+                        ),
+                        kit::MenuEntry::Separator,
+                        kit::MenuEntry::item(
+                            "g-m-up",
+                            "Move up",
+                            Some(&icons::ARROW_UP),
+                            |_, _| {},
+                        )
+                        .disabled(true),
+                        kit::MenuEntry::item(
+                            "g-m-down",
+                            "Move down",
+                            Some(&icons::ARROW_DOWN),
+                            |_, _| {},
+                        ),
+                        kit::MenuEntry::Separator,
+                        kit::MenuEntry::item(
+                            "g-m-del",
+                            "Delete bot",
+                            Some(&icons::TRASH),
+                            |_, _| {},
+                        )
+                        .danger(true),
+                    ],
+                ),
+                col()
+                    .gap(space::S)
+                    .child(kit::toast(
+                        theme,
+                        "g-toast-info",
+                        "Bot name copied",
+                        kit::ToastTone::Info,
+                        |_: &mut Gallery| {},
+                    ))
+                    .child(kit::toast(
+                        theme,
+                        "g-toast-error",
+                        "Could not save the bot order: disk full",
+                        kit::ToastTone::Error,
+                        |_: &mut Gallery| {},
+                    )),
+            ])],
+        ))
         .child(section(theme, "Model picker", picks::parts(g, theme)))
         .child(section(theme, "Quiet lines and progress", quiet))
         .child(section(theme, "Disclosure rows", tools))

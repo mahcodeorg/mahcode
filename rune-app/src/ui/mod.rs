@@ -90,6 +90,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(centre)
     };
     let mut root = root.child(body).children(overview::dialogs(s, &theme));
+    if let Some(menu) = sidebar::menu::overlay(s, &theme) {
+        root = root.child(menu);
+    }
+    if let Some(toast) = &s.toast {
+        root = root.child(kit::toast_layer(&theme, toast, |st: &mut State| {
+            st.dismiss_toast();
+        }));
+    }
     if let Some(bot) = s.bot().filter(|_| s.picker.open) {
         // The picker is as wide as the message box it hangs from.
         let mut chat_width = width;
