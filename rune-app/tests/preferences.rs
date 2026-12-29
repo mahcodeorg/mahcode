@@ -643,3 +643,42 @@ fn permissions_answers_pending_request_and_picks_sender() {
         } if bot_id == "b1" && via == "helper"
     )));
 }
+
+#[test]
+fn telegram_invite_renders_qr_matrix() {
+    use mahcode_app::model::settings::types::{InviteInfo, PersonalTelegramBot};
+    let mut h = Harness::new("prefs_tg_qr", WIDE, single_bot(true), "bot-b1");
+    h.click("overview-settings");
+    let opening = h.rt.state.preferences.session.as_ref().unwrap().generation;
+    h.deliver(
+        opening,
+        PrefReply::Telegram {
+            result: Ok(PersonalTelegramStatus {
+                state: "connected".into(),
+                enabled: true,
+                bots: vec![PersonalTelegramBot {
+                    bot_id: "b1".into(),
+                    name: "Gardener".into(),
+                    invite: Some(InviteInfo {
+                        url: "https://t.me/example_bot?start=abc123".into(),
+                        expires_at: 1_900_000_000,
+                        qr: vec![
+                            "1110111".into(),
+                            "1010101".into(),
+                            "1110111".into(),
+                            "0001000".into(),
+                            "1110101".into(),
+                            "1010010".into(),
+                            "1110111".into(),
+                        ],
+                    }),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            connect: false,
+        },
+    );
+    h.click("prefs-nav-0-5"); // Telegram
+    assert!(h.rt.find("prefs-tg-qr").is_some());
+}

@@ -205,6 +205,9 @@ pub struct InviteInfo {
     #[serde(deserialize_with = "nullable")]
     pub url: String,
     pub expires_at: i64,
+    /// Matrix rows of `'1'` / `'#'` (dark module) and `'0'` / `' '` (light module).
+    #[serde(deserialize_with = "nullable")]
+    pub qr: Vec<String>,
 }
 
 /// One bot inside `PersonalTelegramStatus`.

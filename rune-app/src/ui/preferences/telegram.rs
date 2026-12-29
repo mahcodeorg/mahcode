@@ -343,14 +343,14 @@ fn personal_view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
         } else {
             let mut inner = col().w_full().padding(space::L).gap(space::M);
             if let Some(invite) = &tg_bot.invite {
-                inner = inner.child(
-                    text("Send this single-use link to the person. They press Start in Telegram.")
+                let mut invite_col = col().grow(1.0).min_w(0.0).gap(space::S).child(
+                    text("Send this single-use link to the person, or have them scan the code. They press Start in Telegram.")
                         .font(theme.text(size::SMALL, 400.0))
                         .color(theme.muted)
                         .wrap()
                         .w_full(),
                 );
-                inner = inner.child(
+                invite_col = invite_col.child(
                     row()
                         .w_full()
                         .px(space::M)
@@ -366,6 +366,19 @@ fn personal_view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                                 .w_full(),
                         ),
                 );
+                if !invite.qr.is_empty() {
+                    inner = inner.child(
+                        row()
+                            .w_full()
+                            .gap(space::L)
+                            .items_start()
+                            .flex_wrap()
+                            .child(qr_code(&invite.qr))
+                            .child(invite_col),
+                    );
+                } else {
+                    inner = inner.child(invite_col);
+                }
             }
             let cancel_id = bot_id.clone();
             let invite_id = bot_id.clone();
@@ -430,4 +443,31 @@ fn personal_view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
         out = out.child(kit::settings_group(theme, "Person", None, vec![pairing]));
     }
     out
+}
+
+/// Renders the daemon's `invite.qr` string matrix using plain rectangles on a white quiet zone.
+fn qr_code(rows: &[String]) -> El {
+    let side = rows.len().max(1);
+    let cell = (128.0 / side as f32).clamp(2.0, 6.0);
+    let mut grid = col()
+        .key("prefs-tg-qr")
+        .padding(8.0)
+        .radius(radius::M)
+        .fill(rune::Color::WHITE)
+        .shrink_by(0.0)
+        .role("img")
+        .label("Telegram invite QR code");
+    for line in rows {
+        let mut r = row();
+        for ch in line.chars() {
+            let dark = matches!(ch, '1' | '#' | 'X' | 'x');
+            r = r.child(rune::el().size(cell, cell).fill(if dark {
+                rune::Color::BLACK
+            } else {
+                rune::Color::WHITE
+            }));
+        }
+        grid = grid.child(r);
+    }
+    grid
 }
