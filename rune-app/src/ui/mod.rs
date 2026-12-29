@@ -110,12 +110,44 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty
 }
 
+/// Height of the macOS traffic-light strip when the traffic lights sit over the content.
+/// Derived from Rune's traffic-light metrics with equal top and bottom margin, and `0.0`
+/// in full screen or on platforms without overlaid traffic lights.
+fn titlebar_strip_height(cx: &Cx<State>) -> f32 {
+    if cx.titlebar_inset() <= 0.0 {
+        return 0.0;
+    }
+    rune::Chrome::DEFAULT
+        .traffic_light_rects()
+        .map_or(0.0, |lights| {
+            lights.iter().map(|r| 2.0 * r[1] + r[3]).fold(0.0, f32::max)
+        })
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
     let reduced_motion = cx.is_reduced_motion();
     let theme = Rc::new(Theme::new(dark));
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
+    let strip_h = titlebar_strip_height(cx);
+    let make_strip = |w: Option<f32>, bottom_border: bool| {
+        (strip_h > 0.0).then(|| {
+            let mut s = row()
+                .key("titlebar-strip")
+                .h(strip_h)
+                .fill(theme.panel)
+                .window_drag();
+            s = match w {
+                Some(w) => s.w(w).border_sides([0.0, 1.0, 0.0, 0.0], theme.hairline),
+                None => s.w_full(),
+            };
+            if bottom_border {
+                s = s.border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline);
+            }
+            s
+        })
+    };
     let root = col()
         .w_full()
         .h_full()
@@ -123,23 +155,35 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused));
 
     if !s.bots_loaded {
-        return root.child(match &s.bots_error {
-            Some(error) => unreachable(&theme, &s.source_name, error),
-            None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
-        });
+        return root.children(make_strip(None, true)).child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(match &s.bots_error {
+                    Some(error) => unreachable(&theme, &s.source_name, error),
+                    None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
+                }),
+        );
     }
     let place = overview::place(width, narrow);
     let body = if narrow {
-        match s.bot() {
+        let content_h = height - strip_h;
+        let inner = match s.bot() {
             Some(bot) if s.overview.open_in(place) => {
-                let max_h = height - overview::HEADER - 2.0 * overview::MARGIN;
+                let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
                 overview::panel(s, bot, &theme, place, reduced_motion, max_h)
             }
             None if s.managed.is_none() => {
                 sidebar::view(s, &theme, true, cx.hover_none(), reduced_motion)
             }
             bot => main_pane(s, bot, &theme, true, place, reduced_motion),
-        }
+        };
+        col()
+            .w_full()
+            .h_full()
+            .children(make_strip(None, true))
+            .child(col().w_full().grow(1.0).min_h(0.0).child(inner))
     } else {
         let bot = s.bot();
         let main = if bot.is_some() || s.managed.is_some() {
@@ -181,17 +225,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 _ => card,
             });
         }
-        row()
-            .w_full()
+        let sidebar_col = col()
             .h_full()
-            .child(sidebar::view(
+            .children(make_strip(Some(sidebar::WIDTH), false))
+            .child(col().grow(1.0).min_h(0.0).child(sidebar::view(
                 s,
                 &theme,
                 false,
                 cx.hover_none(),
                 reduced_motion,
-            ))
-            .child(centre)
+            )));
+        row().w_full().h_full().child(sidebar_col).child(centre)
     };
     let mut root = root
         .child(body)
