@@ -181,3 +181,21 @@ fn a_private_bot_is_offered_no_recording_or_engine_model() {
         "the chat's model is not touched"
     );
 }
+
+#[test]
+fn return_adds_a_line_to_the_instructions() {
+    let mut h = Harness::new("prefs_return", WIDE, single_bot(false), "bot-b1");
+    h.click("overview-settings");
+    h.rt.wheel(700.0, 400.0, -3000.0);
+    h.settle();
+    h.click("prefs-instructions");
+    let before = h.rt.state.preferences.session.as_ref().unwrap();
+    let before = before.fields.instructions.text.clone();
+    h.key(rune::Key::Enter);
+    h.rt.ime(rune::Ime::Commit("second".into()));
+    h.settle();
+    let ses = h.rt.state.preferences.session.as_ref().unwrap();
+    let text = &ses.fields.instructions.text;
+    assert_eq!(text.len(), before.len() + "\nsecond".len());
+    assert!(text.contains("\nsecond"), "{text:?}");
+}

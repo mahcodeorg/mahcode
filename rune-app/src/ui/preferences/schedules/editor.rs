@@ -361,6 +361,8 @@ fn dialog(ed: &ScheduleEditor, theme: &Theme) -> El {
         .child(
             rune::text_input(&ed.prompt, theme.mono(size::SMALL + 0.5))
                 .key("sched-ed-prompt")
+                .return_inserts_newline(true)
+                .indent_with_tab(false)
                 .placeholder(
                     "\u{2009}Write the full instructions to send on every run…",
                     theme.faint,

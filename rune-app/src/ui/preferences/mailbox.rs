@@ -159,6 +159,8 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                         .child(
                             rune::text_input(&mb.instructions, theme.text(size::UI, 400.0))
                                 .key("prefs-mb-instructions")
+                                .return_inserts_newline(true)
+                                .indent_with_tab(false)
                                 .placeholder(
                                     " For example: only answer questions about the server.",
                                     theme.faint,

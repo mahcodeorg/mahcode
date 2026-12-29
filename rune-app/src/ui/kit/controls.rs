@@ -232,7 +232,9 @@ pub fn text_area<S: 'static>(theme: &Theme, spec: TextArea<'_, S>) -> El {
         .label(spec.label.unwrap_or(spec.placeholder).to_owned())
         .w_full()
         .min_h(spec.min_h)
-        .max_h(spec.max_h);
+        .max_h(spec.max_h)
+        .return_inserts_newline(true)
+        .indent_with_tab(false);
     if !spec.disabled {
         input = input.on_edit(spec.edit).on_input_change(spec.changed);
     }
