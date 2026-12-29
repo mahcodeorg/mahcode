@@ -18,12 +18,15 @@ where
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct BotDetails {
+    #[serde(deserialize_with = "nullable")]
+    pub project_id: String,
     pub context_tokens: Option<u64>,
     pub auto_compact_tokens: Option<u64>,
     #[serde(deserialize_with = "nullable")]
     pub auto_compact_on_idle: bool,
     #[serde(deserialize_with = "nullable")]
     pub context_enabled: bool,
+    pub quota_resume_enabled: Option<bool>,
     pub compactor_model: Option<String>,
     #[serde(deserialize_with = "nullable")]
     pub keep_recent_turns: u32,
@@ -31,12 +34,22 @@ pub struct BotDetails {
     pub utility: Option<String>,
     pub folder: Option<String>,
     #[serde(deserialize_with = "nullable")]
+    pub folder_created: bool,
+    #[serde(deserialize_with = "nullable")]
+    pub private_notice_pending: bool,
+    #[serde(deserialize_with = "nullable")]
     pub instructions: String,
     #[serde(deserialize_with = "nullable")]
     pub permissions: BTreeMap<String, bool>,
     #[serde(deserialize_with = "nullable")]
     pub access_waiting: u32,
     pub quota_blocked: Option<Value>,
+    pub telegram_enabled: Option<bool>,
+    pub telegram_important: Option<bool>,
+    #[serde(deserialize_with = "nullable")]
+    pub telegram_emoji: String,
+    #[serde(deserialize_with = "nullable")]
+    pub telegram_default_emoji: String,
 }
 
 /// One entry of `GET /api/sessions`.
@@ -239,6 +252,10 @@ pub struct Mailbox {
     pub enabled: bool,
     #[serde(deserialize_with = "nullable")]
     pub file: String,
+    #[serde(deserialize_with = "nullable")]
+    pub branch: String,
+    #[serde(deserialize_with = "nullable")]
+    pub instructions: String,
     pub last_checked_at: Option<i64>,
     pub last_error: Option<String>,
     pub last_change: Option<MailChange>,
@@ -252,6 +269,8 @@ pub struct Mailbox {
 #[serde(default)]
 pub struct MailboxInfo {
     pub mailbox: Option<Mailbox>,
+    pub email: Option<String>,
+    pub suggested_file: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

@@ -1,0 +1,18 @@
+//! Bot preferences model: draft state, dirty tracking, validation, minimal PATCH bodies,
+//! schedule builder, and HTTP requests off the UI thread.
+
+pub mod api;
+pub mod draft;
+pub mod schedule;
+pub mod types;
+pub mod worker;
+
+#[cfg(test)]
+mod api_tests;
+#[cfg(test)]
+mod draft_tests;
+#[cfg(test)]
+mod schedule_tests;
+
+pub use draft::BotDraft;
+pub use types::SettingsPage;

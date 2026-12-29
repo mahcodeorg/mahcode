@@ -1,0 +1,471 @@
+//! HTTP requests for bot preferences. Every write is refused on saved fixture sources.
+//! Tokens passed to Telegram connect are never logged, persisted, or echoed in error messages.
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use super::types::{
+    AutomationInput, AutomationPatch, BotAccess, MailboxInput, PermissionInfo,
+    PersonalTelegramStatus, Refusal, SchedulePreview,
+};
+use crate::model::api::Client;
+use crate::model::overview::types::{Automation, MailboxInfo};
+use crate::model::source::Source;
+use crate::model::types::Bot;
+
+fn encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn read_only() -> Refusal {
+    Refusal::unreached("Saved responses are read only.".to_owned())
+}
+
+fn parse_refusal(status: u16, body: &str, redact: Option<&str>) -> Refusal {
+    let value: Value = serde_json::from_str(body).unwrap_or_default();
+    let code = value
+        .get("error")
+        .and_then(Value::as_str)
+        .filter(|s| !s.contains(' '))
+        .map(str::to_owned);
+    let mut message = ["message", "detail", "error"]
+        .iter()
+        .find_map(|k| value.get(*k).and_then(Value::as_str))
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("The daemon answered {status}"));
+    if let Some(secret) = redact
+        && !secret.is_empty()
+    {
+        message = message.replace(secret, "[redacted]");
+    }
+    Refusal {
+        status,
+        code,
+        message,
+    }
+}
+
+fn parse_json<T: DeserializeOwned>(body: &str, what: &str) -> Result<T, Refusal> {
+    serde_json::from_str(body).map_err(|e| Refusal::unreached(format!("unexpected {what}: {e}")))
+}
+
+fn request_json(
+    client: &Client,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+    timeout_secs: u64,
+    redact: Option<&str>,
+) -> Result<(u16, String), Refusal> {
+    let url = format!("{}{path}", client.base);
+    let timeout = Some(Duration::from_secs(timeout_secs));
+    let payload = body
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| Refusal::unreached(e.to_string()))?;
+    let response = match method {
+        "GET" => client
+            .agent
+            .get(&url)
+            .config()
+            .http_status_as_error(false)
+            .timeout_global(timeout)
+            .build()
+            .call(),
+        "DELETE" => client
+            .agent
+            .delete(&url)
+            .config()
+            .http_status_as_error(false)
+            .timeout_global(timeout)
+            .build()
+            .call(),
+        "POST" => {
+            let req = client
+                .agent
+                .post(&url)
+                .config()
+                .http_status_as_error(false)
+                .timeout_global(timeout)
+                .build();
+            match payload {
+                Some(s) => req.content_type("application/json").send(s),
+                None => req.send_empty(),
+            }
+        }
+        "PUT" => {
+            let req = client
+                .agent
+                .put(&url)
+                .config()
+                .http_status_as_error(false)
+                .timeout_global(timeout)
+                .build();
+            match payload {
+                Some(s) => req.content_type("application/json").send(s),
+                None => req.send_empty(),
+            }
+        }
+        "PATCH" => {
+            let req = client
+                .agent
+                .patch(&url)
+                .config()
+                .http_status_as_error(false)
+                .timeout_global(timeout)
+                .build();
+            match payload {
+                Some(s) => req.content_type("application/json").send(s),
+                None => req.send_empty(),
+            }
+        }
+        _ => return Err(Refusal::unreached(format!("unsupported method {method}"))),
+    };
+    let mut response = response.map_err(|e| {
+        let mut msg = e.to_string();
+        if let Some(secret) = redact
+            && !secret.is_empty()
+        {
+            msg = msg.replace(secret, "[redacted]");
+        }
+        Refusal::unreached(msg)
+    })?;
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().unwrap_or_default();
+    Ok((status, text))
+}
+
+fn call_json<T: DeserializeOwned>(
+    client: &Client,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+    timeout_secs: u64,
+    what: &str,
+    redact: Option<&str>,
+) -> Result<T, Refusal> {
+    let (status, text) = request_json(client, method, path, body, timeout_secs, redact)?;
+    if !(200..300).contains(&status) {
+        return Err(parse_refusal(status, &text, redact));
+    }
+    parse_json(&text, what)
+}
+
+fn fixture_read<T: DeserializeOwned>(dir: &Path, name: &str, empty: &str) -> Result<T, Refusal> {
+    if let Ok(err) = std::fs::read_to_string(dir.join(format!("{name}.error"))) {
+        return Err(Refusal::unreached(err.trim().to_owned()));
+    }
+    let body = std::fs::read_to_string(dir.join(format!("{name}.json")))
+        .unwrap_or_else(|_| empty.to_owned());
+    parse_json(&body, name)
+}
+
+fn daemon(source: &Source) -> Result<&Client, Refusal> {
+    match source {
+        Source::Daemon(client) => Ok(client),
+        Source::Fixtures(_) => Err(read_only()),
+    }
+}
+
+pub fn patch_bot(source: &Source, bot_id: &str, patch: &Value) -> Result<Bot, Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/bots/{}", encode(bot_id));
+    call_json(client, "PATCH", &path, Some(patch), 30, "bot", None)
+}
+
+pub fn delete_bot(source: &Source, bot_id: &str, delete_folder: bool) -> Result<(), Refusal> {
+    let client = daemon(source)?;
+    let path = if delete_folder {
+        format!("/api/bots/{}?delete_folder=true", encode(bot_id))
+    } else {
+        format!("/api/bots/{}", encode(bot_id))
+    };
+    let (status, text) = request_json(client, "DELETE", &path, None, 30, None)?;
+    if !(200..300).contains(&status) && status != 404 {
+        return Err(parse_refusal(status, &text, None));
+    }
+    Ok(())
+}
+
+pub fn set_bot_private(
+    source: &Source,
+    bot_id: &str,
+    is_private: bool,
+    confirm_name: Option<&str>,
+) -> Result<Bot, Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/bots/{}/private", encode(bot_id));
+    let mut body = json!({ "private": is_private });
+    if let Some(name) = confirm_name {
+        body["confirm_name"] = Value::String(name.to_owned());
+    }
+    call_json(client, "PUT", &path, Some(&body), 90, "bot", None)
+}
+
+pub fn list_permissions(
+    source: &Source,
+    model: Option<&str>,
+) -> Result<Vec<PermissionInfo>, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, "bot-permissions", "[]"),
+        Source::Daemon(client) => {
+            let path = match model.filter(|m| !m.is_empty()) {
+                Some(m) => format!("/api/bot-permissions?model={}", encode(m)),
+                None => "/api/bot-permissions".to_owned(),
+            };
+            call_json(client, "GET", &path, None, 30, "permissions", None)
+        }
+    }
+}
+
+pub fn get_access(source: &Source, bot_id: &str) -> Result<BotAccess, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, &format!("access_{bot_id}"), "{}"),
+        Source::Daemon(client) => {
+            let path = format!("/api/bots/{}/access", encode(bot_id));
+            call_json(client, "GET", &path, None, 30, "access", None)
+        }
+    }
+}
+
+pub fn add_folder(
+    source: &Source,
+    bot_id: &str,
+    folder_path: &str,
+    write: bool,
+) -> Result<BotAccess, Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/bots/{}/access/folders", encode(bot_id));
+    let body = json!({ "path": folder_path, "write": write });
+    call_json(client, "POST", &path, Some(&body), 30, "access", None)
+}
+
+pub fn remove_folder(source: &Source, bot_id: &str, folder_id: &str) -> Result<BotAccess, Refusal> {
+    let client = daemon(source)?;
+    let path = format!(
+        "/api/bots/{}/access/folders/{}",
+        encode(bot_id),
+        encode(folder_id)
+    );
+    call_json(client, "DELETE", &path, None, 30, "access", None)
+}
+
+pub fn set_access_send_to(
+    source: &Source,
+    bot_id: &str,
+    via_bot_id: Option<&str>,
+) -> Result<BotAccess, Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/bots/{}/access/send-to", encode(bot_id));
+    let body = json!({ "bot_id": via_bot_id });
+    call_json(client, "PUT", &path, Some(&body), 30, "access", None)
+}
+
+pub fn get_mailbox(source: &Source, bot_id: &str) -> Result<MailboxInfo, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, &format!("mailbox_{bot_id}"), "{}"),
+        Source::Daemon(client) => {
+            let path = format!("/api/bots/{}/mailbox", encode(bot_id));
+            call_json(client, "GET", &path, None, 30, "mailbox", None)
+        }
+    }
+}
+
+pub fn save_mailbox(
+    source: &Source,
+    bot_id: &str,
+    input: &MailboxInput,
+) -> Result<MailboxInfo, Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/bots/{}/mailbox", encode(bot_id));
+    let body = serde_json::to_value(input).map_err(|e| Refusal::unreached(e.to_string()))?;
+    call_json(client, "PUT", &path, Some(&body), 100, "mailbox", None)
+}
+
+pub fn check_mailbox(
+    source: &Source,
+    bot_id: &str,
+) -> Result<(String, Option<MailboxInfo>), Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/bots/{}/mailbox/check", encode(bot_id));
+    let value: Value = call_json(client, "POST", &path, None, 100, "mailbox check", None)?;
+    let summary = value
+        .get("summary")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let info = value
+        .get("info")
+        .and_then(|v| serde_json::from_value(v.clone()).ok());
+    Ok((summary, info))
+}
+
+pub fn list_schedules(source: &Source, bot_id: &str) -> Result<Vec<Automation>, Refusal> {
+    #[derive(serde::Deserialize)]
+    struct List {
+        #[serde(default)]
+        automations: Vec<Automation>,
+    }
+    let list: List = match source {
+        Source::Fixtures(dir) => fixture_read(dir, &format!("automations_{bot_id}"), "{}")?,
+        Source::Daemon(client) => {
+            let path = format!("/api/automations?target_bot_id={}", encode(bot_id));
+            call_json(client, "GET", &path, None, 30, "schedules", None)?
+        }
+    };
+    Ok(list
+        .automations
+        .into_iter()
+        .filter(|a| a.target_bot_id.as_deref() == Some(bot_id))
+        .collect())
+}
+
+pub fn create_schedule(source: &Source, input: &AutomationInput) -> Result<Automation, Refusal> {
+    let client = daemon(source)?;
+    let body = serde_json::to_value(input).map_err(|e| Refusal::unreached(e.to_string()))?;
+    call_json(
+        client,
+        "POST",
+        "/api/automations",
+        Some(&body),
+        30,
+        "schedule",
+        None,
+    )
+}
+
+pub fn update_schedule(
+    source: &Source,
+    id: &str,
+    patch: &AutomationPatch,
+) -> Result<Automation, Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/automations/{}", encode(id));
+    let body = serde_json::to_value(patch).map_err(|e| Refusal::unreached(e.to_string()))?;
+    call_json(client, "PATCH", &path, Some(&body), 30, "schedule", None)
+}
+
+pub fn delete_schedule(source: &Source, id: &str) -> Result<(), Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/automations/{}", encode(id));
+    let (status, text) = request_json(client, "DELETE", &path, None, 30, None)?;
+    if !(200..300).contains(&status) && status != 404 {
+        return Err(parse_refusal(status, &text, None));
+    }
+    Ok(())
+}
+
+pub fn run_schedule(source: &Source, id: &str) -> Result<(), Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/automations/{}/run", encode(id));
+    let (status, text) = request_json(client, "POST", &path, None, 30, None)?;
+    if !(200..300).contains(&status) {
+        return Err(parse_refusal(status, &text, None));
+    }
+    Ok(())
+}
+
+pub fn preview_schedule(source: &Source, schedule: &Value) -> Result<SchedulePreview, Refusal> {
+    let client = daemon(source)?;
+    let body = json!({ "schedule": schedule });
+    call_json(
+        client,
+        "POST",
+        "/api/automations/preview",
+        Some(&body),
+        30,
+        "schedule preview",
+        None,
+    )
+}
+
+pub fn telegram_status(source: &Source) -> Result<PersonalTelegramStatus, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, "telegram", "{}"),
+        Source::Daemon(client) => call_json(
+            client,
+            "GET",
+            "/api/v1/telegram/personal/status",
+            None,
+            30,
+            "telegram status",
+            None,
+        ),
+    }
+}
+
+pub fn telegram_connect(source: &Source, token: &str) -> Result<PersonalTelegramStatus, Refusal> {
+    let client = daemon(source)?;
+    let body = json!({ "token": token });
+    call_json(
+        client,
+        "POST",
+        "/api/v1/telegram/personal/connect",
+        Some(&body),
+        30,
+        "telegram status",
+        Some(token),
+    )
+}
+
+pub fn telegram_disconnect(source: &Source) -> Result<PersonalTelegramStatus, Refusal> {
+    let client = daemon(source)?;
+    call_json(
+        client,
+        "POST",
+        "/api/v1/telegram/personal/disconnect",
+        None,
+        30,
+        "telegram status",
+        None,
+    )
+}
+
+pub fn telegram_set_enabled(
+    source: &Source,
+    enabled: bool,
+) -> Result<PersonalTelegramStatus, Refusal> {
+    let client = daemon(source)?;
+    let body = json!({ "enabled": enabled });
+    call_json(
+        client,
+        "PUT",
+        "/api/v1/telegram/personal/enabled",
+        Some(&body),
+        30,
+        "telegram status",
+        None,
+    )
+}
+
+pub fn telegram_invite(source: &Source, bot_id: &str) -> Result<PersonalTelegramStatus, Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/v1/telegram/personal/bots/{}/invite", encode(bot_id));
+    call_json(client, "POST", &path, None, 30, "telegram status", None)
+}
+
+pub fn telegram_cancel_invite(
+    source: &Source,
+    bot_id: &str,
+) -> Result<PersonalTelegramStatus, Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/v1/telegram/personal/bots/{}/invite", encode(bot_id));
+    call_json(client, "DELETE", &path, None, 30, "telegram status", None)
+}
+
+pub fn telegram_unpair(source: &Source, bot_id: &str) -> Result<PersonalTelegramStatus, Refusal> {
+    let client = daemon(source)?;
+    let path = format!("/api/v1/telegram/personal/bots/{}/pairing", encode(bot_id));
+    call_json(client, "DELETE", &path, None, 30, "telegram status", None)
+}
