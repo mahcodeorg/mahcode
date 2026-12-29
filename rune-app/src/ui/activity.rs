@@ -55,7 +55,8 @@ pub(super) fn view(
     };
     let act = derive_activity(&source, now_ms)?;
     let elapsed_ms = act.since_ms.map(|ms| (now_ms - ms).max(0));
-    let quiet = matches!(act.kind, ActivityKind::Quiet | ActivityKind::Background);
+    let quiet = act.kind == ActivityKind::Quiet
+        || (act.kind == ActivityKind::Background && !act.label.starts_with("Waiting on "));
 
     let ids: Vec<String> = match act.kind {
         ActivityKind::Tool => chat

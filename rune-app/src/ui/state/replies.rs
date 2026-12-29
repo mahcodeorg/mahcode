@@ -245,19 +245,9 @@ impl State {
                     } else {
                         if let Ok(list) = processes {
                             chat.background_processes = list
-                                .into_iter()
+                                .iter()
                                 .filter(|p| p.status == "running")
-                                .map(|p| {
-                                    let started_at_ms =
-                                        chrono::DateTime::parse_from_rfc3339(&p.started_at)
-                                            .ok()
-                                            .map(|dt| dt.timestamp_millis());
-                                    crate::model::activity::BackgroundProcess {
-                                        id: p.id,
-                                        command: p.command,
-                                        started_at_ms,
-                                    }
-                                })
+                                .map(crate::model::activity::BackgroundProcess::from_wire)
                                 .collect();
                         }
                         false

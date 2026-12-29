@@ -218,17 +218,9 @@ impl State {
                     }
                     chat.background_processes.retain(|p| p.id != process.id);
                     if process.status == "running" {
-                        let started_at_ms =
-                            chrono::DateTime::parse_from_rfc3339(&process.started_at)
-                                .ok()
-                                .map(|dt| dt.timestamp_millis());
                         chat.background_processes.insert(
                             0,
-                            crate::model::activity::BackgroundProcess {
-                                id: process.id,
-                                command: process.command,
-                                started_at_ms,
-                            },
+                            crate::model::activity::BackgroundProcess::from_wire(&process),
                         );
                     }
                 }

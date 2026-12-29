@@ -260,6 +260,7 @@ fn fix4_processes_stale_refetches_on_started_and_finished_during_load() {
                     command: "cargo watch".into(),
                     status: "exited".into(),
                     started_at: "2026-03-01T10:00:00Z".into(),
+                    ..Default::default()
                 },
             }
         } else {
@@ -270,6 +271,7 @@ fn fix4_processes_stale_refetches_on_started_and_finished_during_load() {
                     command: "cargo check".into(),
                     status: "running".into(),
                     started_at: "2026-03-01T10:00:00Z".into(),
+                    ..Default::default()
                 },
             }
         };
@@ -285,6 +287,7 @@ fn fix4_processes_stale_refetches_on_started_and_finished_during_load() {
                     command: "cargo watch".into(),
                     status: "running".into(),
                     started_at: "2026-03-01T10:00:00Z".into(),
+                    ..Default::default()
                 }]),
             });
         });

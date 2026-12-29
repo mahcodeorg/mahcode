@@ -9,10 +9,14 @@ pub use super::activity_args::{
     display_name, is_command_tool, is_subagent_tool, pretty_json, running_tools_from_messages,
     strip_mcp_prefix, subagent_name_of, summarize_tool_args,
 };
-use super::wire::Event;
+use super::wire::{BackgroundProcessWire, Event};
 
 /// No event for this long (and nothing long-running in flight) reads as "quiet".
 pub const QUIET_AFTER_MS: i64 = 20_000;
+
+/// Wait this long after the last event before showing a running turn as waiting on a process,
+/// so brief gaps between steps stay "Working" instead of flickering.
+pub const BACKGROUND_WAIT_AFTER_MS: i64 = 3_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActivityKind {
@@ -113,6 +117,23 @@ pub struct BackgroundProcess {
     pub id: String,
     pub command: String,
     pub started_at_ms: Option<i64>,
+    pub tool_call_id: Option<String>,
+    pub detached: bool,
+}
+
+impl BackgroundProcess {
+    pub fn from_wire(wire: &BackgroundProcessWire) -> Self {
+        let started_at_ms = chrono::DateTime::parse_from_rfc3339(&wire.started_at)
+            .ok()
+            .map(|dt| dt.timestamp_millis());
+        Self {
+            id: wire.id.clone(),
+            command: wire.command.clone(),
+            started_at_ms,
+            tool_call_id: wire.tool_call_id.clone(),
+            detached: wire.detached,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -298,11 +319,22 @@ fn background_subagents_activity(subagents: &[BackgroundSubagent]) -> Option<Act
 }
 
 fn background_process_activity(processes: &[BackgroundProcess]) -> Option<Activity> {
-    let newest = processes.first()?;
-    let label = if processes.len() == 1 {
-        "1 background process running".to_owned()
+    if processes.is_empty() {
+        return None;
+    }
+    let waited: Vec<&BackgroundProcess> = processes.iter().filter(|p| !p.detached).collect();
+    let (counted, waiting) = if waited.is_empty() {
+        (processes.iter().collect::<Vec<_>>(), false)
     } else {
-        format!("{} background processes running", processes.len())
+        (waited, true)
+    };
+    let newest = counted.first()?;
+    let since_ms = counted.iter().filter_map(|p| p.started_at_ms).min();
+    let label = match (waiting, counted.len()) {
+        (true, 1) => "Waiting on 1 background process".to_owned(),
+        (true, n) => format!("Waiting on {n} background processes"),
+        (false, 1) => "1 background process running".to_owned(),
+        (false, n) => format!("{n} background processes running"),
     };
     let cmd = newest
         .command
@@ -313,7 +345,7 @@ fn background_process_activity(processes: &[BackgroundProcess]) -> Option<Activi
         kind: ActivityKind::Background,
         label,
         detail: (!cmd.is_empty()).then_some(cmd),
-        since_ms: newest.started_at_ms,
+        since_ms,
         tokens: None,
     })
 }
@@ -423,6 +455,12 @@ pub fn derive_activity(source: &ActivitySource<'_>, now_ms: i64) -> Option<Activ
         }
     }
     if let Some(bg) = background_subagents_activity(source.background_subagents) {
+        return Some(bg);
+    }
+    if quiet_for >= BACKGROUND_WAIT_AFTER_MS
+        && source.background_processes.iter().any(|p| !p.detached)
+        && let Some(bg) = background_process_activity(source.background_processes)
+    {
         return Some(bg);
     }
     if quiet_for >= QUIET_AFTER_MS {

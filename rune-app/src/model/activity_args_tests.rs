@@ -151,6 +151,8 @@ fn background_subagents_and_processes_match_web_precedence() {
         id: "bp_1".into(),
         command: "npm   run dev".into(),
         started_at_ms: Some(5_000),
+        tool_call_id: None,
+        detached: false,
     }];
     let idle_src = ActivitySource {
         running: false,
@@ -159,6 +161,148 @@ fn background_subagents_and_processes_match_web_precedence() {
     };
     let act_idle = derive_activity(&idle_src, 10_000).unwrap();
     assert_eq!(act_idle.kind, ActivityKind::Background);
-    assert_eq!(act_idle.label, "1 background process running");
+    assert_eq!(act_idle.label, "Waiting on 1 background process");
     assert_eq!(act_idle.detail.as_deref(), Some("npm run dev"));
+}
+
+#[test]
+fn background_process_waiting_vs_detached_and_quiet_threshold() {
+    let p1 = BackgroundProcess {
+        id: "bp_1".into(),
+        command: "cargo test".into(),
+        started_at_ms: Some(10_000),
+        tool_call_id: Some("c1".into()),
+        detached: false,
+    };
+    let p2 = BackgroundProcess {
+        id: "bp_2".into(),
+        command: "cargo check".into(),
+        started_at_ms: Some(4_000),
+        tool_call_id: Some("c2".into()),
+        detached: false,
+    };
+    let detached = BackgroundProcess {
+        id: "bp_d".into(),
+        command: "tail -f app.log".into(),
+        started_at_ms: Some(1_000),
+        tool_call_id: Some("c3".into()),
+        detached: true,
+    };
+
+    // 1 and 2 non-detached processes while idle; earliest start among counted, newest command.
+    let one = [p1.clone()];
+    let act = derive_activity(
+        &ActivitySource {
+            running: false,
+            background_processes: &one,
+            ..Default::default()
+        },
+        15_000,
+    )
+    .unwrap();
+    assert_eq!(act.label, "Waiting on 1 background process");
+    assert_eq!(act.since_ms, Some(10_000));
+    assert_eq!(act.detail.as_deref(), Some("cargo test"));
+
+    let two = [p1.clone(), p2.clone()];
+    let act = derive_activity(
+        &ActivitySource {
+            running: false,
+            background_processes: &two,
+            ..Default::default()
+        },
+        15_000,
+    )
+    .unwrap();
+    assert_eq!(act.label, "Waiting on 2 background processes");
+    assert_eq!(act.since_ms, Some(4_000));
+    assert_eq!(act.detail.as_deref(), Some("cargo test"));
+
+    // Only detached: idle keeps the old "running" words; running turn stays Working.
+    let only_detached = [detached.clone()];
+    let act_idle = derive_activity(
+        &ActivitySource {
+            running: false,
+            background_processes: &only_detached,
+            ..Default::default()
+        },
+        15_000,
+    )
+    .unwrap();
+    assert_eq!(act_idle.label, "1 background process running");
+    assert_eq!(act_idle.since_ms, Some(1_000));
+    let act_run = derive_activity(
+        &ActivitySource {
+            running: true,
+            last_event_at_ms: Some(10_000),
+            background_processes: &only_detached,
+            ..Default::default()
+        },
+        15_000,
+    )
+    .unwrap();
+    assert_eq!(act_run.kind, ActivityKind::Working);
+
+    // Mixed: only non-detached counted for label, detail, and earliest start.
+    let mixed = [detached.clone(), p1.clone(), p2.clone()];
+    let act_mixed = derive_activity(
+        &ActivitySource {
+            running: false,
+            background_processes: &mixed,
+            ..Default::default()
+        },
+        15_000,
+    )
+    .unwrap();
+    assert_eq!(act_mixed.label, "Waiting on 2 background processes");
+    assert_eq!(act_mixed.since_ms, Some(4_000));
+    assert_eq!(act_mixed.detail.as_deref(), Some("cargo test"));
+
+    // Running turn: 2.9 s stays Working, 3.0 s switches to Waiting on.
+    let at_2900 = derive_activity(
+        &ActivitySource {
+            running: true,
+            last_event_at_ms: Some(10_000),
+            background_processes: &one,
+            ..Default::default()
+        },
+        12_900,
+    )
+    .unwrap();
+    assert_eq!(at_2900.kind, ActivityKind::Working);
+
+    let at_3000 = derive_activity(
+        &ActivitySource {
+            running: true,
+            last_event_at_ms: Some(10_000),
+            background_processes: &one,
+            ..Default::default()
+        },
+        13_000,
+    )
+    .unwrap();
+    assert_eq!(at_3000.kind, ActivityKind::Background);
+    assert_eq!(at_3000.label, "Waiting on 1 background process");
+
+    // A running tool wins even past 3 s.
+    let tool = RunningTool {
+        call_id: "t1".into(),
+        name: "shell".into(),
+        args: json!({"command": "ls"}),
+        started_at_ms: Some(10_000),
+        is_subagent: false,
+        subagent_name: None,
+    };
+    let tool_wins = derive_activity(
+        &ActivitySource {
+            running: true,
+            last_event_at_ms: Some(10_000),
+            running_tools: &[tool],
+            background_processes: &one,
+            ..Default::default()
+        },
+        20_000,
+    )
+    .unwrap();
+    assert_eq!(tool_wins.kind, ActivityKind::Tool);
 }
