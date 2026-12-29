@@ -72,6 +72,7 @@ impl UpdateCardState {
             self.was_updating = updating;
             if updating {
                 self.furthest = 0.0;
+                self.progress = ctx.progress.clone();
                 self.phase = UpdatePhase::Running;
                 self.hide_at = None;
                 self.error = None;
@@ -150,6 +151,7 @@ pub struct BotContextSession {
     pub error: Option<String>,
     pub draft: Option<ItemDraft>,
     pub saving: bool,
+    pub saving_draft: bool,
     pub save_error: Option<String>,
     pub action_error: Option<String>,
     pub starting: bool,
@@ -177,6 +179,7 @@ impl BotContextSession {
             error: None,
             draft: None,
             saving: false,
+            saving_draft: false,
             save_error: None,
             action_error: None,
             starting: false,
@@ -303,6 +306,7 @@ impl State {
             }
         };
         ses.saving = true;
+        ses.saving_draft = true;
         ses.save_error = None;
         ses.action_error = None;
         self.overview.send_context(generation, cmd);
@@ -316,6 +320,7 @@ impl State {
             return;
         }
         ses.saving = true;
+        ses.saving_draft = false;
         ses.action_error = None;
         let (generation, bot_id) = (ses.generation, ses.bot_id.clone());
         self.overview.send_context(
@@ -336,6 +341,7 @@ impl State {
             return;
         }
         ses.saving = true;
+        ses.saving_draft = false;
         ses.action_error = None;
         let (generation, bot_id) = (ses.generation, ses.bot_id.clone());
         self.overview
@@ -443,6 +449,7 @@ impl State {
             }
             ContextReply::ItemSaved { bot_id, result } if bot_id == ses.bot_id => {
                 ses.saving = false;
+                ses.saving_draft = false;
                 match result {
                     Ok(_) => {
                         ses.draft = None;
@@ -458,9 +465,10 @@ impl State {
             }
             ContextReply::ItemPatched { bot_id, result } if bot_id == ses.bot_id => {
                 ses.saving = false;
+                let own = std::mem::take(&mut ses.saving_draft);
                 match result {
                     Ok(_) => {
-                        if ses.draft.as_ref().is_some_and(|d| d.base.is_some()) {
+                        if own {
                             ses.draft = None;
                             ses.save_error = None;
                             ses.discarding = false;
@@ -469,7 +477,7 @@ impl State {
                         should_reload_history = ses.tab == ContextTab::History;
                     }
                     Err(err) => {
-                        if ses.draft.is_some() {
+                        if own {
                             ses.save_error = Some(err.message);
                         } else {
                             ses.action_error = Some(err.message);
@@ -479,6 +487,7 @@ impl State {
             }
             ContextReply::ItemDeleted { bot_id, result } if bot_id == ses.bot_id => {
                 ses.saving = false;
+                ses.saving_draft = false;
                 ses.confirming_delete = None;
                 match result {
                     Ok(()) => {
