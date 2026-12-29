@@ -120,7 +120,7 @@ pub fn parse_ui_state(body: &str) -> Result<UiState, String> {
     serde_json::from_str::<UiState>(body).map_err(|e| format!("unexpected UI state response: {e}"))
 }
 
-fn error_message(status: u16, body: &str) -> String {
+pub(super) fn error_message(status: u16, body: &str) -> String {
     let value: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
     ["message", "error"]
         .iter()
@@ -168,7 +168,7 @@ pub fn parse_engines(body: &str) -> Result<Vec<Engine>, String> {
 }
 
 /// `value` as one query parameter or path segment.
-fn query(value: &str) -> String {
+pub(super) fn query(value: &str) -> String {
     value
         .bytes()
         .map(|b| match b {

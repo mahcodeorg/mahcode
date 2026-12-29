@@ -221,6 +221,31 @@ impl Source {
         }
     }
 
+    pub fn process_log(
+        &self,
+        process_id: &str,
+        tail_bytes: usize,
+    ) -> Result<super::api_processes::ProcessLogResponse, String> {
+        match self {
+            Source::Daemon(client) => client.process_log(process_id, tail_bytes),
+            Source::Fixtures(dir) => {
+                let path = dir.join(format!("process_log_{process_id}.json"));
+                match std::fs::read_to_string(path) {
+                    Ok(body) => super::api_processes::parse_process_log(&body),
+                    Err(_) => Ok(super::api_processes::ProcessLogResponse::default()),
+                }
+            }
+        }
+    }
+
+    /// Fixtures are read only and never kill processes.
+    pub fn kill_process(&self, process_id: &str) -> Result<BackgroundProcessWire, String> {
+        match self {
+            Source::Daemon(client) => client.kill_process(process_id),
+            Source::Fixtures(_) => Err("Saved responses are read only".to_owned()),
+        }
+    }
+
     pub fn messages(&self, session_id: &str, before: Option<&str>) -> Result<Page, String> {
         match self {
             Source::Daemon(client) => client.messages(session_id, before),

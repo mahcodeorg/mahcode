@@ -102,6 +102,15 @@ pub enum Request {
     Processes {
         session_id: String,
     },
+    /// Tail of a background process's log.
+    ProcessLog {
+        process_id: String,
+        tail_bytes: usize,
+    },
+    /// Stop a killable running background process.
+    ProcessKill {
+        process_id: String,
+    },
     Messages {
         session_id: String,
         before: Option<String>,
@@ -166,6 +175,14 @@ pub enum Reply {
     Processes {
         session_id: String,
         processes: Result<Vec<crate::model::wire::BackgroundProcessWire>, String>,
+    },
+    ProcessLog {
+        process_id: String,
+        result: Result<crate::model::api_processes::ProcessLogResponse, String>,
+    },
+    ProcessKill {
+        process_id: String,
+        result: Result<crate::model::wire::BackgroundProcessWire, String>,
     },
     Messages {
         session_id: String,
@@ -257,8 +274,8 @@ pub struct State {
     pub pictures: super::transcript::pictures::PictureStore,
     /// The picture opened large, if any.
     pub viewer: Option<super::viewer::Viewer>,
-    /// Background process whose log viewer is requested (upgraded to full state in Part B).
-    pub process_log_open: Option<(String, String, Option<String>)>,
+    /// Open background process log viewer, if any.
+    pub process_log: Option<super::process_log::ProcessLog>,
     /// Per-chat composer file/picture attachments.
     pub attachments: HashMap<String, ChatAttachments>,
     /// Decoded 48x48 thumbnails for composer pictures.
@@ -368,7 +385,7 @@ impl State {
             rail: super::transcript::rail::RailState::default(),
             pictures: super::transcript::pictures::PictureStore::default(),
             viewer: None,
-            process_log_open: None,
+            process_log: None,
             attachments: HashMap::new(),
             composer_thumbs: ComposerThumbStore::default(),
             composer_dragging: false,
@@ -607,6 +624,7 @@ impl State {
             self.overview.list_open = false;
             self.overview.deleting = None;
             self.close_compaction_live();
+            self.close_process_log();
             self.picker.open = false;
             self.diff_ui.clear();
             self.rail.reset();
@@ -654,6 +672,7 @@ impl State {
             return;
         };
         self.overview.list_open = false;
+        self.close_process_log();
         // A panel over the chat would hide what was asked for.
         self.overview.set_open(overview::Place::Over, false);
         self.managed = Some(session_id.to_owned());
@@ -702,11 +721,6 @@ impl State {
         });
     }
 
-    /// Opens the background process log viewer for `(session_id, process_id)`.
-    pub fn open_process_log(&mut self, session_id: &str, process_id: &str, opener: Option<String>) {
-        self.process_log_open = Some((session_id.to_owned(), process_id.to_owned(), opener));
-    }
-
     /// Reads a chat's latest page again.
     pub(super) fn reload(&mut self, session_id: &str) {
         let Some(chat) = self.chats.get_mut(session_id) else {
@@ -726,6 +740,7 @@ impl State {
     /// Back to the list, in the one-column layout.
     pub fn deselect(&mut self) {
         self.close_compaction_live();
+        self.close_process_log();
         self.picker.open = false;
         self.swap_draft(None);
         self.selected = None;

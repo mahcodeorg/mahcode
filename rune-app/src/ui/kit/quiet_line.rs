@@ -52,7 +52,8 @@ impl QuietLine<'_> {
         };
         let mut head = focusable(row(), theme)
             .key(format!("line-{}", self.key))
-            .w_full()
+            .grow(1.0)
+            .min_w(0.0)
             .min_h(24.0)
             .px(4.0)
             .py(2.0)
@@ -103,18 +104,26 @@ impl QuietLine<'_> {
                     ),
             );
         }
-        if let Some(trailing) = self.trailing {
-            head = head.child(trailing);
-        }
         // Reveal the chevron via Rune's hover/focus group so hovering never rebuilds app state.
         let chevron_el = if self.open {
             icons::view(&icons::CHEVRON_DOWN, 14.0, theme.faint)
         } else {
             icons::view(&icons::CHEVRON_RIGHT, 14.0, theme.faint).group_opacity(0.0, 1.0)
         };
-        head = head.child(chevron_el);
+        let line_row = if let Some(trailing) = self.trailing {
+            // Keep interactive trailing chips as siblings so buttons never nest inside buttons.
+            row()
+                .w_full()
+                .gap(4.0)
+                .center_y()
+                .child(head)
+                .child(trailing)
+                .child(chevron_el)
+        } else {
+            head.child(chevron_el)
+        };
 
-        let shell = col().w_full().child(head);
+        let shell = col().w_full().child(line_row);
         match details {
             Some(content) => shell.child(detail_rail(theme, content)),
             None => shell,

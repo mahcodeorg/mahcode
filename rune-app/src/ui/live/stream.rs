@@ -212,6 +212,7 @@ impl State {
                 session_id,
                 process,
             } => {
+                let pid = process.id.clone();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     if chat.loading_processes {
                         chat.processes_stale = true;
@@ -230,11 +231,13 @@ impl State {
                     }
                     crate::model::processes::upsert(&mut chat.processes, process);
                 }
+                self.note_process_log_changed(&session_id, &pid);
             }
             Event::ProcessFinished {
                 session_id,
                 process,
             } => {
+                let pid = process.id.clone();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     if chat.loading_processes {
                         chat.processes_stale = true;
@@ -247,6 +250,7 @@ impl State {
                     chat.background_processes.retain(|p| p.id != process.id);
                     crate::model::processes::upsert(&mut chat.processes, process);
                 }
+                self.note_process_log_changed(&session_id, &pid);
             }
             Event::ProcessOutput {
                 session_id,
@@ -264,6 +268,7 @@ impl State {
                     false
                 };
                 if stored {
+                    self.note_process_log_changed(&session_id, &process_id);
                     let section_visible = self.overview.is_open("processes")
                         && self
                             .overview
@@ -271,9 +276,9 @@ impl State {
                             .and_then(|id| self.bots.iter().find(|b| b.id == id))
                             .is_some_and(|b| b.session_id == session_id);
                     let viewer_visible = self
-                        .process_log_open
+                        .process_log
                         .as_ref()
-                        .is_some_and(|(sid, pid, _)| sid == &session_id && pid == &process_id);
+                        .is_some_and(|l| l.session_id == session_id && l.process_id == process_id);
                     if section_visible || viewer_visible {
                         after.changed = true;
                     }

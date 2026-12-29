@@ -301,6 +301,12 @@ impl State {
                     self.load_processes(&session_id);
                 }
             }
+            Reply::ProcessLog { process_id, result } => {
+                self.process_log_loaded(&process_id, result);
+            }
+            Reply::ProcessKill { process_id, result } => {
+                self.process_log_killed(&process_id, result);
+            }
             Reply::Messages {
                 session_id,
                 before,

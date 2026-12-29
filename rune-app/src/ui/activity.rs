@@ -97,7 +97,7 @@ pub(super) fn view(
     );
     let mut block = chat::column(narrow).child(line);
     if details_open {
-        block = block.child(details_drawer(chat, theme, act.kind, now_ms));
+        block = block.child(details_drawer(chat, session, theme, act.kind, now_ms));
     }
     Some(row().w_full().justify_center().child(block))
 }
@@ -161,7 +161,13 @@ fn build_line(
     }
 }
 
-fn details_drawer(chat: &Chat, theme: &Theme, kind: ActivityKind, now_ms: i64) -> El {
+fn details_drawer(
+    chat: &Chat,
+    session: &str,
+    theme: &Theme,
+    kind: ActivityKind,
+    now_ms: i64,
+) -> El {
     let mut details = col()
         .key("activity-details")
         .w_full()
@@ -187,15 +193,30 @@ fn details_drawer(chat: &Chat, theme: &Theme, kind: ActivityKind, now_ms: i64) -
                         .color(theme.faint),
                 );
             }
-            details = details.child(
-                col().w_full().gap(2.0).child(head).child(
+            let cmd_key = format!("activity-proc-{}", proc.id);
+            let open_sid = session.to_owned();
+            let open_pid = proc.id.clone();
+            let opener = cmd_key.clone();
+            let cmd = kit::focusable(row(), theme)
+                .key(cmd_key)
+                .w_full()
+                .px(space::XS)
+                .py(2.0)
+                .radius(kit::radius::S)
+                .hover_fill(theme.fg.alpha(0.05))
+                .role("button")
+                .label(format!("{}, open log", proc.command))
+                .on_press(move |s: &mut State| {
+                    s.open_process_log(&open_sid, &open_pid, Some(opener.clone()));
+                })
+                .child(
                     text(format!("$ {}", proc.command))
                         .font(theme.mono(size::TINY))
                         .color(theme.muted)
                         .wrap()
                         .w_full(),
-                ),
-            );
+                );
+            details = details.child(col().w_full().gap(2.0).child(head).child(cmd));
         }
         return details;
     }

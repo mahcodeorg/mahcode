@@ -11,6 +11,7 @@ mod live;
 mod models;
 pub mod overview;
 pub mod preferences;
+pub mod process_log;
 mod send;
 pub mod servers;
 pub mod sidebar;
@@ -47,6 +48,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.expire_toast(clock, tx);
     dirty |= s.diff_ui.poll(clock);
     dirty |= s.poll_compaction_live(clock, tx);
+    dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= transcript::rail::poll(s, clock, tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
@@ -338,6 +340,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 sheet: narrow,
             },
         ));
+    }
+    if let Some(dialog) = process_log::dialog(s, &theme, width, height, reduced_motion) {
+        root = root.child(dialog);
     }
     if let Some(overlay) = viewer::view(s, &theme, width, height, cx.safe_area(), reduced_motion) {
         root = root.child(overlay);
