@@ -51,7 +51,7 @@ Order: P1 first, then P2, P3, P4. Inside a group any order; items that touch dif
 
 ## In work or waiting
 
-- [ ] Background processes in the overview, with a log viewer (Mahcode Rune, nearly done).
+- [x] Background processes in the overview, with a log viewer.
 - [ ] Model stats from Artificial Analysis (Алёна, changes asked in mailbox #253).
 - [ ] Preview builds for macOS, iOS and Android (Алёна, mailbox #246).
 - Push notifications: on hold, not approved.
