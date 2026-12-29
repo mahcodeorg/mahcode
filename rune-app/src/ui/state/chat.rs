@@ -1,0 +1,209 @@
+//! Per-chat loaded state, row building, and running-state helpers.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{Attention, Switch};
+use crate::model::outbox::{Outbox, Outgoing, SendState};
+use crate::model::overview::store::Store;
+use crate::model::rows::{self, Delivery, Row};
+use crate::model::transcript::Transcript;
+use crate::model::types::{AccessRequest, Bot};
+use crate::model::wire::WaitingMessage;
+use crate::ui::time;
+
+/// One chat as far as it is loaded.
+pub struct Chat {
+    pub transcript: Transcript,
+    pub rows: Vec<Row>,
+    pub loaded: bool,
+    pub loading: bool,
+    /// Something changed while the latest page was being read: read it once more.
+    pub stale: bool,
+    pub error: Option<String>,
+    /// Bumped whenever rows are inserted or replaced, so the list rereads their keys.
+    pub revision: u64,
+    /// Turns the person opened.
+    pub open_turns: HashSet<String>,
+    pub access: Vec<AccessRequest>,
+    /// The daemon's list of messages the running turn has not taken.
+    pub waiting: Vec<WaitingMessage>,
+    pub attention: Option<Attention>,
+    /// What a failed model request says while it waits to be repeated.
+    pub retrying: Option<String>,
+    /// The last error the turn ended with.
+    pub failure: Option<String>,
+    /// Words a summary has produced so far.
+    pub summary_words: u64,
+    /// Structured summary progress (stage, words, retry, queued) from live events.
+    pub summary_progress: crate::model::compaction::SummaryProgress,
+    /// When the running summary/compaction started (epoch ms), if known.
+    pub summary_started_at_ms: Option<i64>,
+    /// Live activity phase for the status line at the end of the transcript.
+    pub phase: Option<crate::model::activity::StreamPhase>,
+    /// Timestamp (epoch ms) of the last stream event in this chat.
+    pub last_event_at_ms: Option<i64>,
+    /// Timestamp (epoch ms) when the current turn started running.
+    pub turn_started_at_ms: Option<i64>,
+    /// Active running tool calls tracked for O(1) `derive_activity` without scanning rows.
+    pub running_tools: Vec<crate::model::activity::RunningTool>,
+    /// Running background subagent sessions reported via `subagent_spawned` / `subagent_completed`.
+    pub background_subagents: Vec<crate::model::activity::BackgroundSubagent>,
+    /// Running background processes reported via `process_started` / `process_finished`.
+    pub background_processes: Vec<crate::model::activity::BackgroundProcess>,
+    /// True while a `GET /api/sessions/{id}/processes` request is in flight for this chat.
+    pub loading_processes: bool,
+    /// A `process_started`/`process_finished` event arrived while loading processes; refetch once.
+    pub processes_stale: bool,
+    /// Provider retry state for `derive_activity`.
+    pub activity_retry: Option<(u32, u32, u64, String, i64)>,
+    /// Call/process IDs for which the expandable details drawer was opened (`openFor`).
+    pub activity_details_open_for: Vec<String>,
+    /// Message id whose streamed thinking/content lengths are tracked below.
+    pub streaming_message_id: Option<String>,
+    /// Byte/char length of the current step's streamed thinking text.
+    pub streaming_thinking_len: usize,
+    /// Byte/char length of the current step's streamed content text.
+    pub streaming_content_len: usize,
+    pub branch: Option<String>,
+    /// The question a model switch puts before a message.
+    pub switch: Option<Switch>,
+    /// Stop was pressed and the daemon has not said it stopped yet.
+    pub stopping: bool,
+    /// The view shows the end of the chat.
+    pub at_bottom: bool,
+    /// Something arrived while the view was scrolled up.
+    pub unseen: bool,
+    /// The daemon was working on the last turn when the rows were built.
+    pub(in crate::ui) running: bool,
+}
+
+impl Default for Chat {
+    fn default() -> Chat {
+        Chat {
+            transcript: Transcript::default(),
+            rows: Vec::new(),
+            loaded: false,
+            loading: false,
+            stale: false,
+            error: None,
+            revision: 0,
+            open_turns: HashSet::new(),
+            access: Vec::new(),
+            waiting: Vec::new(),
+            attention: None,
+            retrying: None,
+            failure: None,
+            summary_words: 0,
+            summary_progress: crate::model::compaction::SummaryProgress::default(),
+            summary_started_at_ms: None,
+            phase: None,
+            last_event_at_ms: None,
+            turn_started_at_ms: None,
+            running_tools: Vec::new(),
+            background_subagents: Vec::new(),
+            background_processes: Vec::new(),
+            loading_processes: false,
+            processes_stale: false,
+            activity_retry: None,
+            activity_details_open_for: Vec::new(),
+            streaming_message_id: None,
+            streaming_thinking_len: 0,
+            streaming_content_len: 0,
+            branch: None,
+            switch: None,
+            stopping: false,
+            at_bottom: true,
+            unseen: false,
+            running: false,
+        }
+    }
+}
+
+impl Chat {
+    pub(in crate::ui) fn rebuild(
+        &mut self,
+        session_id: &str,
+        bots: &[Bot],
+        outbox: &Outbox,
+        store: &Store,
+    ) {
+        self.running = is_running(session_id, bots, outbox, store);
+        let mut delivery = HashMap::new();
+        let mut waiting = Vec::new();
+        let mut pending = 0;
+        let held = self.transcript.messages.len();
+        for m in outbox.of(session_id) {
+            if self.transcript.contains(&m.id) {
+                continue;
+            }
+            let state = match &m.state {
+                SendState::Sending => Delivery::Sending,
+                SendState::Held => Delivery::Held,
+                SendState::Steering => Delivery::Waiting {
+                    can_force: false,
+                    forcing: false,
+                    held: false,
+                },
+                SendState::Queued => Delivery::Queued,
+                SendState::Failed(why) => Delivery::Failed(why.clone()),
+            };
+            delivery.insert(m.id.clone(), state);
+            if m.steer || matches!(m.state, SendState::Queued | SendState::Steering) {
+                waiting.push(m.message());
+            } else {
+                self.transcript.messages.push(m.message());
+                pending += 1;
+            }
+        }
+        for entry in &self.waiting {
+            if self.transcript.contains(&entry.id) {
+                continue;
+            }
+            let failed = matches!(delivery.get(&entry.id), Some(Delivery::Failed(_)));
+            if !failed {
+                delivery.insert(
+                    entry.id.clone(),
+                    Delivery::Waiting {
+                        can_force: entry.can_force,
+                        forcing: entry.forcing,
+                        held: entry.held(),
+                    },
+                );
+            }
+            if !waiting.iter().any(|m| m.id == entry.id) {
+                waiting.push(Outgoing::waiting_message(entry));
+            }
+        }
+        let context = rows::Context {
+            bots,
+            session_id,
+            running: self.running,
+            open: &self.open_turns,
+            access: &self.access,
+            delivery: &delivery,
+            waiting: &waiting,
+        };
+        self.rows = rows::rows(&self.transcript.messages, &context, time::day_key);
+        debug_assert_eq!(self.transcript.messages.len(), held + pending);
+        self.transcript.messages.truncate(held);
+        self.revision += 1;
+    }
+}
+
+/// A turn is under way: the daemon says so, or a message that starts one is on its way.
+/// The bots list speaks for a bot's own chat, the overview for a session a bot manages.
+pub(in crate::ui::state) fn is_running(
+    session_id: &str,
+    bots: &[Bot],
+    outbox: &Outbox,
+    store: &Store,
+) -> bool {
+    let daemon = match bots.iter().find(|b| b.session_id == session_id) {
+        Some(bot) => bot.running(),
+        None => store.session(session_id).is_some_and(|s| s.running()),
+    };
+    daemon
+        || outbox
+            .of(session_id)
+            .any(|m| !m.steer && m.state == SendState::Sending)
+}
