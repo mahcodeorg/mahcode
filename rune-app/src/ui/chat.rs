@@ -123,7 +123,7 @@ fn working_card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Op
         return None;
     };
     let chat = s.chats.get(&bot.session_id);
-    let stage = chat.map_or(kit::SummaryStage::Reading, |c| {
+    let stage = chat.map_or(kit::CondenseStage::Reading, |c| {
         overview::compaction::to_kit_stage(c.summary_progress.stage())
     });
     let elapsed_ms = chat

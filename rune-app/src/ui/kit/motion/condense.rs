@@ -1,16 +1,18 @@
-//! Lines condensing into a single block, scaled around each shape's centre.
+//! Four lines condensing into a block, built once in 48×48 space and scaled uniformly.
 
-use rune::{Beat, Easing, El, LoopSpec, Sequence, el};
+use rune::{Beat, El, LoopSpec, Sequence, el};
 
+use super::super::Theme;
 use super::{
     CONDENSE_FINISH_SECS, CONDENSE_READ_SECS, CONDENSE_THINK_SECS, CONDENSE_WAIT_SECS,
-    CONDENSE_WRITE_SECS, EASE_IN_OUT, EASE_LINEAR, Theme, should_animate,
+    CONDENSE_WRITE_SECS, EASE_IN_OUT, EASE_LINEAR, should_animate,
 };
 
-/// Visual stage for [`condense`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Stage of [`condense`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum CondenseStage {
     Waiting,
+    #[default]
     Reading,
     Thinking,
     Writing,
@@ -29,7 +31,26 @@ impl CondenseStage {
     }
 }
 
-/// Geometry in the canonical 48×48 coordinate space.
+/// Plain-data spec for [`condense`].
+#[derive(Clone, Debug)]
+pub struct Condense {
+    pub key: String,
+    pub stage: CondenseStage,
+    pub size: f32,
+    pub reduced_motion: bool,
+}
+
+impl Default for Condense {
+    fn default() -> Self {
+        Self {
+            key: "condense".to_owned(),
+            stage: CondenseStage::Reading,
+            size: 36.0,
+            reduced_motion: false,
+        }
+    }
+}
+
 const LINES: [(f32, f32); 4] = [(5.0, 32.0), (12.0, 24.0), (19.0, 29.0), (26.0, 20.0)];
 const BLOCK_Y: f32 = 35.0;
 
@@ -69,6 +90,7 @@ const THINK_FRAMES: &[Beat] = &[
         .easing(EASE_LINEAR),
 ];
 
+// Canonical 48×48 drops: (BLOCK_Y + 2.0) - line_y = 37 - y.
 macro_rules! fold_frames {
     ($drop:expr) => {
         &[
@@ -95,17 +117,11 @@ macro_rules! fold_frames {
     };
 }
 
-const FOLD_FULL: [&[Beat]; 4] = [
+const FOLD: [&[Beat]; 4] = [
     fold_frames!(32.0),
     fold_frames!(25.0),
     fold_frames!(18.0),
     fold_frames!(11.0),
-];
-const FOLD_COMPACT: [&[Beat]; 4] = [
-    fold_frames!(24.0),
-    fold_frames!(18.75),
-    fold_frames!(13.5),
-    fold_frames!(8.25),
 ];
 
 const GATHER_WRITING: &[Beat] = &[
@@ -140,274 +156,80 @@ const GATHER_FINISHING: &[Beat] = &[
         .easing(EASE_IN_OUT),
 ];
 
-/// Exact sampled pose of one condensing line or block at a given time.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CondensePose {
-    pub opacity: f32,
-    pub dy: f32,
-    pub scale_x: f32,
-    pub scale_y: f32,
-}
-
-impl CondensePose {
-    const fn still(opacity: f32) -> Self {
-        Self {
-            opacity,
-            dy: 0.0,
-            scale_x: 1.0,
-            scale_y: 1.0,
-        }
-    }
-}
-
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-
-fn ease_in_out(t: f32) -> f32 {
-    Easing::EASE_IN_OUT.eval(t.clamp(0.0, 1.0))
-}
-
-fn block_gather(p: f32) -> CondensePose {
-    if p <= 0.35 {
-        CondensePose::still(0.45)
-    } else if p <= 0.75 {
-        let t = ease_in_out((p - 0.35) / 0.40);
-        CondensePose {
-            opacity: lerp(0.45, 1.0, t),
-            dy: 0.0,
-            scale_x: lerp(1.0, 1.06, t),
-            scale_y: lerp(1.0, 1.12, t),
-        }
-    } else {
-        let t = ease_in_out((p - 0.75) / 0.25);
-        CondensePose {
-            opacity: lerp(1.0, 0.45, t),
-            dy: 0.0,
-            scale_x: lerp(1.06, 1.0, t),
-            scale_y: lerp(1.12, 1.0, t),
-        }
-    }
-}
-
-/// Exact pose for line `index` (0..4) at elapsed seconds `t_secs`.
-pub fn condense_line_pose(
-    stage: CondenseStage,
-    index: usize,
-    t_secs: f64,
-    reduced_motion: bool,
-) -> CondensePose {
-    let i = index.min(3);
-    if reduced_motion {
-        return CondensePose::still(match stage {
-            CondenseStage::Waiting => 0.45,
-            CondenseStage::Finishing => 0.12,
-            _ => 0.75,
-        });
-    }
-    match stage {
-        CondenseStage::Waiting => {
-            let p = ((t_secs.max(0.0) % CONDENSE_WAIT_SECS) / CONDENSE_WAIT_SECS) as f32;
-            let opacity = if p <= 0.5 {
-                lerp(0.45, 0.20, ease_in_out(p / 0.5))
-            } else {
-                lerp(0.20, 0.45, ease_in_out((p - 0.5) / 0.5))
-            };
-            CondensePose::still(opacity)
-        }
-        CondenseStage::Reading | CondenseStage::Thinking => {
-            let period = if stage == CondenseStage::Reading {
-                CONDENSE_READ_SECS
-            } else {
-                CONDENSE_THINK_SECS
-            };
-            let t = t_secs - (i as f64 * 0.3);
-            if t < 0.0 {
-                return CondensePose::still(0.75);
-            }
-            let p = ((t % period) / period) as f32;
-            let opacity = if p <= 0.25 {
-                lerp(0.40, 1.0, ease_in_out(p / 0.25))
-            } else if p <= 0.60 {
-                lerp(1.0, 0.40, ease_in_out((p - 0.25) / 0.35))
-            } else {
-                0.40
-            };
-            CondensePose::still(opacity)
-        }
-        CondenseStage::Writing => {
-            let drop = (BLOCK_Y + 2.0) - LINES[i].0;
-            let t = t_secs - (i as f64 * 0.22);
-            if t < 0.0 {
-                return CondensePose {
-                    opacity: 0.0,
-                    dy: -3.0,
-                    scale_x: 1.0,
-                    scale_y: 1.0,
-                };
-            }
-            let p = ((t % CONDENSE_WRITE_SECS) / CONDENSE_WRITE_SECS) as f32;
-            if p <= 0.15 {
-                let e = ease_in_out(p / 0.15);
-                CondensePose {
-                    opacity: lerp(0.0, 0.85, e),
-                    dy: lerp(-3.0, 0.0, e),
-                    scale_x: 1.0,
-                    scale_y: 1.0,
-                }
-            } else if p <= 0.40 {
-                CondensePose::still(0.85)
-            } else if p <= 0.70 {
-                let e = ease_in_out((p - 0.40) / 0.30);
-                CondensePose {
-                    opacity: lerp(0.85, 0.0, e),
-                    dy: lerp(0.0, drop, e),
-                    scale_x: lerp(1.0, 0.6, e),
-                    scale_y: lerp(1.0, 0.5, e),
-                }
-            } else {
-                CondensePose {
-                    opacity: 0.0,
-                    dy: drop,
-                    scale_x: 0.6,
-                    scale_y: 0.5,
-                }
-            }
-        }
-        CondenseStage::Finishing => CondensePose::still(0.12),
-    }
-}
-
-/// Exact pose for the bottom block at elapsed seconds `t_secs`.
-pub fn condense_block_pose(
-    stage: CondenseStage,
-    t_secs: f64,
-    reduced_motion: bool,
-) -> CondensePose {
-    if reduced_motion {
-        return CondensePose::still(match stage {
-            CondenseStage::Writing => 0.8,
-            CondenseStage::Finishing => 1.0,
-            _ => 0.3,
-        });
-    }
-    match stage {
-        CondenseStage::Writing => {
-            block_gather(((t_secs.max(0.0) % CONDENSE_WRITE_SECS) / CONDENSE_WRITE_SECS) as f32)
-        }
-        CondenseStage::Finishing => {
-            block_gather(((t_secs.max(0.0) % CONDENSE_FINISH_SECS) / CONDENSE_FINISH_SECS) as f32)
-        }
-        _ => CondensePose::still(0.3),
-    }
-}
-
-/// Public entry point matching Step 1 naming.
-pub fn condense(theme: &Theme, stage: CondenseStage, box_size: f32) -> El {
-    summary_animation(theme, stage, box_size, false)
-}
-
-/// Lines folding into one block on Rune's shared compositor clock.
-pub fn summary_animation(
-    theme: &Theme,
-    stage: CondenseStage,
-    box_size: f32,
-    reduced_motion: bool,
-) -> El {
-    let k = box_size / 48.0;
-    let color = if stage == CondenseStage::Waiting {
+/// Renders the condensing illustration once in 48×48 space and scales it uniformly to `spec.size`.
+pub fn condense(theme: &Theme, spec: Condense) -> El {
+    let color = if spec.stage == CondenseStage::Waiting {
         theme.muted
     } else {
         theme.accent
     };
-    let animate = should_animate(true, reduced_motion);
-    let folds = if k < 0.9 { FOLD_COMPACT } else { FOLD_FULL };
-    let mut frame = el().size(box_size, box_size).shrink_by(0.0);
+    let animate = should_animate(true, spec.reduced_motion);
+    let mut inner = el().size(48.0, 48.0);
 
     for (i, (y, w)) in LINES.iter().enumerate() {
         let mut bar = el()
-            .absolute(8.0 * k, *y * k)
-            .size(*w * k, 4.0 * k)
-            .radius(2.0 * k)
+            .key(format!("{}-l{i}", spec.key))
+            .absolute(8.0, *y)
+            .size(*w, 4.0)
+            .radius(2.0)
             .fill(color);
         if !animate {
-            bar = bar.opacity(condense_line_pose(stage, i, 0.0, true).opacity);
+            bar = bar.opacity(match spec.stage {
+                CondenseStage::Waiting => 0.45,
+                CondenseStage::Finishing => 0.12,
+                _ => 0.75,
+            });
         } else {
-            bar = match stage {
-                CondenseStage::Waiting => bar
-                    .opacity(0.45)
-                    .looping(LoopSpec::sequence(Sequence::new(REST_FRAMES).repeating())),
-                CondenseStage::Reading => bar.opacity(0.75).looping(LoopSpec::sequence(
+            bar = match spec.stage {
+                CondenseStage::Waiting => {
+                    bar.looping(LoopSpec::sequence(Sequence::new(REST_FRAMES).repeating()))
+                }
+                CondenseStage::Reading => bar.looping(LoopSpec::sequence(
                     Sequence::new(READ_FRAMES).repeating().delay(i as f64 * 0.3),
                 )),
-                CondenseStage::Thinking => bar.opacity(0.75).looping(LoopSpec::sequence(
+                CondenseStage::Thinking => bar.looping(LoopSpec::sequence(
                     Sequence::new(THINK_FRAMES)
                         .repeating()
                         .delay(i as f64 * 0.3),
                 )),
                 CondenseStage::Writing => bar.looping(LoopSpec::sequence(
-                    Sequence::new(folds[i]).repeating().delay(i as f64 * 0.22),
+                    Sequence::new(FOLD[i]).repeating().delay(i as f64 * 0.22),
                 )),
                 CondenseStage::Finishing => bar.opacity(0.12),
             };
         }
-        frame = frame.child(bar);
+        inner = inner.child(bar);
     }
 
     let mut block = el()
-        .absolute(8.0 * k, BLOCK_Y * k)
-        .size(32.0 * k, 9.0 * k)
-        .radius(3.0 * k)
+        .key(format!("{}-block", spec.key))
+        .absolute(8.0, BLOCK_Y)
+        .size(32.0, 9.0)
+        .radius(3.0)
         .fill(color);
     if !animate {
-        block = block.opacity(condense_block_pose(stage, 0.0, true).opacity);
+        block = block.opacity(match spec.stage {
+            CondenseStage::Writing => 0.8,
+            CondenseStage::Finishing => 1.0,
+            _ => 0.3,
+        });
     } else {
-        block = match stage {
-            CondenseStage::Writing => block.opacity(0.45).looping(LoopSpec::sequence(
+        block = match spec.stage {
+            CondenseStage::Writing => block.looping(LoopSpec::sequence(
                 Sequence::new(GATHER_WRITING).repeating(),
             )),
-            CondenseStage::Finishing => block.opacity(0.45).looping(LoopSpec::sequence(
+            CondenseStage::Finishing => block.looping(LoopSpec::sequence(
                 Sequence::new(GATHER_FINISHING).repeating(),
             )),
             _ => block.opacity(0.3),
         };
     }
-    frame.child(block)
-}
+    inner = inner.child(block);
 
-/// Renders `condense` at an exact timestamp (for deterministic tests & contact sheets).
-pub fn condense_at(
-    theme: &Theme,
-    stage: CondenseStage,
-    box_size: f32,
-    t_secs: f64,
-    reduced_motion: bool,
-) -> El {
-    let k = box_size / 48.0;
-    let color = if stage == CondenseStage::Waiting {
-        theme.muted
-    } else {
-        theme.accent
-    };
-    let mut frame = el().size(box_size, box_size).shrink_by(0.0);
-    for (i, (y, w)) in LINES.iter().enumerate() {
-        let pose = condense_line_pose(stage, i, t_secs, reduced_motion);
-        frame = frame.child(
-            el().absolute(8.0 * k, (*y + pose.dy) * k)
-                .size(*w * k, 4.0 * k)
-                .radius(2.0 * k)
-                .fill(color)
-                .opacity(pose.opacity)
-                .scale_xy(pose.scale_x, pose.scale_y),
-        );
-    }
-    let bp = condense_block_pose(stage, t_secs, reduced_motion);
-    frame.child(
-        el().absolute(8.0 * k, (BLOCK_Y + bp.dy) * k)
-            .size(32.0 * k, 9.0 * k)
-            .radius(3.0 * k)
-            .fill(color)
-            .opacity(bp.opacity)
-            .scale_xy(bp.scale_x, bp.scale_y),
-    )
+    let s = spec.size / 48.0;
+    let offset = (spec.size - 48.0) * 0.5;
+    el().key(spec.key)
+        .size(spec.size, spec.size)
+        .shrink_by(0.0)
+        .child(inner.absolute(offset, offset).scale(s))
 }

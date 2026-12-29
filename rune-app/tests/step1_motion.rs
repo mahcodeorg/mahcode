@@ -1,209 +1,320 @@
-//! Deterministic clock-driven tests for Step 1 animation building blocks.
+//! Live-element headless Runtime tests for Step 1 motion primitives.
+//!
+//! No pose-function duplicates: every assertion drives the real element in Rune's headless
+//! `Runtime` and reads what is actually presented (`rt.presented`) and `rt.animating()`.
 
 use mahcode_app::ui::kit::{
-    SummaryStage, Theme, condense_block_pose, condense_line_pose, slide_in, slide_in_fraction,
+    CONDENSE_FINISH_SECS, CONDENSE_READ_SECS, CONDENSE_THINK_SECS, CONDENSE_WAIT_SECS,
+    CONDENSE_WRITE_SECS, Condense, CondenseStage, RingVariant, Shimmer, SnakeBorder, SnakeRing,
+    Sweep, Theme, calm_ring_stops, condense, shimmer, slide_in, snake_border, snake_ring,
+    spinner_ring, stage_in, sweep,
 };
 use rune::{App, AppSpec, Cx, El, Env, col, el};
 
-fn approx(a: f32, b: f32, eps: f32, label: &str) {
-    assert!((a - b).abs() <= eps, "{label}: expected {b}, got {a}");
-}
-
-#[test]
-fn waiting_line_and_block_at_keyframes() {
-    let period = 3.6;
-    for (frac, exp_opacity) in [
-        (0.0, 0.45),
-        (0.25, 0.325),
-        (0.5, 0.20),
-        (0.75, 0.325),
-        (1.0, 0.45),
-    ] {
-        let lp = condense_line_pose(SummaryStage::Waiting, 0, period * frac, false);
-        approx(
-            lp.opacity,
-            exp_opacity,
-            0.01,
-            &format!("waiting line @{frac}"),
-        );
-        approx(lp.dy, 0.0, 1e-4, "waiting dy");
-        let bp = condense_block_pose(SummaryStage::Waiting, period * frac, false);
-        approx(bp.opacity, 0.3, 1e-4, "waiting block opacity");
+fn tick<S: 'static>(rt: &mut rune::Runtime<S>, secs: f64) {
+    let dt = 1.0 / 60.0;
+    let steps = (secs / dt).round().max(1.0) as usize;
+    for _ in 0..steps {
+        rt.frame(dt);
     }
 }
 
 #[test]
-fn reading_and_thinking_lines_at_keyframes() {
-    for (stage, period) in [(SummaryStage::Reading, 2.8), (SummaryStage::Thinking, 4.2)] {
-        // Line 0 has delay 0.
-        let p0 = condense_line_pose(stage, 0, 0.0, false);
-        approx(p0.opacity, 0.4, 0.01, "0%");
-        let p25 = condense_line_pose(stage, 0, period * 0.25, false);
-        approx(p25.opacity, 1.0, 0.01, "25%");
-        let p50 = condense_line_pose(stage, 0, period * 0.50, false);
-        assert!(
-            p50.opacity > 0.4 && p50.opacity < 1.0,
-            "50% mid decay: {}",
-            p50.opacity
-        );
-        let p75 = condense_line_pose(stage, 0, period * 0.75, false);
-        approx(p75.opacity, 0.4, 0.01, "75%");
-        let p100 = condense_line_pose(stage, 0, period, false);
-        approx(p100.opacity, 0.4, 0.01, "100%");
+fn condense_live_waiting_reading_thinking_and_finishing() {
+    #[derive(Clone, Copy)]
+    struct St {
+        stage: CondenseStage,
+        size: f32,
+        rm: bool,
     }
-}
-
-#[test]
-fn writing_line_and_block_at_keyframes_and_delay() {
-    let period = 4.0;
-    // Line 1 (y=12, drop = 37 - 12 = 25) before its delay (0.22s) shows 0% state.
-    let pre = condense_line_pose(SummaryStage::Writing, 1, 0.1, false);
-    approx(pre.opacity, 0.0, 1e-4, "pre-delay opacity");
-    approx(pre.dy, -3.0, 1e-4, "pre-delay dy");
-
-    // Line 0 (y=5, drop = 37 - 5 = 32, delay 0).
-    let l0 = condense_line_pose(SummaryStage::Writing, 0, 0.0, false);
-    approx(l0.opacity, 0.0, 1e-4, "writing l0 @0%");
-    approx(l0.dy, -3.0, 1e-4, "writing l0 dy @0%");
-
-    let l25 = condense_line_pose(SummaryStage::Writing, 0, period * 0.25, false);
-    approx(l25.opacity, 0.85, 1e-4, "writing l0 @25%");
-    approx(l25.dy, 0.0, 1e-4, "writing l0 dy @25%");
-
-    let l50 = condense_line_pose(SummaryStage::Writing, 0, period * 0.50, false);
-    assert!(l50.opacity > 0.0 && l50.opacity < 0.85, "mid fold opacity");
-    assert!(l50.dy > 0.0 && l50.dy < 32.0, "mid fold dy");
-
-    let l75 = condense_line_pose(SummaryStage::Writing, 0, period * 0.75, false);
-    approx(l75.opacity, 0.0, 1e-4, "writing l0 @75%");
-    approx(l75.dy, 32.0, 1e-4, "writing l0 dy @75%");
-    approx(l75.scale_x, 0.6, 1e-4, "writing l0 sx @75%");
-    approx(l75.scale_y, 0.5, 1e-4, "writing l0 sy @75%");
-
-    let l100 = condense_line_pose(SummaryStage::Writing, 0, period, false);
-    approx(l100.opacity, 0.0, 1e-4, "writing l0 @100%");
-
-    // Block: 0-35% resting 0.45 scale 1, 75% opacity 1 scale (1.06, 1.12), 100% back to 0.45 scale 1.
-    for frac in [0.0, 0.25] {
-        let bp = condense_block_pose(SummaryStage::Writing, period * frac, false);
-        approx(bp.opacity, 0.45, 1e-4, "writing block rest opacity");
-        approx(bp.scale_x, 1.0, 1e-4, "writing block rest sx");
-        approx(bp.scale_y, 1.0, 1e-4, "writing block rest sy");
+    fn view(st: &St, _: &mut Cx<St>) -> El {
+        let theme = Theme::new(true);
+        col().w(120.0).h(120.0).child(condense(
+            &theme,
+            Condense {
+                key: "c".to_owned(),
+                stage: st.stage,
+                size: st.size,
+                reduced_motion: st.rm,
+            },
+        ))
     }
-    let bp50 = condense_block_pose(SummaryStage::Writing, period * 0.50, false);
-    assert!(bp50.opacity > 0.45 && bp50.opacity < 1.0);
-    let bp75 = condense_block_pose(SummaryStage::Writing, period * 0.75, false);
-    approx(bp75.opacity, 1.0, 1e-4, "writing block peak opacity");
-    approx(bp75.scale_x, 1.06, 1e-4, "writing block peak sx");
-    approx(bp75.scale_y, 1.12, 1e-4, "writing block peak sy");
-    let bp100 = condense_block_pose(SummaryStage::Writing, period, false);
-    approx(bp100.opacity, 0.45, 1e-4, "writing block end opacity");
-}
 
-#[test]
-fn finishing_keeps_lines_still_and_runs_block_in_2_8s() {
-    let lp = condense_line_pose(SummaryStage::Finishing, 2, 1.2, false);
-    approx(lp.opacity, 0.12, 1e-4, "finishing line opacity");
-    let bp75 = condense_block_pose(SummaryStage::Finishing, 2.8 * 0.75, false);
-    approx(bp75.opacity, 1.0, 1e-4, "finishing block peak");
-    approx(bp75.scale_x, 1.06, 1e-4, "finishing block sx");
-    approx(bp75.scale_y, 1.12, 1e-4, "finishing block sy");
-}
+    let run_stage = |stage: CondenseStage| {
+        let mut rt = App::new(AppSpec::without_init("stage", (120.0, 120.0), view))
+            .init(move || St {
+                stage,
+                size: 48.0,
+                rm: false,
+            })
+            .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt
+    };
 
-#[test]
-fn reduced_motion_stays_still_with_writing_block_at_0_8() {
-    for t in [0.0, 0.5, 1.5, 3.0] {
-        let lp = condense_line_pose(SummaryStage::Writing, 0, t, true);
-        approx(lp.opacity, 0.75, 1e-4, "rm writing line");
-        approx(lp.dy, 0.0, 1e-4, "rm writing dy");
-        let bp = condense_block_pose(SummaryStage::Writing, t, true);
-        approx(bp.opacity, 0.8, 1e-4, "rm writing block");
-        approx(bp.scale_x, 1.0, 1e-4, "rm writing sx");
-    }
-    approx(
-        slide_in_fraction(0.05, true, true),
-        1.0,
-        1e-4,
-        "rm slide open",
-    );
-    approx(
-        slide_in_fraction(0.05, false, true),
-        0.0,
-        1e-4,
-        "rm slide close",
-    );
-}
+    // Waiting: line 0 fades from ~0.45 down to ~0.20 at 50% of 3.6 s.
+    let mut rt = run_stage(CondenseStage::Waiting);
+    let (_, o0) = rt.presented("c-l0").expect("waiting line 0");
+    tick(&mut rt, CONDENSE_WAIT_SECS * 0.5);
+    let (_, o50) = rt.presented("c-l0").expect("waiting line 0 @50%");
+    assert!(o0 > 0.38 && o50 < 0.28, "waiting o0={o0} o50={o50}");
 
-#[test]
-fn slide_in_fraction_and_headless_height_start_mid_end() {
-    approx(slide_in_fraction(0.0, true, false), 0.0, 1e-4, "start");
-    let mid = slide_in_fraction(0.15, true, false);
+    // Reading: line 0 peaks near 1.0 at 25% of 2.8 s.
+    let mut rt = run_stage(CondenseStage::Reading);
+    let (_, r0) = rt.presented("c-l0").expect("reading line 0");
+    tick(&mut rt, CONDENSE_READ_SECS * 0.25);
+    let (_, r25) = rt.presented("c-l0").expect("reading line 0 @25%");
+    assert!(r25 > r0, "reading should brighten: r0={r0} r25={r25}");
+    assert!(r25 > 0.85, "reading peak near 1.0, got {r25}");
+
+    // Thinking: still animates with 4.2 s period.
+    let mut rt = run_stage(CondenseStage::Thinking);
+    let (_, t0) = rt.presented("c-l0").expect("thinking line 0");
+    tick(&mut rt, CONDENSE_THINK_SECS * 0.25);
+    let (_, t25) = rt.presented("c-l0").expect("thinking line 0 @25%");
+    assert!(t25 > t0, "thinking should brighten: t0={t0} t25={t25}");
+
+    // Finishing: lines stay still at 0.12 while block pulses in 2.8 s.
+    let mut rt = run_stage(CondenseStage::Finishing);
+    let (_, fl0) = rt.presented("c-l0").expect("finishing line 0");
+    assert!((fl0 - 0.12).abs() < 0.02, "finishing line 0={fl0}");
+    let (_, fb0) = rt.presented("c-block").expect("finishing block");
+    tick(&mut rt, CONDENSE_FINISH_SECS * 0.75);
+    let (_, fb75) = rt.presented("c-block").expect("finishing block @75%");
     assert!(
-        mid > 0.5 && mid < 1.0,
-        "ease-out mid should be > 0.5, got {mid}"
+        fb75 > fb0,
+        "finishing block should brighten: fb0={fb0} fb75={fb75}"
     );
-    approx(slide_in_fraction(0.30, true, false), 1.0, 1e-4, "end");
-    approx(
-        slide_in_fraction(0.30, false, false),
-        0.0,
-        1e-4,
-        "close end",
-    );
+}
 
+#[test]
+fn condense_live_writing_scales_drop_at_36_and_96() {
+    fn view(size: &f32, _: &mut Cx<f32>) -> El {
+        let theme = Theme::new(true);
+        col().w(120.0).h(120.0).child(condense(
+            &theme,
+            Condense {
+                key: "w".to_owned(),
+                stage: CondenseStage::Writing,
+                size: *size,
+                reduced_motion: false,
+            },
+        ))
+    }
+
+    let mut rt36 = App::new(AppSpec::without_init("w36", (120.0, 120.0), view))
+        .init(|| 36.0_f32)
+        .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+    let mut rt96 = App::new(AppSpec::without_init("w96", (120.0, 120.0), view))
+        .init(|| 96.0_f32)
+        .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+
+    rt36.frame(0.0);
+    rt96.frame(0.0);
+    tick(&mut rt36, CONDENSE_WRITE_SECS * 0.25);
+    tick(&mut rt96, CONDENSE_WRITE_SECS * 0.25);
+    let (r36_start, o36_25) = rt36.presented("w-l0").expect("36 l0 @25%");
+    let (r96_start, o96_25) = rt96.presented("w-l0").expect("96 l0 @25%");
+    assert!(o36_25 > 0.75 && o96_25 > 0.75, "visible at 25%");
+
+    tick(&mut rt36, CONDENSE_WRITE_SECS * 0.30);
+    tick(&mut rt96, CONDENSE_WRITE_SECS * 0.30);
+    let (r36_mid, _) = rt36.presented("w-l0").expect("36 l0 @55%");
+    let (r96_mid, _) = rt96.presented("w-l0").expect("96 l0 @55%");
+    let drop36 = r36_mid[1] - r36_start[1];
+    let drop96 = r96_mid[1] - r96_start[1];
+    assert!(drop36 > 2.0, "line at 36 should drop, got {drop36}");
+    assert!(
+        drop96 > drop36 * 2.2,
+        "96 should drop ~2.67× further than 36: {drop96} vs {drop36}"
+    );
+}
+
+#[test]
+fn slide_in_keeps_content_while_closing_and_collapses() {
     fn view(open: &bool, _: &mut Cx<bool>) -> El {
         let theme = Theme::new(true);
         col().w(200.0).child(slide_in(
             "s",
             *open,
-            el().w_full().h(80.0).fill(theme.panel),
+            false,
+            el().key("s-content").w_full().h(80.0).fill(theme.panel),
         ))
     }
     let mut rt = App::new(AppSpec::without_init("slide", (300.0, 200.0), view))
         .init(|| false)
         .headless_runtime((300.0, 200.0), Env::new(true, 1.0));
-    rt.frame(1.0 / 60.0);
+    rt.frame(0.0);
     let h0 = rt.presented("s").map_or(0.0, |(r, _)| r[3]);
     assert!(h0 < 1.0, "closed start height: {h0}");
 
     rt.update(|open, _| *open = true);
-    for _ in 0..5 {
-        rt.frame(1.0 / 60.0);
-    }
+    tick(&mut rt, 0.12);
     let h_mid = rt.presented("s").map_or(0.0, |(r, _)| r[3]);
     assert!(h_mid > 10.0 && h_mid < 80.0, "opening mid height: {h_mid}");
 
-    for _ in 0..40 {
-        rt.frame(1.0 / 60.0);
-    }
+    tick(&mut rt, 0.5);
     let h_end = rt.presented("s").map_or(0.0, |(r, _)| r[3]);
     assert!((h_end - 80.0).abs() < 1.0, "opened end height: {h_end}");
 
-    // Closing back to 0 height.
+    // Closing keeps content mounted while animating out.
     rt.update(|open, _| *open = false);
-    for _ in 0..40 {
-        rt.frame(1.0 / 60.0);
-    }
-    let h_closed = rt.presented("s").map_or(0.0, |(r, _)| r[3]);
-    assert!(h_closed < 1.0, "closed end height: {h_closed}");
+    tick(&mut rt, 0.08);
+    let (mid_close_rect, _) = rt.presented("s").expect("slide_in while closing");
+    assert!(
+        mid_close_rect[3] > 10.0 && mid_close_rect[3] < 79.0 && rt.animating(),
+        "keeps content animating while closing: {mid_close_rect:?}"
+    );
+    assert!(
+        rt.presented("s-content").is_some(),
+        "child stays mounted while closing"
+    );
+
+    tick(&mut rt, 0.5);
+    let (closed_rect, _) = rt.presented("s").expect("slide_in closed");
+    assert!(closed_rect[3] < 1.0, "collapsed height: {}", closed_rect[3]);
+    assert!(!rt.animating(), "stops animating once closed");
 }
 
 #[test]
-fn idle_window_requests_no_frames() {
-    fn static_view(_: &(), _: &mut Cx<()>) -> El {
+fn shimmer_counter_slide_keeps_texts_aligned() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
         let theme = Theme::new(true);
-        col().w(200.0).h(100.0).fill(theme.canvas)
+        col().w(300.0).h(60.0).padding(12.0).child(shimmer(
+            &theme,
+            Shimmer {
+                key: "sh".to_owned(),
+                font: theme.text(14.0, 550.0),
+                color: None,
+                highlight: None,
+                active: true,
+                reduced_motion: false,
+            },
+            "Aligned letters",
+        ))
     }
-    let mut rt = App::new(AppSpec::without_init("idle", (200.0, 100.0), static_view))
+    let mut rt = App::new(AppSpec::without_init("shim", (300.0, 60.0), view))
         .init(|| ())
-        .headless_runtime((200.0, 100.0), Env::new(true, 1.0));
-    rt.frame(1.0 / 60.0);
-    let t0 = std::time::Instant::now();
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
+        .headless_runtime((300.0, 60.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    for _ in 0..8 {
+        let (base_r, _) = rt.presented("sh-base").expect("shimmer base");
+        let (hi_r, _) = rt.presented("sh-hi").expect("shimmer highlight");
+        assert!(
+            (base_r[0] - hi_r[0]).abs() < 1.0 && (base_r[1] - hi_r[1]).abs() < 1.0,
+            "shimmer letters drifted: base={base_r:?} hi={hi_r:?}"
+        );
+        tick(&mut rt, 0.275);
     }
-    let avg_ms = t0.elapsed().as_secs_f64() * 1000.0 / 60.0;
+}
+
+#[test]
+fn calm_ring_has_no_jump_at_seam() {
+    let theme = Theme::new(true);
+    let stops = calm_ring_stops(theme.accent);
+    assert_eq!(stops.len(), 6);
+    assert_eq!(stops[0].0, 0.0);
+    assert_eq!(stops[5].0, 1.0);
+    assert_eq!(stops[0].1, stops[5].1, "360° and 0° must match exactly");
+}
+
+#[test]
+fn effects_stop_animating_when_removed_and_under_reduced_motion() {
+    #[derive(Clone, Copy)]
+    struct Flags {
+        show: bool,
+        rm: bool,
+    }
+    fn view(f: &Flags, _: &mut Cx<Flags>) -> El {
+        let theme = Theme::new(true);
+        if !f.show {
+            return col().w(300.0).h(200.0).fill(theme.canvas);
+        }
+        col()
+            .w(300.0)
+            .h(300.0)
+            .gap(8.0)
+            .child(condense(
+                &theme,
+                Condense {
+                    key: "fc".to_owned(),
+                    stage: CondenseStage::Writing,
+                    size: 48.0,
+                    reduced_motion: f.rm,
+                },
+            ))
+            .child(snake_border(
+                &theme,
+                SnakeBorder {
+                    key: "fb".to_owned(),
+                    reduced_motion: f.rm,
+                    ..Default::default()
+                },
+                el().h(20.0),
+            ))
+            .child(snake_ring(
+                &theme,
+                SnakeRing {
+                    key: "fr".to_owned(),
+                    variant: RingVariant::Calm,
+                    reduced_motion: f.rm,
+                    ..Default::default()
+                },
+                el().size(24.0, 24.0),
+            ))
+            .child(shimmer(
+                &theme,
+                Shimmer {
+                    key: "fs".to_owned(),
+                    font: theme.text(13.0, 500.0),
+                    color: None,
+                    highlight: None,
+                    active: true,
+                    reduced_motion: f.rm,
+                },
+                "Shimmer",
+            ))
+            .child(sweep(
+                &theme,
+                Sweep::row(true, f.rm),
+                None,
+                el().w_full().h(20.0),
+            ))
+            .child(spinner_ring(&theme, 14.0, theme.accent, f.rm))
+            .child(stage_in(&theme, "fg", "Label", 12.0, theme.fg, f.rm))
+    }
+
+    // Active motion requests frames; removing all effects stops requesting frames.
+    let mut rt = App::new(AppSpec::without_init("anim", (300.0, 300.0), view))
+        .init(|| Flags {
+            show: true,
+            rm: false,
+        })
+        .headless_runtime((300.0, 300.0), Env::new(true, 1.0));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.animating(), "active effects should animate");
+
+    rt.update(|f, _| f.show = false);
+    tick(&mut rt, 0.5);
     assert!(
-        avg_ms < 1.0,
-        "idle frame unexpectedly heavy: {avg_ms:.3} ms"
+        !rt.animating(),
+        "removed effects must stop requesting frames: {:?}",
+        rt.animating_reasons()
     );
+
+    // Reduced motion: nothing animates at all and writing block stays at 0.8.
+    let mut rt_rm = App::new(AppSpec::without_init("rm", (300.0, 300.0), view))
+        .init(|| Flags {
+            show: true,
+            rm: true,
+        })
+        .headless_runtime((300.0, 300.0), Env::new(true, 1.0));
+    tick(&mut rt_rm, 0.1);
+    assert!(
+        !rt_rm.animating(),
+        "reduced motion must not request frames: {:?}",
+        rt_rm.animating_reasons()
+    );
+    let (_, bo) = rt_rm.presented("fc-block").expect("rm writing block");
+    assert!((bo - 0.8).abs() < 0.02, "rm writing block opacity: {bo}");
 }

@@ -7,8 +7,8 @@ use rune::{El, ScrollSpec, TextEdit, col, el, row, text};
 
 use super::super::State;
 use super::super::kit::{
-    self, Look, Segment, Theme, Tone, WAITING_FOR_SLOT, focusable, icons, radius, retry_text, size,
-    space,
+    self, Look, Segment, Shimmer, SnakeBorder, Theme, Tone, WAITING_FOR_SLOT, focusable, icons,
+    radius, retry_text, size, space,
 };
 use super::context_history;
 use super::context_items;
@@ -56,6 +56,7 @@ pub fn update_card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) ->
             theme,
             12.0,
             if waiting { theme.muted } else { theme.accent },
+            reduced_motion,
         )
     };
     let mut inner = col().w_full().gap(space::XS + 2.0).child(
@@ -65,14 +66,17 @@ pub fn update_card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) ->
             .center_y()
             .child(icon_el)
             .child(
-                kit::shimmer_text(
+                kit::shimmer(
                     theme,
-                    "overview-ctx-update-title",
+                    Shimmer {
+                        key: "overview-ctx-update-title".to_owned(),
+                        font: theme.text(size::SMALL, 550.0),
+                        color: Some(if waiting { theme.muted } else { theme.fg }),
+                        highlight: None,
+                        active: lively,
+                        reduced_motion,
+                    },
                     headline,
-                    theme.text(size::SMALL, 550.0),
-                    lively,
-                    if waiting { theme.muted } else { theme.fg },
-                    reduced_motion,
                 )
                 .grow(1.0)
                 .min_w(0.0),
@@ -162,13 +166,16 @@ pub fn update_card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) ->
 
     let framed = col().w_full().py(2.0).child(kit::snake_border(
         theme,
-        "overview-ctx-update-border",
-        lively,
-        true,
-        failed,
+        SnakeBorder {
+            key: "overview-ctx-update-border".to_owned(),
+            active: lively,
+            danger: failed,
+            reduced_motion,
+            ..Default::default()
+        },
         card_content,
     ));
-    kit::slide_in("overview-ctx-update-slot", true, framed)
+    kit::slide_in("overview-ctx-update-slot", true, reduced_motion, framed)
 }
 
 /// The Bot Context modal dialog.
@@ -244,7 +251,7 @@ pub fn dialog(s: &State, theme: &Theme, width: f32) -> Option<El> {
                 .gap(space::S)
                 .center_y()
                 .py(space::L)
-                .child(kit::spinner_ring(theme, 14.0, theme.accent))
+                .child(kit::spinner_ring(theme, 14.0, theme.accent, false))
                 .child(
                     text("Loading Bot Context…")
                         .font(theme.text(size::SMALL, 400.0))
@@ -373,7 +380,7 @@ fn loaded_content(
                 .w_full()
                 .gap(space::S)
                 .center_y()
-                .child(kit::spinner_ring(theme, 13.0, theme.accent))
+                .child(kit::spinner_ring(theme, 13.0, theme.accent, false))
                 .child(
                     text(label)
                         .font(theme.text(size::TINY, 450.0))

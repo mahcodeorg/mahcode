@@ -6,8 +6,9 @@ use rune::{El, MaintainVisibleContentPosition, ScrollSpec, Tx, col, el, row, tex
 
 use super::super::State;
 use super::super::kit::{
-    self, Look, Segment, SummaryStage, Theme, Tone, WAITING_FOR_SLOT, focusable, format_commas,
-    format_duration, icons, radius, retry_text, size, space, stage_label, words_text,
+    self, Condense, CondenseStage, Look, Segment, Shimmer, SnakeBorder, Theme, Tone,
+    WAITING_FOR_SLOT, focusable, format_commas, format_duration, icons, radius, retry_text, size,
+    space, stage_label, words_text,
 };
 use super::compaction_state::{CompactionLiveSession, CompactionTab, CopyState};
 use crate::model::compaction::{
@@ -16,13 +17,13 @@ use crate::model::compaction::{
 };
 use crate::model::types::Bot;
 
-pub fn to_kit_stage(stage: SummaryProgressStage) -> SummaryStage {
+pub fn to_kit_stage(stage: SummaryProgressStage) -> CondenseStage {
     match stage {
-        SummaryProgressStage::Waiting => SummaryStage::Waiting,
-        SummaryProgressStage::Reading => SummaryStage::Reading,
-        SummaryProgressStage::Thinking => SummaryStage::Thinking,
-        SummaryProgressStage::Writing => SummaryStage::Writing,
-        SummaryProgressStage::Finishing => SummaryStage::Finishing,
+        SummaryProgressStage::Waiting => CondenseStage::Waiting,
+        SummaryProgressStage::Reading => CondenseStage::Reading,
+        SummaryProgressStage::Thinking => CondenseStage::Thinking,
+        SummaryProgressStage::Writing => CondenseStage::Writing,
+        SummaryProgressStage::Finishing => CondenseStage::Finishing,
     }
 }
 
@@ -32,7 +33,7 @@ pub fn card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
     let running = bot.compacting;
     let chat = s.chats.get(&bot.session_id);
     let progress = chat.map(|c| &c.summary_progress);
-    let stage = progress.map_or(SummaryStage::Reading, |p| to_kit_stage(p.stage()));
+    let stage = progress.map_or(CondenseStage::Reading, |p| to_kit_stage(p.stage()));
     let since_ms = chat.and_then(|c| c.summary_started_at_ms);
     let now_ms = chrono::Utc::now().timestamp_millis();
 
@@ -40,7 +41,7 @@ pub fn card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
         return col().key("overview-compaction-slot");
     }
 
-    let waiting = stage == SummaryStage::Waiting;
+    let waiting = stage == CondenseStage::Waiting;
     let retry = if waiting {
         None
     } else {
@@ -51,7 +52,7 @@ pub fn card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
     } else {
         retry.map(|r| retry_text(r.attempt, r.max_retries, r.retry_in_seconds))
     };
-    let words = if stage == SummaryStage::Writing {
+    let words = if stage == CondenseStage::Writing {
         words_text(progress.map_or(0, |p| p.words))
     } else {
         None
@@ -60,14 +61,17 @@ pub fn card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
     let session_id = bot.session_id.clone();
 
     let mut head = row().w_full().gap(space::S).items_baseline().child(
-        kit::shimmer_text(
+        kit::shimmer(
             theme,
-            "overview-compaction-title",
+            Shimmer {
+                key: "overview-compaction-title".to_owned(),
+                font: theme.text(size::SMALL, 550.0),
+                color: Some(theme.muted),
+                highlight: None,
+                active: lively,
+                reduced_motion,
+            },
             "Compacting context…",
-            theme.text(size::SMALL, 550.0),
-            lively,
-            theme.muted,
-            reduced_motion,
         )
         .grow(1.0)
         .min_w(0.0),
@@ -100,7 +104,15 @@ pub fn card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
         .center_y()
         .px(space::M)
         .py(space::S + 2.0)
-        .child(kit::summary_animation(theme, stage, 36.0, reduced_motion))
+        .child(kit::condense(
+            theme,
+            Condense {
+                key: "overview-compaction-condense".to_owned(),
+                stage,
+                size: 36.0,
+                reduced_motion,
+            },
+        ))
         .child(
             col()
                 .grow(1.0)
@@ -131,13 +143,15 @@ pub fn card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
 
     let framed = col().w_full().py(2.0).child(kit::snake_border(
         theme,
-        "overview-compaction-border",
-        lively,
-        true,
-        false,
+        SnakeBorder {
+            key: "overview-compaction-border".to_owned(),
+            active: lively,
+            reduced_motion,
+            ..Default::default()
+        },
         btn,
     ));
-    kit::slide_in("overview-compaction-slot", running, framed)
+    kit::slide_in("overview-compaction-slot", running, reduced_motion, framed)
 }
 
 /// The Live compaction modal dialog.
@@ -152,7 +166,7 @@ pub fn dialog(s: &State, theme: &Theme, width: f32) -> Option<El> {
             .gap(space::S)
             .center_y()
             .py(space::L)
-            .child(kit::spinner_ring(theme, 14.0, theme.accent))
+            .child(kit::spinner_ring(theme, 14.0, theme.accent, false))
             .child(
                 text("Loading compaction details…")
                     .font(theme.text(size::SMALL, 400.0))
@@ -380,7 +394,7 @@ fn live_tab(ses: &CompactionLiveSession, live: &CompactionLiveSnapshot, theme: &
                     .color(theme.muted),
             );
         if live.active && live.stage == crate::model::compaction::CompactionLiveStage::Thinking {
-            label_row = label_row.child(kit::spinner_ring(theme, 11.0, theme.accent));
+            label_row = label_row.child(kit::spinner_ring(theme, 11.0, theme.accent, false));
         }
         let capped = if live.thinking_truncated {
             " (capped)"
@@ -470,7 +484,7 @@ fn live_tab(ses: &CompactionLiveSession, live: &CompactionLiveSnapshot, theme: &
                 .color(theme.fg),
         );
         if live.active && live.stage == crate::model::compaction::CompactionLiveStage::Writing {
-            left = left.child(kit::spinner_ring(theme, 11.0, theme.accent));
+            left = left.child(kit::spinner_ring(theme, 11.0, theme.accent, false));
         }
         let copy_label = match ses.copy_state {
             CopyState::Idle => "Copy",

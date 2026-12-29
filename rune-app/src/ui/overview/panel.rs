@@ -75,7 +75,7 @@ fn working(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Vec<El>
     let mut cards = Vec::new();
     if bot.summarizing {
         let chat = s.chats.get(&bot.session_id);
-        let stage = chat.map_or(kit::SummaryStage::Reading, |c| {
+        let stage = chat.map_or(kit::CondenseStage::Reading, |c| {
             compaction::to_kit_stage(c.summary_progress.stage())
         });
         let elapsed = chat

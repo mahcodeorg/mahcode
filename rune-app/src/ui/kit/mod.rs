@@ -12,6 +12,7 @@ mod dialog;
 mod disclosure;
 mod dropdown;
 mod fold;
+mod format;
 pub mod icons;
 mod items;
 mod list;
@@ -24,6 +25,7 @@ mod popover;
 mod rows;
 mod search;
 mod section;
+mod segmented;
 mod settings;
 mod sidebar_items;
 mod slider;
@@ -46,22 +48,24 @@ pub use dialog::{Confirm, Dialog, confirm, dialog};
 pub use disclosure::{Disclosure, code_block};
 pub use dropdown::dropdown;
 pub use fold::{divider, fold_line, meta_line, progress};
+pub use format::{WAITING_FOR_SLOT, format_duration, retry_text};
 pub use items::{Meter, Profile, Schedule, meter, profile, schedule, title_bar};
 pub use list::{Row, key_hint, list_row, section_title};
 pub use markdown::{Prose, markdown};
 pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
 pub use motion::{
-    CondensePose, CondenseStage, RingVariant, Segment, ShimmerSpec, SnakeBorder, SnakeRing,
-    SummaryStage, SweepSpec, WAITING_FOR_SLOT, condense, condense_at, condense_block_pose,
-    condense_line_pose, format_duration, retry_text, segmented, shimmer, shimmer_text, slide_in,
-    slide_in_fraction, snake_border, snake_border_spec, snake_ring, spinner_ring, stage_in,
-    stage_sweep, summary_animation, sweep,
+    CONDENSE_FINISH_SECS, CONDENSE_READ_SECS, CONDENSE_THINK_SECS, CONDENSE_WAIT_SECS,
+    CONDENSE_WRITE_SECS, Condense, CondenseStage, RingVariant, SHIMMER_SECS, SLIDE_SECS,
+    SNAKE_CALM_SECS, SNAKE_SECS, STAGE_IN_SECS, Shimmer, SnakeBorder, SnakeRing, Sweep,
+    calm_ring_stops, condense, shimmer, slide_in, slide_in_fraction, snake_border, snake_ring,
+    spinner_ring, stage_in, sweep,
 };
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};
 pub use rows::{Entry, bar, entry, error, info_row, note, skeleton, switch_mark};
 pub use search::{Search, search_field};
 pub use section::{Head, card, count_pill, section};
+pub use segmented::{Segment, segmented};
 pub use settings::{
     NavGroup, NavItem, SETTINGS_PHONE_BREAK, SaveFooter, SettingsShell, save_footer,
     section_header, section_header_opt, setting_row, settings_group, settings_shell,

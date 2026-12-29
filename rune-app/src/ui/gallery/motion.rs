@@ -1,10 +1,10 @@
-//! Gallery "Motion" page showing every reusable animation effect and variant.
+//! Gallery "Motion" page showing every reusable motion primitive and variant.
 
 use rune::{El, col, el, row, text};
 
 use super::super::kit::{
-    self, CondenseStage, Look, RingVariant, ShimmerSpec, SnakeBorder, SnakeRing, SweepSpec, Theme,
-    avatar, radius, size, space,
+    self, Condense, CondenseStage, Look, RingVariant, Shimmer, SnakeBorder, SnakeRing, Sweep,
+    Theme, avatar, radius, size, space,
 };
 use super::{Gallery, section};
 
@@ -24,7 +24,15 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
             col()
                 .items_center()
                 .gap(space::XS)
-                .child(kit::summary_animation(theme, stage, 36.0, reduced_motion))
+                .child(kit::condense(
+                    theme,
+                    Condense {
+                        key: format!("g-cond-36-{label}"),
+                        stage,
+                        size: 36.0,
+                        reduced_motion,
+                    },
+                ))
                 .child(
                     text(format!("{label} · 36"))
                         .font(theme.text(size::TINY, 450.0))
@@ -35,7 +43,15 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
             col()
                 .items_center()
                 .gap(space::XS)
-                .child(kit::summary_animation(theme, stage, 96.0, reduced_motion))
+                .child(kit::condense(
+                    theme,
+                    Condense {
+                        key: format!("g-cond-96-{label}"),
+                        stage,
+                        size: 96.0,
+                        reduced_motion,
+                    },
+                ))
                 .child(
                     text(format!("{label} · 96"))
                         .font(theme.text(size::TINY, 450.0))
@@ -44,36 +60,39 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
         );
     }
 
-    // snake_border at 280x60 (active & calm)
     let card_pair = row()
         .w_full()
         .flex_wrap()
         .gap(space::M)
         .child(
-            kit::snake_border_spec(
+            kit::snake_border(
                 theme,
                 SnakeBorder {
                     key: "g-snake-card-active".to_owned(),
                     reduced_motion,
                     ..Default::default()
                 },
-                row().h(57.0).px(space::M).center_y().child(kit::shimmer(
-                    theme,
-                    ShimmerSpec {
-                        key: "g-shimmer-card".to_owned(),
-                        font: theme.text(size::SMALL, 550.0),
-                        color: None,
-                        highlight: None,
-                        active: true,
-                        reduced_motion,
-                    },
-                    "Working card · 280×60",
-                )),
+                col()
+                    .h(57.0)
+                    .px(space::M)
+                    .justify_center()
+                    .child(kit::shimmer(
+                        theme,
+                        Shimmer {
+                            key: "g-shimmer-card".to_owned(),
+                            font: theme.text(size::SMALL, 550.0),
+                            color: None,
+                            highlight: None,
+                            active: true,
+                            reduced_motion,
+                        },
+                        "Working card · 280×60",
+                    )),
             )
             .w(280.0),
         )
         .child(
-            kit::snake_border_spec(
+            kit::snake_border(
                 theme,
                 SnakeBorder {
                     key: "g-snake-card-calm".to_owned(),
@@ -90,7 +109,6 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
             .w(280.0),
         );
 
-    // snake_ring on avatars at 32 and 72 (active, calm, static)
     let face = || avatar::Face {
         name: "Ada",
         icon: "avatar:201",
@@ -127,14 +145,23 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
         }
     }
 
-    // sweep variants
+    let bar_track = el()
+        .w_full()
+        .h(4.0)
+        .radius(radius::PILL)
+        .fill(theme.fg.alpha(0.08));
     let sweeps = col()
         .w_full()
         .gap(space::S)
-        .child(kit::stage_sweep(theme, false, true, reduced_motion))
         .child(kit::sweep(
             theme,
-            SweepSpec::row(true, reduced_motion),
+            Sweep::bar(true, reduced_motion),
+            None,
+            bar_track,
+        ))
+        .child(kit::sweep(
+            theme,
+            Sweep::row(true, reduced_motion),
             None,
             row()
                 .w_full()
@@ -145,14 +172,14 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
                 .fill(theme.panel)
                 .border(1.0, theme.hairline)
                 .child(
-                    text("sweep::row() — 3.0 s, 12%")
+                    text("Sweep::row() — 3.0 s, 12%")
                         .font(theme.text(size::SMALL, 450.0))
                         .color(theme.muted),
                 ),
         ))
         .child(kit::sweep(
             theme,
-            SweepSpec::row_fast(true, reduced_motion),
+            Sweep::row_fast(true, reduced_motion),
             None,
             row()
                 .w_full()
@@ -163,19 +190,18 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
                 .fill(theme.panel)
                 .border(1.0, theme.hairline)
                 .child(
-                    text("sweep::row_fast() — 1.8 s, 18%")
+                    text("Sweep::row_fast() — 1.8 s, 18%")
                         .font(theme.text(size::SMALL, 450.0))
                         .color(theme.muted),
                 ),
         ));
 
-    // shimmer with different fonts, sizes and colours
     let shimmers = col()
         .w_full()
         .gap(space::XS)
         .child(kit::shimmer(
             theme,
-            ShimmerSpec {
+            Shimmer {
                 key: "g-shim-title".to_owned(),
                 font: theme.text(size::TITLE, 600.0),
                 color: None,
@@ -187,7 +213,7 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
         ))
         .child(kit::shimmer(
             theme,
-            ShimmerSpec {
+            Shimmer {
                 key: "g-shim-success".to_owned(),
                 font: theme.mono(size::SMALL),
                 color: Some(theme.muted),
@@ -198,7 +224,6 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
             "Shimmer mono (12 px, success highlight)",
         ));
 
-    // slide_in and stage_in triggers
     let slide_demo = col()
         .w_full()
         .gap(space::S)
@@ -217,6 +242,7 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
         .child(kit::slide_in(
             "g-slide-card",
             g.motion_slide_open,
+            reduced_motion,
             kit::card(theme).padding(space::M).child(
                 text("Smooth 300 ms ease-out slide_in card for any child and height.")
                     .font(theme.text(size::SMALL, 400.0))
@@ -247,16 +273,14 @@ pub fn view(g: &Gallery, theme: &Theme, reduced_motion: bool) -> El {
             reduced_motion,
         ));
 
-    // snake_border at 700x600 dialog size
-    let dialog_demo = kit::snake_border_spec(
+    let dialog_demo = kit::snake_border(
         theme,
         SnakeBorder {
             key: "g-snake-dialog".to_owned(),
-            glow: 24.0,
-            glow_alpha: 0.55,
             reduced_motion,
             ..Default::default()
-        },
+        }
+        .wide(),
         col()
             .w_full()
             .h(597.0)

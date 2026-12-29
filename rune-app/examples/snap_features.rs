@@ -336,11 +336,11 @@ fn motion_view(_: &(), cx: &mut Cx<()>) -> El {
     let dark = cx.env().system_dark;
     let theme = mahcode_app::ui::Theme::new(dark);
     let stages = [
-        (mahcode_app::ui::kit::SummaryStage::Waiting, "Waiting"),
-        (mahcode_app::ui::kit::SummaryStage::Reading, "Reading"),
-        (mahcode_app::ui::kit::SummaryStage::Thinking, "Thinking"),
-        (mahcode_app::ui::kit::SummaryStage::Writing, "Writing"),
-        (mahcode_app::ui::kit::SummaryStage::Finishing, "Finishing"),
+        (mahcode_app::ui::kit::CondenseStage::Waiting, "Waiting"),
+        (mahcode_app::ui::kit::CondenseStage::Reading, "Reading"),
+        (mahcode_app::ui::kit::CondenseStage::Thinking, "Thinking"),
+        (mahcode_app::ui::kit::CondenseStage::Writing, "Writing"),
+        (mahcode_app::ui::kit::CondenseStage::Finishing, "Finishing"),
     ];
     let mut anims = rune::row().w_full().gap(24.0);
     for (stage, label) in stages {
@@ -348,8 +348,14 @@ fn motion_view(_: &(), cx: &mut Cx<()>) -> El {
             col()
                 .items_center()
                 .gap(6.0)
-                .child(mahcode_app::ui::kit::summary_animation(
-                    &theme, stage, 48.0, false,
+                .child(mahcode_app::ui::kit::condense(
+                    &theme,
+                    mahcode_app::ui::kit::Condense {
+                        key: format!("sf-cond-{label}"),
+                        stage,
+                        size: 48.0,
+                        reduced_motion: false,
+                    },
                 ))
                 .child(
                     rune::text(label)
@@ -363,7 +369,7 @@ fn motion_view(_: &(), cx: &mut Cx<()>) -> El {
         mahcode_app::ui::kit::SummaryProgressProps {
             key: "snap-summary-writing",
             headline: "Compacting the context",
-            stage: mahcode_app::ui::kit::SummaryStage::Writing,
+            stage: mahcode_app::ui::kit::CondenseStage::Writing,
             elapsed_ms: Some(18_000),
             words: 140,
             retry: None,
@@ -380,7 +386,7 @@ fn motion_view(_: &(), cx: &mut Cx<()>) -> El {
         mahcode_app::ui::kit::SummaryProgressProps {
             key: "snap-summary-retry",
             headline: "Summarizing the chat for the new model",
-            stage: mahcode_app::ui::kit::SummaryStage::Reading,
+            stage: mahcode_app::ui::kit::CondenseStage::Reading,
             elapsed_ms: Some(9_000),
             words: 0,
             retry: Some(mahcode_app::ui::kit::RetryInfo {

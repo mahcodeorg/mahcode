@@ -50,7 +50,7 @@ pub fn view(ses: &BotContextSession, theme: &Theme) -> El {
                     .gap(space::S)
                     .center_y()
                     .py(space::S)
-                    .child(kit::spinner_ring(theme, 13.0, theme.accent))
+                    .child(kit::spinner_ring(theme, 13.0, theme.accent, false))
                     .child(
                         text("Loading history…")
                             .font(theme.text(size::SMALL, 400.0))

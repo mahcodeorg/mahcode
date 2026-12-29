@@ -1,10 +1,10 @@
 //! The shared chat-locking summary progress card (matching `SummaryProgressCard.tsx`).
 
-use rune::{El, IntoPressHandler, col, row, text};
+use rune::{El, IntoPressHandler, col, el, row, text};
 
+use super::format::{WAITING_FOR_SLOT, format_duration, retry_text};
 use super::motion::{
-    SummaryStage, WAITING_FOR_SLOT, format_duration, retry_text, snake_border, stage_in,
-    stage_sweep, summary_animation,
+    Condense, CondenseStage, SnakeBorder, Sweep, condense, snake_border, stage_in, sweep,
 };
 use super::theme::{radius, size, space};
 use super::{Look, Theme, icons, small_button};
@@ -12,28 +12,28 @@ use super::{Look, Theme, icons, small_button};
 /// One segment of the stage bar. Waiting and reasoning are not segments of their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SummaryStep {
-    pub stage: SummaryStage,
+    pub stage: CondenseStage,
     pub label: &'static str,
 }
 
 pub const SUMMARY_STEPS: &[SummaryStep] = &[
     SummaryStep {
-        stage: SummaryStage::Reading,
+        stage: CondenseStage::Reading,
         label: "Read",
     },
     SummaryStep {
-        stage: SummaryStage::Writing,
+        stage: CondenseStage::Writing,
         label: "Write",
     },
 ];
 
-pub fn stage_label(stage: SummaryStage) -> &'static str {
+pub fn stage_label(stage: CondenseStage) -> &'static str {
     match stage {
-        SummaryStage::Waiting => "Not started yet",
-        SummaryStage::Reading => "Reading the conversation",
-        SummaryStage::Thinking => "Thinking it through",
-        SummaryStage::Writing => "Writing the summary",
-        SummaryStage::Finishing => "Finishing up",
+        CondenseStage::Waiting => "Not started yet",
+        CondenseStage::Reading => "Reading the conversation",
+        CondenseStage::Thinking => "Thinking it through",
+        CondenseStage::Writing => "Writing the summary",
+        CondenseStage::Finishing => "Finishing up",
     }
 }
 
@@ -70,7 +70,7 @@ pub struct RetryInfo<'a> {
 pub struct SummaryProgressProps<'a> {
     pub key: &'a str,
     pub headline: &'a str,
-    pub stage: SummaryStage,
+    pub stage: CondenseStage,
     pub elapsed_ms: Option<i64>,
     pub words: u64,
     pub retry: Option<RetryInfo<'a>>,
@@ -133,14 +133,14 @@ pub fn summary_progress_card<M>(
             .child(body);
     }
 
-    let queued = props.stage == SummaryStage::Waiting;
-    let finishing = props.stage == SummaryStage::Finishing;
+    let queued = props.stage == CondenseStage::Waiting;
+    let finishing = props.stage == CondenseStage::Finishing;
     let retry = if queued || finishing {
         None
     } else {
         props.retry.as_ref()
     };
-    let words_line = if props.stage == SummaryStage::Writing {
+    let words_line = if props.stage == CondenseStage::Writing {
         words_text(props.words)
     } else {
         None
@@ -183,11 +183,14 @@ pub fn summary_progress_card<M>(
         .w_full()
         .gap(space::M)
         .center_y()
-        .child(summary_animation(
+        .child(condense(
             theme,
-            props.stage,
-            48.0,
-            props.reduced_motion,
+            Condense {
+                key: format!("{}-condense", props.key),
+                stage: props.stage,
+                size: 48.0,
+                reduced_motion: props.reduced_motion,
+            },
         ))
         .child(
             col()
@@ -239,27 +242,45 @@ pub fn summary_progress_card<M>(
         .child(bar)
         .child(footer);
 
-    snake_border(theme, props.key, true, false, false, inner)
+    snake_border(
+        theme,
+        SnakeBorder {
+            key: props.key.to_owned(),
+            reduced_motion: props.reduced_motion,
+            ..Default::default()
+        }
+        .wide(),
+        inner,
+    )
+}
+
+fn bar_segment(theme: &Theme, done: bool, active: bool, reduced_motion: bool) -> El {
+    let track = el().w_full().h(4.0).radius(radius::PILL).fill(if done {
+        theme.accent
+    } else {
+        theme.fg.alpha(0.08)
+    });
+    sweep(theme, Sweep::bar(active, reduced_motion), None, track)
 }
 
 fn stage_bar(
     theme: &Theme,
     steps: &[SummaryStep],
-    stage: SummaryStage,
+    stage: CondenseStage,
     reduced_motion: bool,
 ) -> El {
-    let current = if stage == SummaryStage::Thinking {
-        SummaryStage::Reading
+    let current = if stage == CondenseStage::Thinking {
+        CondenseStage::Reading
     } else {
         stage
     };
     let active_idx: isize = if steps.is_empty() {
-        if stage == SummaryStage::Waiting {
+        if stage == CondenseStage::Waiting {
             -1
         } else {
             0
         }
-    } else if stage == SummaryStage::Finishing {
+    } else if stage == CondenseStage::Finishing {
         steps.len() as isize
     } else {
         steps
@@ -271,7 +292,7 @@ fn stage_bar(
     let mut bar = row().w_full().gap(space::S - 2.0);
     if steps.is_empty() {
         bar = bar.child(
-            stage_sweep(theme, false, active_idx == 0, reduced_motion)
+            bar_segment(theme, false, active_idx == 0, reduced_motion)
                 .grow(1.0)
                 .min_w(0.0),
         );
@@ -293,7 +314,7 @@ fn stage_bar(
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(space::XS)
-                .child(stage_sweep(theme, done, active, reduced_motion))
+                .child(bar_segment(theme, done, active, reduced_motion))
                 .child(
                     text(step.label.to_owned())
                         .font(theme.text(size::TINY, weight))
