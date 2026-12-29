@@ -90,3 +90,40 @@ fn clicking_field_padding_focuses_the_composer() {
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.draft.text, "Hello");
 }
+
+#[test]
+fn running_composer_breathes_without_layout_change_or_layers() {
+    let rt = open_chat("composer_running_glow");
+    let idle_rect = rect(&rt, "composer-box");
+    assert!(!rt.has_layer_effects_in_chunks());
+
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("composer_running_glow");
+    let bots = json!([
+        {"id": "b1", "session_id": "s1", "name": "Builder", "description": "Writes code",
+         "icon": "avatar:201", "status": "running"}
+    ]);
+    std::fs::write(dir.join("bots.json"), bots.to_string()).unwrap();
+    let source = Source::Fixtures(dir);
+    let (tx, requests) = mpsc::channel();
+    let mut state = State::new(source.name(), tx);
+    state.retry();
+    loader::serve_pending(&mut state, &requests, &source);
+    state.select("b1");
+    loader::serve_pending(&mut state, &requests, &source);
+    let mut spec = AppSpec::without_init("test_running", (1200.0, 900.0), ui::view);
+    spec.poll = Some(ui::poll);
+    let mut rt_run = App::new(spec)
+        .init(move || state)
+        .headless_runtime((1200.0, 900.0), Env::new(true, 1.0));
+    rt_run.frame(1.0 / 60.0);
+    assert_eq!(
+        rect(&rt_run, "composer-box"),
+        idle_rect,
+        "running glow must not change composer-box layout"
+    );
+    assert!(rt_run.animating(), "running composer should animate glow");
+    assert!(
+        !rt_run.has_layer_effects_in_chunks(),
+        "running composer glow must not create layer effects"
+    );
+}
