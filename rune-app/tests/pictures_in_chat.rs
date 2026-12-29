@@ -358,7 +358,7 @@ fn same_caption_pictures_get_distinct_keys() {
 
     let tree = format!("{:?}", rt.accessibility_tree());
     assert_eq!(
-        tree.matches("label: \"Same\"").count(),
+        tree.matches("label: \"Open Same\"").count(),
         2,
         "expected two rendered images with caption Same"
     );

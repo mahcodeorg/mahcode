@@ -232,6 +232,7 @@ pub struct State {
     pub diff_ui: super::transcript::diff::DiffUiState,
     /// Decoded picture cache and worker sender for transcript thumbnails and previews.
     pub pictures: super::transcript::pictures::PictureStore,
+    pub viewer: Option<super::viewer::Viewer>,
     /// The open chat's unsent text.
     pub draft: TextEdit,
     pub composer_focused: bool,
@@ -291,6 +292,7 @@ impl State {
             expanded: HashSet::new(),
             diff_ui: super::transcript::diff::DiffUiState::default(),
             pictures: super::transcript::pictures::PictureStore::default(),
+            viewer: None,
             draft: TextEdit::default(),
             composer_focused: false,
             drafts: HashMap::new(),
