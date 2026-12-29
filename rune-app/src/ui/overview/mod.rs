@@ -23,8 +23,8 @@ use std::sync::mpsc::{Receiver, Sender};
 use rune::TextEdit;
 
 pub use dialogs::view as dialogs;
-pub use sections::context_bar_color;
 pub use panel::view as panel;
+pub use sections::context_bar_color;
 
 use super::State;
 use crate::model::context::{ContextCommand, StampedContextCommand};

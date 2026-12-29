@@ -72,17 +72,8 @@ fn context_bar_color_follows_gauge_level_thresholds() {
         assert_eq!(gauge_level(0.5), GaugeLevel::Ok);
         assert_eq!(gauge_level(0.75), GaugeLevel::Warn);
         assert_eq!(gauge_level(0.95), GaugeLevel::Danger);
-        assert_eq!(
-            overview::context_bar_color(&theme, 0.5),
-            theme.accent
-        );
-        assert_eq!(
-            overview::context_bar_color(&theme, 0.75),
-            theme.warn
-        );
-        assert_eq!(
-            overview::context_bar_color(&theme, 0.95),
-            theme.danger
-        );
+        assert_eq!(overview::context_bar_color(&theme, 0.5), theme.accent);
+        assert_eq!(overview::context_bar_color(&theme, 0.75), theme.warn);
+        assert_eq!(overview::context_bar_color(&theme, 0.95), theme.danger);
     }
 }
