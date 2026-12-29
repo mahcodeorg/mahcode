@@ -375,6 +375,7 @@ pub(super) fn body(
     let session = target.session_id.to_owned();
     let (key_session, row_session) = (session.clone(), session.clone());
     let (older_session, end_session) = (session.clone(), session.clone());
+    let (scroll_session, settle_session) = (session.clone(), session.clone());
     let row_theme = theme.clone();
     let today = time::today();
     let rows = col()
@@ -398,6 +399,7 @@ pub(super) fn body(
             if let Some(chat) = s.chats.get_mut(&older_session) {
                 chat.visible_rows = Some(range.clone());
             }
+            transcript::rail::sync_visible_rows(s, &older_session, &range);
             range.start < PREFETCH_ROWS && s.load_older_of(&older_session)
         });
 
@@ -433,6 +435,25 @@ pub(super) fn body(
         .scroll(ScrollSpec { stick_bottom: true })
         .maintain_visible_content_position(MaintainVisibleContentPosition::follow_bottom(48.0))
         .on_at_bottom(move |s: &mut State, at_bottom| s.at_bottom(&end_session, at_bottom))
+        .on_scroll_offset_state(move |s: &mut State, pos, tx| {
+            transcript::rail::on_scroll_offset(s, &scroll_session, pos, tx);
+        })
+        .on_scroll_end_state(move |s: &mut State, pos, tx| {
+            transcript::rail::on_scroll_end(s, &settle_session, pos, tx);
+        })
         .child(content.child(rows).children(activity));
-    theme.kit.scroll_bar(viewport)
+    let scrolled = theme.kit.scroll_bar(viewport);
+    col()
+        .key("chat-scroll-wrap")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .child(scrolled)
+        .children(transcript::rail::view(
+            s,
+            &session,
+            theme,
+            narrow,
+            reduced_motion,
+        ))
 }

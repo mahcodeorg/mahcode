@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use super::{Attention, Switch};
 use crate::model::outbox::{Outbox, Outgoing, SendState};
 use crate::model::overview::store::Store;
+use crate::model::rail::{self, RailTurn};
 use crate::model::rows::{self, Delivery, Row};
 use crate::model::transcript::Transcript;
 use crate::model::types::{AccessRequest, Bot};
@@ -15,6 +16,8 @@ use crate::ui::time;
 pub struct Chat {
     pub transcript: Transcript,
     pub rows: Vec<Row>,
+    /// Turn-start entries matching `rows`, rebuilt only in `Chat::rebuild`.
+    pub rail: Vec<RailTurn>,
     pub loaded: bool,
     pub loading: bool,
     /// Something changed while the latest page was being read: read it once more.
@@ -86,6 +89,7 @@ impl Default for Chat {
         Chat {
             transcript: Transcript::default(),
             rows: Vec::new(),
+            rail: Vec::new(),
             loaded: false,
             loading: false,
             stale: false,
@@ -214,6 +218,7 @@ impl Chat {
             waiting: &waiting,
         };
         self.rows = rows::rows(&self.transcript.messages, &context, time::day_key);
+        self.rail = rail::turns(&self.rows);
         debug_assert_eq!(self.transcript.messages.len(), held + pending);
         self.transcript.messages.truncate(held);
         self.revision += 1;

@@ -251,6 +251,8 @@ pub struct State {
     pub expanded: HashSet<String>,
     /// Diff card choices (closed, raw open, show all) and bounded prepared-diff cache.
     pub diff_ui: super::transcript::diff::DiffUiState,
+    /// Position rail state for the chat currently on screen.
+    pub rail: super::transcript::rail::RailState,
     /// Decoded picture cache and worker sender for transcript thumbnails and previews.
     pub pictures: super::transcript::pictures::PictureStore,
     /// The picture opened large, if any.
@@ -361,6 +363,7 @@ impl State {
             chats: HashMap::new(),
             expanded: HashSet::new(),
             diff_ui: super::transcript::diff::DiffUiState::default(),
+            rail: super::transcript::rail::RailState::default(),
             pictures: super::transcript::pictures::PictureStore::default(),
             viewer: None,
             attachments: HashMap::new(),
@@ -603,6 +606,7 @@ impl State {
             self.close_compaction_live();
             self.picker.open = false;
             self.diff_ui.clear();
+            self.rail.reset();
             self.composer_dragging = false;
             self.swap_draft(Some(&session_id));
             self.selected = Some(bot_id.to_owned());
@@ -650,6 +654,7 @@ impl State {
         // A panel over the chat would hide what was asked for.
         self.overview.set_open(overview::Place::Over, false);
         self.managed = Some(session_id.to_owned());
+        self.rail.reset();
         // The picker is the bot's, which is now out of reach.
         self.picker.open = false;
         // A private chat is never asked for.
@@ -663,6 +668,7 @@ impl State {
     /// Back to the bot.
     pub fn close_managed(&mut self) {
         self.managed = None;
+        self.rail.reset();
         self.watch();
         self.mark_read_if_unread();
     }
@@ -716,6 +722,7 @@ impl State {
         self.selected = None;
         self.managed = None;
         self.diff_ui.clear();
+        self.rail.reset();
         self.watch();
     }
 

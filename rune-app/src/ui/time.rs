@@ -34,6 +34,23 @@ pub fn day_label(stamp: &str, today: NaiveDate) -> String {
     }
 }
 
+/// "Today", "Yesterday", "27 Dec", with the year once it differs.
+pub fn day_short(stamp: &str, today: NaiveDate) -> String {
+    let Some(t) = local(stamp) else {
+        return String::new();
+    };
+    let date = t.date_naive();
+    if date == today {
+        "Today".into()
+    } else if today.pred_opt() == Some(date) {
+        "Yesterday".into()
+    } else if date.year() == today.year() {
+        date.format("%-d %b").to_string()
+    } else {
+        date.format("%-d %b %Y").to_string()
+    }
+}
+
 pub fn today() -> NaiveDate {
     Local::now().date_naive()
 }

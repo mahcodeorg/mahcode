@@ -4,6 +4,7 @@ mod cards;
 pub mod diff;
 pub mod pictures;
 mod process_chip;
+pub mod rail;
 mod tool;
 mod tool_group;
 
