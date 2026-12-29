@@ -246,9 +246,8 @@ impl ServerList {
             extra.insert("relay".to_owned(), relay_val);
         }
         let existing_idx = self.servers.iter().position(|s| {
-            s.relay_info().is_some_and(|r| {
-                r.machine_id == info.machine_id && r.relay_url == info.relay_url
-            })
+            s.relay_info()
+                .is_some_and(|r| r.machine_id == info.machine_id && r.relay_url == info.relay_url)
         });
         let final_id = existing_idx
             .map(|i| self.servers[i].id.clone())

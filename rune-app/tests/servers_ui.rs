@@ -255,21 +255,33 @@ fn form_validation_and_token_edits_and_secret_redaction() {
 
 #[test]
 fn only_usable_server_has_no_delete_button() {
-    let h = Harness::new("only_usable_no_bin", WIDE, |s| {
+    // Relay servers count as usable now, so both entries are removable when two exist.
+    let both = Harness::new("both_usable_with_bin", WIDE, |s| {
         s.servers.servers = vec![
             server("s1", "Local", "http://127.0.0.1:4040", false, false),
             relay_server("s3", "Office Mac (via relay)"),
         ];
         s.open_manage_servers();
     });
-    assert!(h.has_key(manage::MANAGE_KEY));
+    assert!(both.has_key(manage::MANAGE_KEY));
     assert!(
-        !h.has_key("server-delete-s1"),
-        "only usable server must not have a delete button"
+        both.has_key("server-delete-s1"),
+        "both servers should be removable when a relay server is also present"
     );
     assert!(
-        h.has_key("server-delete-s3"),
-        "relay server should still be removable"
+        both.has_key("server-delete-s3"),
+        "relay server should be removable when another server exists"
+    );
+
+    // The last remaining server still cannot be removed.
+    let single = Harness::new("only_usable_no_bin", WIDE, |s| {
+        s.servers.servers = vec![relay_server("s3", "Office Mac (via relay)")];
+        s.open_manage_servers();
+    });
+    assert!(single.has_key(manage::MANAGE_KEY));
+    assert!(
+        !single.has_key("server-delete-s3"),
+        "last remaining server must not have a delete button"
     );
 }
 

@@ -206,26 +206,31 @@ pub fn start_with_updater(
         }
         let ws_updater = updater.clone();
         let socket = match (relay_channel, *is_relay) {
-            (Some(ch), _) => {
-                Some(Socket::start_through_relay(Arc::clone(ch), Arc::clone(gate), move |incoming| {
+            (Some(ch), _) => Some(Socket::start_through_relay(
+                Arc::clone(ch),
+                Arc::clone(gate),
+                move |incoming| {
                     ws_updater.update(move |state: &mut State, _| {
                         if state.generation == generation {
                             state.live(incoming);
                         }
                     });
-                }))
-            }
+                },
+            )),
             // Held relay client (secrets still loading or unreadable): never open a direct WS.
             (None, true) => None,
-            (None, false) => {
-                Some(Socket::start_with_gate(url, token.clone(), Arc::clone(gate), move |incoming| {
+            (None, false) => Some(Socket::start_with_gate(
+                url,
+                token.clone(),
+                Arc::clone(gate),
+                move |incoming| {
                     ws_updater.update(move |state: &mut State, _| {
                         if state.generation == generation {
                             state.live(incoming);
                         }
                     });
-                }))
-            }
+                },
+            )),
         };
         if let Some(socket) = socket {
             match socket {

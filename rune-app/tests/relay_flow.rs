@@ -26,8 +26,17 @@ const TEST_MACHINE_ID: &str = "00112233445566778899aabbccddeeff";
 const TEST_CODE: &str = "0123456789abcdef";
 
 enum PairOutcome {
-    Approve { device_id: String, token: String, name: String },
-    ApproveDelayed { delay: Duration, device_id: String, token: String, name: String },
+    Approve {
+        device_id: String,
+        token: String,
+        name: String,
+    },
+    ApproveDelayed {
+        delay: Duration,
+        device_id: String,
+        token: String,
+        name: String,
+    },
     Reject,
 }
 
@@ -287,21 +296,17 @@ fn serve_dual_conn(
                                 &Inner::HttpResponse {
                                     id,
                                     status: 200,
-                                    headers: vec![("content-type".into(), "application/json".into())],
+                                    headers: vec![(
+                                        "content-type".into(),
+                                        "application/json".into(),
+                                    )],
                                     body: Some(body.into()),
                                     body_b64: None,
                                 },
                             );
                         }
                         (Purpose::Connect, Inner::WsOpen { id, .. }) => {
-                            send(
-                                &mut ws,
-                                &mut tr,
-                                &Inner::WsOpened {
-                                    id,
-                                    protocol: None,
-                                },
-                            );
+                            send(&mut ws, &mut tr, &Inner::WsOpened { id, protocol: None });
                         }
                         _ => {}
                     }
@@ -398,16 +403,23 @@ fn pairing_from_pasted_link_connects_and_loads_bots_and_repairs_in_place() {
 
     state.begin_pairing();
     drain_until(&upd_rx, &mut state, |s| {
-        matches!(s.pairing.as_ref().map(|p| &p.step), Some(PairStep::Success { .. }))
-            && s.bots.iter().any(|b| b.id == "bot-p")
+        matches!(
+            s.pairing.as_ref().map(|p| &p.step),
+            Some(PairStep::Success { .. })
+        ) && s.bots.iter().any(|b| b.id == "bot-p")
     });
     assert_eq!(state.servers.servers.len(), 2);
     let first_id = state.servers.servers[1].id.clone();
     assert_eq!(state.servers.servers[1].name, "Lab Mac (via relay)");
     assert_eq!(state.active_server_id.as_deref(), Some(first_id.as_str()));
-    assert!(relay.platforms_seen.lock().unwrap().iter().all(|p| {
-        ["android", "ios", "web", "macos", "tui", "cli"].contains(&p.as_str())
-    }));
+    assert!(
+        relay
+            .platforms_seen
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|p| { ["android", "ios", "web", "macos", "tui", "cli"].contains(&p.as_str()) })
+    );
     let saved_raw = std::fs::read_to_string(&path).unwrap();
     assert!(!saved_raw.contains("tok-pair-1"));
 
@@ -468,7 +480,10 @@ fn pairing_rejects_bad_link_and_expired_link_and_remote_rejection() {
     state.open_pairing(Some(relay.pairing_link(300)));
     state.begin_pairing();
     drain_until(&upd_rx, &mut state, |s| {
-        matches!(s.pairing.as_ref().map(|p| &p.step), Some(PairStep::Failed { .. }))
+        matches!(
+            s.pairing.as_ref().map(|p| &p.step),
+            Some(PairStep::Failed { .. })
+        )
     });
     let PairStep::Failed { message } = &state.pairing.as_ref().unwrap().step else {
         panic!("expected Failed");
@@ -543,7 +558,10 @@ fn pairing_reports_keychain_save_failure_and_reverts_on_servers_file_error() {
     state2.open_pairing(Some(relay.pairing_link(300)));
     state2.begin_pairing();
     drain_until(&upd_rx2, &mut state2, |s| {
-        matches!(s.pairing.as_ref().map(|p| &p.step), Some(PairStep::Failed { .. }))
+        matches!(
+            s.pairing.as_ref().map(|p| &p.step),
+            Some(PairStep::Failed { .. })
+        )
     });
     assert_eq!(state2.servers.servers.len(), 1);
 }

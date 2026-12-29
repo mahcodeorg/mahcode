@@ -32,10 +32,7 @@ fn blocked(message: impl Into<String>) -> ureq::Error {
 }
 
 fn timeout_for(method: &str, path_and_query: &str) -> Duration {
-    let path = path_and_query
-        .split('?')
-        .next()
-        .unwrap_or(path_and_query);
+    let path = path_and_query.split('?').next().unwrap_or(path_and_query);
     if matches!(method, "POST" | "PUT")
         && (path.contains("/uploads") || path.contains("/attachments"))
     {

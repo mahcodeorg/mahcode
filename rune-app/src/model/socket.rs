@@ -170,9 +170,6 @@ impl Socket {
         })
     }
 
-    /// Queues a command. While the connection is down it is dropped: the app keeps what has to
-    /// survive and offers it again.
-
     /// Connects to `/api/ws` as a virtual WebSocket over a [`RelayChannel`].
     /// Uses the same handle type, `Incoming` events, 24 ms batching, remembered `Watch`, backoff,
     /// and 401/429 refusal semantics as direct connections. The channel handles keepalive pings.
@@ -195,6 +192,9 @@ impl Socket {
             stopped: Some(stopped),
         })
     }
+
+    /// Queues a command. While the connection is down it is dropped: the app keeps what has to
+    /// survive and offers it again.
     pub fn send(&self, command: Command) {
         let _ = self.commands.send(command);
         let _ = self.poller.notify();
@@ -511,9 +511,7 @@ fn run_relay(
                         if matches!(cmd, Command::Watch { .. }) {
                             watch = Some(cmd.clone());
                         }
-                        if opened
-                            && let Ok(text) = serde_json::to_string(&cmd)
-                        {
+                        if opened && let Ok(text) = serde_json::to_string(&cmd) {
                             let _ = vs.send_text(text);
                         }
                     }

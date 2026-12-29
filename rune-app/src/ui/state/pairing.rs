@@ -57,10 +57,14 @@ impl fmt::Debug for PairStep {
                 .field("sas", &"<redacted>")
                 .field("fingerprint", fingerprint)
                 .finish(),
-            PairStep::Success { name } => f.debug_struct("PairStep::Success").field("name", name).finish(),
-            PairStep::Failed { message } => {
-                f.debug_struct("PairStep::Failed").field("message", message).finish()
-            }
+            PairStep::Success { name } => f
+                .debug_struct("PairStep::Success")
+                .field("name", name)
+                .finish(),
+            PairStep::Failed { message } => f
+                .debug_struct("PairStep::Failed")
+                .field("message", message)
+                .finish(),
         }
     }
 }

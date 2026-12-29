@@ -85,14 +85,9 @@ fn full_connection_loads_bots_and_delivers_live_message_via_relay() {
                     body_b64: None,
                 });
             }
-            Inner::WsOpen { id, path, .. } => {
-                if path == "/api/ws" {
-                    *ws_peer_c.lock().unwrap() = Some((id, Arc::clone(&peer)));
-                    let _ = peer.send(&Inner::WsOpened {
-                        id,
-                        protocol: None,
-                    });
-                }
+            Inner::WsOpen { id, path, .. } if path == "/api/ws" => {
+                *ws_peer_c.lock().unwrap() = Some((id, Arc::clone(&peer)));
+                let _ = peer.send(&Inner::WsOpened { id, protocol: None });
             }
             _ => {}
         }),
@@ -177,10 +172,7 @@ fn relay_socket_resends_watch_after_disconnect() {
                 if n == 1 {
                     *first_peer_c.lock().unwrap() = Some(Arc::clone(&peer));
                 }
-                let _ = peer.send(&Inner::WsOpened {
-                    id,
-                    protocol: None,
-                });
+                let _ = peer.send(&Inner::WsOpened { id, protocol: None });
             }
             Inner::WsMessage {
                 text: Some(text), ..
@@ -294,7 +286,9 @@ fn relay_messages_requests_one_extra_for_has_more() {
 fn relay_post_body_and_binary_picture_arrive_intact() {
     let seen_post = Arc::new(Mutex::new(None::<(String, Vec<String>, Vec<u8>)>));
     let seen_post_c = Arc::clone(&seen_post);
-    let png_bytes: Vec<u8> = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00, 0x7f];
+    let png_bytes: Vec<u8> = vec![
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00, 0x7f,
+    ];
     let png_c = png_bytes.clone();
 
     let relay = FakeRelay::start(
@@ -526,7 +520,7 @@ fn relay_client_never_hits_base_url_as_direct_http() {
     // Point the relay info at a dead port so the channel cannot connect, while base URL points at
     // our plain HTTP listener. The relay middleware must never fall through to `next.handle`.
     let info = mahcode_app::model::relay::RelayInfo {
-        relay_url: format!("http://127.0.0.1:1"),
+        relay_url: "http://127.0.0.1:1".to_owned(),
         machine_id: TEST_MACHINE_ID.to_owned(),
         daemon_key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_owned(),
         device_id: "dev".to_owned(),
@@ -576,7 +570,10 @@ impl mahcode_app::model::servers::TokenVault for SleepingVault {
         Ok(self.tokens.lock().unwrap().get(id).cloned())
     }
     fn write(&self, id: &str, token: &mahcode_app::model::servers::Token) -> Result<(), String> {
-        self.tokens.lock().unwrap().insert(id.to_owned(), token.clone());
+        self.tokens
+            .lock()
+            .unwrap()
+            .insert(id.to_owned(), token.clone());
         Ok(())
     }
     fn delete(&self, id: &str) -> Result<(), String> {
@@ -617,10 +614,7 @@ fn relay_bots_server(bot_id: &str, bot_name: &str, session_id: &str) -> FakeRela
                 });
             }
             Inner::WsOpen { id, .. } => {
-                let _ = peer.send(&Inner::WsOpened {
-                    id,
-                    protocol: None,
-                });
+                let _ = peer.send(&Inner::WsOpened { id, protocol: None });
             }
             _ => {}
         }),
@@ -681,9 +675,10 @@ fn upsert_relay_inserts_replaces_in_place_and_never_writes_secrets() {
     assert_eq!(list.servers.len(), 3);
 
     // Even if someone injects secret keys, save strips them.
-    list.servers[1]
-        .extra
-        .insert("relaySecrets".into(), serde_json::json!({"clientToken": "secret"}));
+    list.servers[1].extra.insert(
+        "relaySecrets".into(),
+        serde_json::json!({"clientToken": "secret"}),
+    );
     servers::save(&path, &list).unwrap();
     let raw = std::fs::read_to_string(&path).unwrap();
     assert!(!raw.contains("relaySecrets"));
@@ -781,7 +776,8 @@ fn switching_relay_and_direct_preserves_each_servers_drafts() {
     let mut list = mahcode_app::model::servers::ServerList::default();
     let relay_id = list.upsert_relay("Home", relay.info(), "rel-1".into());
     state.servers = list;
-    state.session_tokens
+    state
+        .session_tokens
         .insert(relay_id.clone(), relay.secrets().to_token().unwrap());
     state.active_server_id = Some(relay_id.clone());
 

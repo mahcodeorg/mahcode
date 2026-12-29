@@ -744,7 +744,10 @@ impl Client {
         if self.is_relay {
             // The relay only forwards a small allow-list of response headers, so `x-has-more`
             // never arrives. Ask for one extra message and drop the oldest surplus if present.
-            let mut path = format!("/api/sessions/{session_id}/messages?limit={}", PAGE_SIZE + 1);
+            let mut path = format!(
+                "/api/sessions/{session_id}/messages?limit={}",
+                PAGE_SIZE + 1
+            );
             if let Some(before) = before {
                 path.push_str("&before=");
                 path.push_str(before);
