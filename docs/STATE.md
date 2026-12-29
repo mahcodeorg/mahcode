@@ -11,7 +11,7 @@
 - **`rune-app/`** is a native desktop app for the daemon. It is its own Rust project: not in the workspace, the gates, CI or the releases. How to run and test it: `rune-app/README.md`. The web app is its specification.
 - **Works:** projects / bots / personal tabs, chats with live replies, sending and Stop, model picker, diff cards, commands in a row combined into one card, bot overview with compaction and Bot Context, bot preferences, a bot's sessions under its row, live animations for what runs, settings window (General, Appearance, Keyboard, Utility models, About), room for the macOS window buttons.
 - **Open:** scrolling and opening a session are less smooth than on the web; worker sessions are still read only; most settings pages are empty; the overview is less compact than on the web; live thinking and avatar animations are missing.
-- Gates in `rune-app/`: 472 tests and clippy ok, naming clean.
+- Gates in `rune-app/`: 485 tests and clippy ok, naming clean.
 
 ### Accepted messages are never lost, stuck compactions end (2026-12-28)
 
