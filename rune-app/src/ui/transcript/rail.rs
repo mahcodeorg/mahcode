@@ -27,8 +27,8 @@ const THUMB_H: f32 = 22.0;
 const IDLE_ALPHA: f32 = 0.35;
 const DOTS_GAP_BELOW: f32 = 6.0;
 const LABEL_GAP_RIGHT: f32 = 8.0;
-const DAY_BUBBLE_CLEARANCE: f32 = 26.0;
-const BUBBLE_MAX_W: f32 = 288.0;
+const DAY_BUBBLE_CLEARANCE: f32 = 36.0;
+const DAY_LABEL_H: f32 = 18.0;
 const BUBBLE_EST_H: f32 = 46.0;
 const BUBBLE_MARGIN: f32 = 8.0;
 const THUMB_SMOOTH_SECS: f32 = 0.12;
@@ -282,12 +282,20 @@ pub fn view(
     };
     let shown_ratio = rail::ratio_of_turn(shown_turn, n);
 
-    let tick_list = rail::ticks(n, MAX_VISIBLE_TICKS);
+    let mut tick_list = rail::ticks(n, MAX_VISIBLE_TICKS);
     let marks = rail::day_marks(turns, time::day_key, track_h, DAY_LABEL_MIN_GAP);
     let day_set: HashSet<usize> = marks.iter().map(|&(i, _)| i).collect();
+    // A long chat shows only some turns, but every marked day.
+    for &mark in &marks {
+        if !tick_list.iter().any(|&(i, _)| i == mark.0) {
+            tick_list.push(mark);
+        }
+    }
+    // Scrolling moves only the thumb, so a lit tick would stay behind it.
     let active_tick = tick_list
         .iter()
         .enumerate()
+        .filter(|_| hovered || dragging)
         .min_by_key(|(_, (idx, _))| idx.abs_diff(shown_turn))
         .map(|(i, _)| i);
 
@@ -523,15 +531,24 @@ pub fn view(
                 continue;
             }
             wrap = wrap.child(
-                text(day_text)
-                    .font(theme.text(size::TINY, 500.0))
-                    .color(theme.muted)
-                    .nowrap()
+                // On its own ground: it lies over the chat's text.
+                row()
+                    .h(DAY_LABEL_H)
+                    .px(6.0)
+                    .center_y()
+                    .radius(radius::S)
+                    .fill(theme.raised)
                     .pin(
                         Some(TOUCH_W + LABEL_GAP_RIGHT),
-                        Some(label_y - 6.0),
+                        Some(label_y - DAY_LABEL_H * 0.5),
                         None,
                         None,
+                    )
+                    .child(
+                        text(day_text)
+                            .font(theme.text(size::TINY, 500.0))
+                            .color(theme.muted)
+                            .nowrap(),
                     ),
             );
         }
@@ -590,8 +607,7 @@ pub fn view(
                 text(turn.preview.clone())
                     .font(theme.text(size::TINY, 400.0))
                     .color(theme.muted)
-                    .max_w(BUBBLE_MAX_W)
-                    .truncate(),
+                    .nowrap(),
             );
         }
         wrap = wrap.child(bubble);

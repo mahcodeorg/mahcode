@@ -8,7 +8,7 @@ use super::rows::{Row, RowKind};
 
 pub const MAX_PREVIEW_CHARS: usize = 44;
 pub const MAX_VISIBLE_TICKS: usize = 40;
-pub const DAY_LABEL_MIN_GAP: f32 = 14.0;
+pub const DAY_LABEL_MIN_GAP: f32 = 22.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RailTurn {

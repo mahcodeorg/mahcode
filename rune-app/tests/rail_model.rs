@@ -1,8 +1,8 @@
 use mahcode_app::model::cards::{Mailbox, WorkerReport};
 use mahcode_app::model::mail::{Peer, SentState};
 use mahcode_app::model::rail::{
-    DAY_LABEL_MIN_GAP, MAX_PREVIEW_CHARS, MAX_VISIBLE_TICKS, RailTurn, day_marks, format_preview,
-    ratio_of_turn, ratio_of_view, ticks, turn_at_ratio, turns,
+    MAX_PREVIEW_CHARS, MAX_VISIBLE_TICKS, RailTurn, day_marks, format_preview, ratio_of_turn,
+    ratio_of_view, ticks, turn_at_ratio, turns,
 };
 use mahcode_app::model::rows::{Gap, Row, RowKind};
 
@@ -235,12 +235,12 @@ fn day_marks_keeps_newest_when_days_collide_and_skips_empty_keys() {
     // track_h = 90 pt -> 10 pt per turn. min_gap = 14 pt.
     // Candidates: d1@1 (y=10), d2@3 (y=30), d3@4 (y=40), d4@5 (y=50).
     // From newest: keep d4 (50), drop d3 (40, gap 10), keep d2 (30, gap 20), keep d1 (10, gap 20).
-    let marks = day_marks(&ts, day, 90.0, DAY_LABEL_MIN_GAP);
+    let marks = day_marks(&ts, day, 90.0, 14.0);
     let idxs: Vec<usize> = marks.iter().map(|&(i, _)| i).collect();
     assert_eq!(idxs, vec![1, 3, 5]);
 
     // Track height 0: all days collide at y=0, only the newest day survives.
-    let collapsed = day_marks(&ts, day, 0.0, DAY_LABEL_MIN_GAP);
+    let collapsed = day_marks(&ts, day, 0.0, 14.0);
     assert_eq!(collapsed.len(), 1);
     assert_eq!(collapsed[0].0, 5);
 }
