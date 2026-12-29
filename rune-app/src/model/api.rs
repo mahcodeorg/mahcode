@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use super::app_prefs::HealthInfo;
 use super::sidebar::order::{PendingMove, replay_moves};
 use super::sidebar::types::UiState;
 use super::types::{
@@ -53,6 +54,10 @@ pub const PAGE_SIZE: usize = 60;
 
 pub fn parse_bots(body: &str) -> Result<Vec<Bot>, String> {
     serde_json::from_str(body).map_err(|e| format!("unexpected bots response: {e}"))
+}
+
+pub fn parse_health(body: &str) -> Result<HealthInfo, String> {
+    serde_json::from_str(body).map_err(|e| format!("unexpected health response: {e}"))
 }
 
 pub fn parse_messages(body: &str) -> Result<Vec<Message>, String> {
@@ -339,6 +344,10 @@ impl Client {
 
     pub fn bots(&self) -> Result<Vec<Bot>, String> {
         parse_bots(&self.get("/api/bots")?.0)
+    }
+
+    pub fn health(&self) -> Result<HealthInfo, String> {
+        parse_health(&self.get("/api/health")?.0)
     }
 
     /// The permission switches of a personal bot; what they can enforce depends on the model.

@@ -19,6 +19,7 @@ const DEFAULT_URL: &str = "http://127.0.0.1:4040";
 struct Options {
     source: Source,
     bot: Option<String>,
+    settings: bool,
 }
 
 fn options(args: &[String], env_url: Option<String>) -> Options {
@@ -40,6 +41,7 @@ fn options(args: &[String], env_url: Option<String>) -> Options {
     Options {
         source,
         bot: value("--bot"),
+        settings: args.iter().any(|a| a == "--settings"),
     }
 }
 
@@ -65,7 +67,11 @@ fn main() {
             .run();
         return;
     }
-    let Options { source, bot } = options(args, std::env::var("MAHCODE_URL").ok());
+    let Options {
+        source,
+        bot,
+        settings,
+    } = options(args, std::env::var("MAHCODE_URL").ok());
     // Without a window nobody is looking: nothing is marked read and nothing is kept.
     // Not from `args`: Rune takes its own flags out of them.
     let headless = rune::is_headless();
@@ -95,6 +101,9 @@ fn main() {
         });
     });
     if let Some(url) = &daemon {
+        if settings {
+            state.open_app_settings(None);
+        }
         let handle = app.handle();
         let socket = Socket::start(url, move |incoming| {
             handle.update(move |state: &mut State, _| state.live(incoming));
@@ -142,6 +151,9 @@ fn main() {
         state.retry();
     }
 
+    if settings {
+        state.open_app_settings(None);
+    }
     let handle = app.handle();
     let (panel, overview_source) = (app.handle(), source.clone());
     let (prefs_handle, prefs_source) = (app.handle(), source.clone());

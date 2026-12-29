@@ -99,6 +99,8 @@ impl State {
                 self.send_queued();
             }
             Reply::Bots(Err(error)) => self.bots_error = Some(error),
+            Reply::Health(Ok(health)) => self.health = health,
+            Reply::Health(Err(_)) => {}
             Reply::BotOrder(order) => {
                 if let Ok(doc) = order {
                     self.apply_ui_state_doc(doc, false);

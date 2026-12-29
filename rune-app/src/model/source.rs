@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use super::api::{self, Client, ForkBotRequest, PAGE_SIZE};
+use super::app_prefs::HealthInfo;
 use super::sidebar::order::PendingMove;
 use super::sidebar::types::UiState;
 use super::types::{AccessRequest, Bot, Engine, Model, Page, PermissionInfo, SwitchPreview};
@@ -37,6 +38,16 @@ impl Source {
                     .map_err(|e| format!("{}: {e}", path.display()))?;
                 api::parse_bots(&body)
             }
+        }
+    }
+
+    pub fn health(&self) -> Result<Option<HealthInfo>, String> {
+        match self {
+            Source::Daemon(client) => client.health().map(Some),
+            Source::Fixtures(dir) => match std::fs::read_to_string(dir.join("health.json")) {
+                Ok(body) => api::parse_health(&body).map(Some),
+                Err(_) => Ok(None),
+            },
         }
     }
 

@@ -10,7 +10,8 @@ mod chat;
 mod replies;
 
 use super::kit::picker::PickerState;
-use super::{overview, preferences, sidebar};
+use super::{app_settings, overview, preferences, sidebar};
+use crate::model::app_prefs::{AppPrefs, HealthInfo, SettingsSection, ThemePref};
 use crate::model::outbox::Outbox;
 use crate::model::sidebar::order::{OrderMove, PendingMove, replay_moves};
 use crate::model::sidebar::types::UiState;
@@ -24,6 +25,7 @@ use chat::is_running;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Bots,
+    Health,
     BotOrder,
     SaveBotOrder {
         base_revision: u64,
@@ -84,6 +86,7 @@ pub enum Request {
 #[derive(Debug)]
 pub enum Reply {
     Bots(Result<Vec<Bot>, String>),
+    Health(Result<Option<HealthInfo>, String>),
     BotOrder(Result<UiState, String>),
     BotOrderSaved {
         batch_len: usize,
@@ -199,6 +202,9 @@ pub struct State {
     pub managed: Option<String>,
     pub overview: overview::Overview,
     pub preferences: preferences::Preferences,
+    pub app_prefs: AppPrefs,
+    pub app_settings: app_settings::AppSettingsState,
+    pub health: Option<HealthInfo>,
     pub sidebar: sidebar::SidebarUi,
     /// By session id.
     pub chats: HashMap<String, Chat>,
@@ -257,6 +263,9 @@ impl State {
             managed: None,
             overview: overview::Overview::default(),
             preferences: preferences::Preferences::default(),
+            app_prefs: AppPrefs::default(),
+            app_settings: app_settings::AppSettingsState::default(),
+            health: None,
             sidebar: sidebar::SidebarUi::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
@@ -310,6 +319,7 @@ impl State {
     pub fn retry(&mut self) {
         self.bots_error = None;
         self.ask(Request::Bots);
+        self.ask(Request::Health);
         self.ask(Request::BotOrder);
         self.ask(Request::Models);
     }
@@ -317,6 +327,8 @@ impl State {
     pub fn restore(&mut self, saved: Saved) {
         self.drafts = saved.drafts.into_iter().collect();
         self.outbox.items = saved.outbox;
+        self.app_prefs = saved.prefs;
+        self.dark = self.app_prefs.theme.as_dark();
     }
 
     pub(super) fn save(&self) {
@@ -326,12 +338,41 @@ impl State {
         let mut saved = Saved {
             drafts: self.drafts.clone().into_iter().collect(),
             outbox: self.outbox.items.clone(),
+            prefs: self.app_prefs.clone(),
         };
         if let Some(session_id) = self.own_session_id() {
             saved.drafts.insert(session_id, self.draft.text.clone());
         }
         saved.drafts.retain(|_, text| !text.is_empty());
         self.ask(Request::Save(saved));
+    }
+
+    /// Opens the global Settings window/overlay, optionally jumping to `section`.
+    pub fn open_app_settings(&mut self, section: Option<SettingsSection>) {
+        self.app_settings.open = true;
+        if let Some(sec) = section {
+            self.app_settings.section = sec;
+        }
+        self.app_settings.phone_menu = false;
+        if self.health.is_none() {
+            self.ask(Request::Health);
+        }
+    }
+
+    pub fn close_app_settings(&mut self) {
+        self.app_settings.open = false;
+        self.app_settings.phone_menu = false;
+    }
+
+    pub fn select_app_settings_section(&mut self, section: SettingsSection) {
+        self.app_settings.section = section;
+        self.app_settings.phone_menu = false;
+    }
+
+    pub fn set_theme_pref(&mut self, theme: ThemePref) {
+        self.app_prefs.theme = theme;
+        self.dark = theme.as_dark();
+        self.save();
     }
 
     /// Parks the open chat's draft and takes up `session_id`'s.
