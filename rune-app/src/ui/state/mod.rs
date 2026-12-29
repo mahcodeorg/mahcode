@@ -258,6 +258,8 @@ pub struct State {
     pub online: bool,
     /// It was up and broke, or never came up.
     pub lost: bool,
+    /// Non-recoverable auth or rate-limit refusal status (e.g. 401 or 429) from the socket.
+    pub auth_problem: Option<u16>,
     /// Commands for the live connection; none without a daemon.
     pub link: Option<Box<dyn Fn(Command)>>,
     /// Looking at a chat in a focused window marks it read.
@@ -320,6 +322,7 @@ impl State {
             outbox: Outbox::default(),
             online: false,
             lost: false,
+            auth_problem: None,
             link: None,
             marks_read: false,
             clock_tick: 0,

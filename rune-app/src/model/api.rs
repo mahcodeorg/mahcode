@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::app_prefs::HealthInfo;
 use super::overview::types::UtilityModels;
+use super::servers::{self, Token};
 use super::sidebar::order::{PendingMove, replay_moves};
 use super::sidebar::types::UiState;
 use super::types::{
@@ -210,23 +211,99 @@ pub fn messages_path(session_id: &str, before: Option<&str>) -> String {
 pub struct Client {
     pub(crate) base: String,
     pub(crate) agent: ureq::Agent,
+    token: Option<Token>,
+}
+
+struct BearerAuth {
+    scheme: String,
+    host: String,
+    port: u16,
+    header_value: String,
+}
+
+impl BearerAuth {
+    fn new(base: &str, token: &Token) -> Option<Self> {
+        if !servers::can_send_token(base) {
+            return None;
+        }
+        let uri = base.parse::<ureq::http::Uri>().ok()?;
+        let scheme = uri.scheme_str()?.to_ascii_lowercase();
+        let host = uri.host()?.to_ascii_lowercase();
+        let port = uri.port_u16().unwrap_or(match scheme.as_str() {
+            "https" => 443,
+            _ => 80,
+        });
+        let trimmed = token.expose().trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        Some(Self {
+            scheme,
+            host,
+            port,
+            header_value: format!("Bearer {trimmed}"),
+        })
+    }
+
+    fn matches_origin(&self, uri: &ureq::http::Uri) -> bool {
+        let Some(scheme) = uri.scheme_str() else {
+            return false;
+        };
+        let Some(host) = uri.host() else {
+            return false;
+        };
+        if !scheme.eq_ignore_ascii_case(&self.scheme) || !host.eq_ignore_ascii_case(&self.host) {
+            return false;
+        }
+        let port = uri.port_u16().unwrap_or(match self.scheme.as_str() {
+            "https" => 443,
+            _ => 80,
+        });
+        port == self.port
+    }
+}
+
+impl ureq::middleware::Middleware for BearerAuth {
+    fn handle(
+        &self,
+        mut request: ureq::http::Request<ureq::SendBody>,
+        next: ureq::middleware::MiddlewareNext,
+    ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+        if self.matches_origin(request.uri())
+            && servers::can_send_token(&request.uri().to_string())
+            && let Ok(val) = ureq::http::HeaderValue::from_str(&self.header_value)
+        {
+            request.headers_mut().insert(ureq::http::header::AUTHORIZATION, val);
+        }
+        next.handle(request)
+    }
 }
 
 impl Client {
     pub fn new(base: &str) -> Client {
-        let agent = ureq::Agent::config_builder()
+        Self::with_token(base, None)
+    }
+
+    pub fn with_token(base: &str, token: Option<Token>) -> Client {
+        let base = base.trim_end_matches('/').to_owned();
+        let auth = token.as_ref().and_then(|t| BearerAuth::new(&base, t));
+        let mut builder = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(4)))
             .timeout_global(Some(Duration::from_secs(30)))
-            .build()
-            .into();
-        Client {
-            base: base.trim_end_matches('/').to_owned(),
-            agent,
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never);
+        if let Some(auth) = auth {
+            builder = builder.middleware(auth);
         }
+        let agent = builder.build().into();
+        Client { base, agent, token }
     }
 
     pub fn base(&self) -> &str {
         &self.base
+    }
+
+    pub fn token(&self) -> Option<&Token> {
+        self.token.as_ref()
     }
 
     /// The body and the `x-has-more` header of one `GET`.
