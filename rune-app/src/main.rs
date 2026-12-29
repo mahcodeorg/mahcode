@@ -93,7 +93,10 @@ fn main() {
     }
     let mut app_spec = spec("mahcode", ui::view);
     app_spec.poll = Some(ui::poll);
-    let app = App::new(app_spec);
+    let app = App::new(app_spec).chrome(rune::Chrome {
+        drag_regions: true,
+        ..rune::Chrome::DEFAULT
+    });
     let diff_handle = app.handle();
     state.diff_ui.connect_wake(move || {
         diff_handle.update(|state: &mut State, _| {
