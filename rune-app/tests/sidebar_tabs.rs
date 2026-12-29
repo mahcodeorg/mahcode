@@ -271,3 +271,53 @@ fn right_arrow_moves_to_the_next_tab_and_focuses_it() {
     assert_eq!(h.rt.state.sidebar.tab, Tab::Personal);
     assert_eq!(h.rt.presented_focus_key(), Some("sidebar-tab-personal"));
 }
+
+fn center_y(r: [f32; 4]) -> f32 {
+    r[1] + r[3] / 2.0
+}
+
+#[test]
+fn tab_labels_and_the_bots_dot_are_vertically_centred() {
+    for (name, view, active) in [
+        (
+            "sidebar_tabs_center_projects",
+            None,
+            "sidebar-tab-projects",
+        ),
+        ("sidebar_tabs_center_bots", Some("bots"), "sidebar-tab-bots"),
+        (
+            "sidebar_tabs_center_personal",
+            Some("personal"),
+            "sidebar-tab-personal",
+        ),
+    ] {
+        let mut h = Harness::new(name, view);
+        // An unread bot in another tab makes the Bots dots visible while Bots is inactive.
+        h.rt.update(|s, _| s.bots[0].unread = true);
+        h.settle();
+        for key in [
+            "sidebar-tab-projects",
+            "sidebar-tab-bots",
+            "sidebar-tab-personal",
+        ] {
+            let tab = h.rect(key);
+            let label = h.rect(&format!("{key}-label"));
+            assert!(
+                (center_y(label) - center_y(tab)).abs() <= 1.5,
+                "{key}: label centre {} vs tab centre {}",
+                center_y(label),
+                center_y(tab)
+            );
+        }
+        if active != "sidebar-tab-bots" {
+            let tab = h.rect("sidebar-tab-bots");
+            let dot = h.rect("sidebar-tab-bots-dot");
+            assert!(
+                (center_y(dot) - center_y(tab)).abs() <= 1.5,
+                "bots dot centre {} vs tab centre {}",
+                center_y(dot),
+                center_y(tab)
+            );
+        }
+    }
+}

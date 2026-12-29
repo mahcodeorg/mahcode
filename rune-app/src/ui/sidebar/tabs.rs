@@ -51,7 +51,8 @@ pub fn tabs(s: &State, theme: &Theme, maps: &SidebarMaps<'_>) -> El {
         .radius(8.0)
         .fill(theme.fg.alpha(0.06))
         .role("tablist")
-        .label("Sidebar view");
+        .label("Sidebar view")
+        .center_y();
     for idx in 0..VALUES.len() {
         let value = VALUES[idx];
         let selected = value == active;
@@ -64,6 +65,7 @@ pub fn tabs(s: &State, theme: &Theme, maps: &SidebarMaps<'_>) -> El {
             .px(10.0)
             .gap(6.0)
             .radius(radius::S)
+            .center_y()
             .role("tab")
             .checked(selected)
             .label(LABELS[idx])
@@ -92,6 +94,7 @@ pub fn tabs(s: &State, theme: &Theme, maps: &SidebarMaps<'_>) -> El {
             .on_press(move |st: &mut State| st.set_sidebar_tab(value))
             .child(
                 text(LABELS[idx])
+                    .key(format!("{}-label", KEYS[idx]))
                     .font(theme.text(size::TINY, 500.0))
                     .color(if selected { theme.fg } else { theme.muted }),
             );

@@ -233,6 +233,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool) -> El {
         .w_full()
         .min_w(0.0)
         .px(space::S)
+        .pt(space::S)
         .pb(space::M)
         .gap(space::S);
 
