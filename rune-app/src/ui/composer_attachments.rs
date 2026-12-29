@@ -139,7 +139,12 @@ fn preparing_chip(a: &ComposerAttachment, theme: &Theme) -> El {
         .border(1.0, theme.border)
         .fill(theme.raised)
         .center_y()
-        .child(kit::spinner_ring(theme, 16.0, theme.muted, !theme.avatar_motion))
+        .child(kit::spinner_ring(
+            theme,
+            16.0,
+            theme.muted,
+            !theme.avatar_motion,
+        ))
         .child(
             col().grow(1.0).min_w(0.0).child(name_row).child(
                 text("Preparing…")
