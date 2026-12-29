@@ -52,7 +52,10 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
         .key(format!("{}-hi", spec.key))
         .font(spec.font)
         .color(hi_color)
-        .single_line()
+        .truncate()
+        .w_frac(2.0)
+        .min_w(0.0)
+        .shrink_by(0.0)
         .looping(LoopSpec::slide(SHIMMER_SECS, [-1.0, 0.0], [1.5, 0.0]).easing(EASE_LINEAR));
     let window = row()
         .key(format!("{}-win", spec.key))

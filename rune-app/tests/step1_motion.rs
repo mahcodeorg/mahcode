@@ -216,6 +216,51 @@ fn shimmer_counter_slide_keeps_texts_aligned() {
 }
 
 #[test]
+fn shimmer_truncated_and_short_match_base_edge_and_width() {
+    fn view(words: &String, _: &mut Cx<String>) -> El {
+        let theme = Theme::new(true);
+        col().w(400.0).h(60.0).child(shimmer(
+            &theme,
+            Shimmer {
+                key: "sh".to_owned(),
+                font: theme.text(14.0, 550.0),
+                color: None,
+                highlight: None,
+                active: true,
+                reduced_motion: false,
+            },
+            words,
+        ))
+    }
+
+    let long_text = "Reading very long path segments across the workspace directory ".repeat(5);
+    assert!(long_text.len() >= 300);
+
+    for (label, words) in [
+        ("long", long_text),
+        ("short", "Aligned letters".to_owned()),
+    ] {
+        let mut rt = App::new(AppSpec::without_init("shim_w", (400.0, 60.0), view))
+            .init(move || words.clone())
+            .headless_runtime((400.0, 60.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        for step in 0..5 {
+            let (base_r, _) = rt.presented("sh-base").expect("shimmer base");
+            let (hi_r, _) = rt.presented("sh-hi").expect("shimmer highlight");
+            assert!(
+                (hi_r[0] - base_r[0]).abs() <= 0.5,
+                "{label} step {step}: left edge drifted: base={base_r:?} hi={hi_r:?}"
+            );
+            assert!(
+                (hi_r[2] - base_r[2]).abs() <= 0.5,
+                "{label} step {step}: width differed: base={base_r:?} hi={hi_r:?}"
+            );
+            tick(&mut rt, 0.44);
+        }
+    }
+}
+
+#[test]
 fn stage_in_drops_old_text_immediately_on_key_change() {
     fn view(step: &usize, _: &mut Cx<usize>) -> El {
         let theme = Theme::new(true);
