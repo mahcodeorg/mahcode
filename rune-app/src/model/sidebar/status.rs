@@ -45,8 +45,8 @@ impl SessionUiState {
     }
 }
 
-/// Derive a session's UI state:
-/// `needs-you > working > failed > done-unread > done > idle`.
+/// Derive a session's UI state, checked in the web's order:
+/// needs you, working, failed, unread, done, idle.
 pub fn session_ui_state(session: &Session, has_turns: bool) -> SessionUiState {
     if session.attention().is_some() {
         return SessionUiState::NeedsYou;
@@ -79,11 +79,12 @@ pub fn rollup_workspace_state(states: &[SessionUiState]) -> SessionUiState {
         .unwrap_or(SessionUiState::Idle)
 }
 
-/// Roll up directly from session records belonging to a workspace.
+/// Roll up directly from session records belonging to a workspace. As on the web, a read idle
+/// session counts as idle, not done.
 pub fn rollup_sessions_state(sessions: &[Session]) -> SessionUiState {
     let states: Vec<SessionUiState> = sessions
         .iter()
-        .map(|s| session_ui_state(s, s.message_count > 0 || s.last_message_at.is_some()))
+        .map(|s| session_ui_state(s, false))
         .collect();
     rollup_workspace_state(&states)
 }

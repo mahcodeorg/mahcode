@@ -38,6 +38,13 @@ pub fn expanded_key(workspace_id: &str) -> String {
     format!("more:{workspace_id}")
 }
 
+/// Letters before case, close to the web's `localeCompare`.
+pub fn by_name(a: &str, b: &str) -> Ordering {
+    a.to_lowercase()
+        .cmp(&b.to_lowercase())
+        .then_with(|| b.cmp(a))
+}
+
 /// Newest first; id settles ties.
 pub fn newest_first(a_created: &str, a_id: &str, b_created: &str, b_id: &str) -> Ordering {
     b_created.cmp(a_created).then_with(|| a_id.cmp(b_id))
@@ -70,7 +77,7 @@ fn compare_nodes(a: &WorkspaceNode, b: &WorkspaceNode, sort: &str) -> Ordering {
                     &b.workspace.id,
                 )
             }),
-        "name" => a.label.cmp(&b.label).then_with(|| {
+        "name" => by_name(&a.label, &b.label).then_with(|| {
             newest_first(
                 &a.workspace.created_at,
                 &a.workspace.id,
@@ -194,7 +201,10 @@ pub fn build_sidebar_tree(
 
     let mut sessions_by_ws: HashMap<&str, Vec<Session>> = HashMap::new();
     for s in sessions {
-        if s.hidden || bot_session_ids.contains(s.id.as_str()) {
+        // Subagents, and sessions a bot runs unless it shows them, are not listed.
+        let hidden =
+            s.hidden == Some(true) || (s.owner_session_id.is_some() && s.hidden != Some(false));
+        if hidden || s.parent_session_id.is_some() || bot_session_ids.contains(s.id.as_str()) {
             continue;
         }
         if !prefs.show_archived && s.archived_at.is_some() {
@@ -350,7 +360,7 @@ pub fn build_sidebar_tree(
     let compare_projects = |a: &Project, b: &Project| {
         let ao = a.sort_order.unwrap_or(i64::MAX);
         let bo = b.sort_order.unwrap_or(i64::MAX);
-        ao.cmp(&bo).then_with(|| a.name.cmp(&b.name))
+        ao.cmp(&bo).then_with(|| by_name(&a.name, &b.name))
     };
 
     let mut children_by_project_parent: HashMap<&str, Vec<&Project>> = HashMap::new();

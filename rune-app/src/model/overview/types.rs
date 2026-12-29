@@ -18,7 +18,6 @@ where
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct BotDetails {
-    pub selected_model: Option<String>,
     pub context_tokens: Option<u64>,
     pub auto_compact_tokens: Option<u64>,
     #[serde(deserialize_with = "nullable")]
@@ -77,8 +76,8 @@ pub struct Session {
     pub project_id: String,
     pub parent_session_id: Option<String>,
     pub workspace_id: Option<String>,
-    #[serde(deserialize_with = "nullable")]
-    pub hidden: bool,
+    /// Unset for an owned session means hidden, as on the web.
+    pub hidden: Option<bool>,
     pub pinned_at: Option<String>,
     pub last_message_at: Option<String>,
     pub status_changed_at: Option<String>,

@@ -40,7 +40,7 @@ fn session(id: &str, ws_id: &str, hidden: bool, archived: bool, pinned: bool) ->
     Session {
         id: id.into(),
         workspace_id: Some(ws_id.into()),
-        hidden,
+        hidden: hidden.then_some(true),
         archived_at: archived.then(|| "2026-12-02T00:00:00Z".into()),
         pinned_at: pinned.then(|| "2026-12-02T00:00:00Z".into()),
         created_at: "2026-12-01T00:00:00Z".into(),
