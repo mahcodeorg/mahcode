@@ -9,7 +9,7 @@ use mahcode_app::model::sidebar::api::{Data, Want};
 use mahcode_app::model::sidebar::types::{Project, Workspace, WorkspaceKind};
 use mahcode_app::model::types::Bot;
 use mahcode_app::ui::{self, State};
-use rune::{Env, Runtime};
+use rune::{Env, Ime, Runtime};
 
 fn synthetic_state(projects: usize, bots: usize, sessions: usize) -> State {
     let (tx, _rx) = mpsc::channel();
@@ -138,4 +138,71 @@ fn folding_and_selecting_work_in_runtime() {
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.managed.as_deref(), Some("sess-001"));
     assert_eq!(rt.state.chat_id().as_deref(), Some("sess-001"));
+}
+
+/// Times of the frames that do real work; run with `--nocapture` to read them.
+#[test]
+fn large_sidebar_frames_after_changes() {
+    let state = synthetic_state(60, 100, 500);
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 900.0), Env::new(true, 1.0));
+    let run = |rt: &mut Runtime<State>, frames: usize| {
+        let mut worst = std::time::Duration::ZERO;
+        let mut total = std::time::Duration::ZERO;
+        for _ in 0..frames {
+            let t = Instant::now();
+            rt.frame(1.0 / 60.0);
+            worst = worst.max(t.elapsed());
+            total += t.elapsed();
+        }
+        (total / frames as u32, worst)
+    };
+    run(&mut rt, 90);
+
+    let mut sessions = rt
+        .state
+        .overview
+        .store
+        .sessions()
+        .data
+        .unwrap_or_default()
+        .to_vec();
+    sessions[0].title = Some("Renamed".into());
+    let t = Instant::now();
+    rt.update(|s: &mut State, _| s.apply_sidebar(&Want::Sessions, Ok(Data::Sessions(sessions))));
+    rt.frame(1.0 / 60.0);
+    let data = t.elapsed();
+    run(&mut rt, 60);
+
+    let t = Instant::now();
+    rt.update(|s: &mut State, _| s.select("bot-000"));
+    rt.frame(1.0 / 60.0);
+    let select = t.elapsed();
+    run(&mut rt, 90);
+
+    rt.click("draft");
+    run(&mut rt, 30);
+    let mut typing = std::time::Duration::ZERO;
+    for _ in 0..20 {
+        let t = Instant::now();
+        rt.ime(Ime::Commit("a".into()));
+        rt.frame(1.0 / 60.0);
+        typing += t.elapsed() / 20;
+    }
+    assert_eq!(rt.state.draft.text.len(), 20);
+
+    rt.update(|s: &mut State, _| s.toggle_sidebar_fold("project:proj-00"));
+    let fold = run(&mut rt, 20);
+    run(&mut rt, 60);
+
+    let (x, y) = rt.find("sidebar-scroll").expect("the sidebar scrolls");
+    let mut scroll = (std::time::Duration::ZERO, std::time::Duration::ZERO);
+    for _ in 0..30 {
+        rt.wheel(x, y, -60.0);
+        let (mean, worst) = run(&mut rt, 1);
+        scroll = (scroll.0 + mean / 30, scroll.1.max(worst));
+    }
+    let idle = run(&mut rt, 30);
+    println!(
+        "new data {data:?}; select {select:?}; key press {typing:?}; fold (mean, worst) {fold:?}; scroll {scroll:?}; idle {idle:?}"
+    );
 }
