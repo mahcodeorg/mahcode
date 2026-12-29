@@ -53,6 +53,8 @@ pub struct Bot {
     /// The chat is being summarized for a model switch.
     #[serde(deserialize_with = "nullable")]
     pub summarizing: bool,
+    /// Snapshot of an active compaction/migration from `GET /api/bots`.
+    pub summary_progress: Option<super::compaction::SummaryProgressSnapshot>,
     #[serde(flatten)]
     pub details: super::overview::types::BotDetails,
 }

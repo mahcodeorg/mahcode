@@ -20,7 +20,14 @@ fn above(gap: Gap) -> f32 {
     }
 }
 
-pub fn view(s: &State, r: &Row, theme: &Theme, narrow: bool, today: NaiveDate) -> El {
+pub fn view(
+    s: &State,
+    r: &Row,
+    theme: &Theme,
+    narrow: bool,
+    today: NaiveDate,
+    reduced_motion: bool,
+) -> El {
     let open = s.expanded.contains(&r.key);
     let key = r.key.as_str();
     let body = match &r.kind {
@@ -43,7 +50,7 @@ pub fn view(s: &State, r: &Row, theme: &Theme, narrow: bool, today: NaiveDate) -
                 at,
                 *telegram,
                 delivery.as_ref(),
-                (compacting, since_ms),
+                (compacting, since_ms, reduced_motion),
             )
         }
         RowKind::Worker(report, at) => cards::worker(s, theme, key, report, at, open),
@@ -123,7 +130,7 @@ fn user(
     at: &str,
     telegram: bool,
     delivery: Option<&(String, Delivery)>,
-    (compacting, compacting_since_ms): (bool, Option<i64>),
+    (compacting, compacting_since_ms, reduced_motion): (bool, Option<i64>, bool),
 ) -> El {
     let prose = Prose {
         breaks: true,
@@ -147,7 +154,12 @@ fn user(
         ));
     }
     let below = match delivery {
-        Some((id, delivery)) => delivery_line(theme, id, delivery, compacting, compacting_since_ms),
+        Some((id, delivery)) => delivery_line(
+            theme,
+            id,
+            delivery,
+            (compacting, compacting_since_ms, reduced_motion),
+        ),
         None => foot.child(kit::stamp(theme, &time::clock(at))),
     };
     let bubble = match delivery {
@@ -169,8 +181,7 @@ fn delivery_line(
     theme: &Theme,
     id: &str,
     delivery: &Delivery,
-    compacting: bool,
-    compacting_since_ms: Option<i64>,
+    (compacting, compacting_since_ms, reduced_motion): (bool, Option<i64>, bool),
 ) -> El {
     let action = |name: &str, label: &str, run: fn(&mut State, &str)| {
         let id = id.to_owned();
@@ -200,7 +211,7 @@ fn delivery_line(
                 let mut status = row()
                     .gap(space::XS)
                     .center_y()
-                    .child(kit::spinner_ring(theme, 12.0, theme.accent, false))
+                    .child(kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion))
                     .child(
                         text("Sending after compaction")
                             .font(theme.text(size::SMALL - 1.0, 400.0))

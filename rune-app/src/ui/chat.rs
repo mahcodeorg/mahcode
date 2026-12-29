@@ -359,7 +359,7 @@ pub(super) fn body(
                 Cow::Borrowed(row.map_or("", |r| r.key.as_str()))
             },
             move |s: &State, i| match s.chats.get(&row_session).and_then(|c| c.rows.get(i)) {
-                Some(r) => transcript::view(s, r, &row_theme, narrow, today),
+                Some(r) => transcript::view(s, r, &row_theme, narrow, today, reduced_motion),
                 None => col(),
             },
         )
@@ -390,17 +390,8 @@ pub(super) fn body(
         content = content.child(row().w_full().pb(8.0).justify_center().child(older));
     }
     let bot = s.bots.iter().find(|b| b.session_id == target.session_id);
-    let has_working_row = chat.rows.iter().any(|r| {
-        matches!(
-            r.kind,
-            crate::model::rows::RowKind::Turn {
-                status: crate::model::rows::TurnStatus::Running,
-                ..
-            }
-        )
-    });
-    let show_compacting_line =
-        bot.is_some_and(|b| b.compacting && !b.summarizing) && !has_working_row;
+    // Point 2: never scan chat.rows at draw time; compaction shows even during a running turn.
+    let show_compacting_line = bot.is_some_and(|b| b.compacting && !b.summarizing);
     let activity = show_compacting_line.then(|| {
         let elapsed_ms = chat
             .summary_started_at_ms

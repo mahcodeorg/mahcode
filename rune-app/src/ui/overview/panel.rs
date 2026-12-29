@@ -4,7 +4,7 @@ use rune::{El, ScrollSpec, Tx, col};
 
 use super::super::kit::{self, Look, Theme, Tone, avatar, icons, space};
 use super::super::{State, sidebar};
-use super::{Place, WIDTH, compaction, context_view, lists, sections};
+use super::{Place, WIDTH, compaction, context_state, context_view, lists, sections};
 use crate::model::types::Bot;
 
 /// What the bot is doing, in the web's words.
@@ -73,36 +73,15 @@ fn profile(s: &State, bot: &Bot, theme: &Theme) -> El {
 
 fn working(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Vec<El> {
     let mut cards = Vec::new();
-    if bot.summarizing {
-        let chat = s.chats.get(&bot.session_id);
-        let stage = chat.map_or(kit::CondenseStage::Reading, |c| {
-            compaction::to_kit_stage(c.summary_progress.stage())
-        });
-        let elapsed = chat
-            .and_then(|c| c.summary_started_at_ms)
-            .map(|ms| (chrono::Utc::now().timestamp_millis() - ms).max(0));
-        cards.push(kit::summary_progress_card(
-            theme,
-            kit::SummaryProgressProps {
-                key: "overview-summarizing",
-                headline: "Summarizing the chat…",
-                stage,
-                elapsed_ms: elapsed,
-                words: chat.map_or(0, |c| c.summary_progress.words),
-                retry: None,
-                steps: kit::SUMMARY_STEPS,
-                hint: "For the new model",
-                footnote: "Messages wait until it is done.",
-                error: None,
-                reduced_motion,
-            },
-            None::<(&str, fn(&mut State))>,
-        ));
-    }
-    cards.push(context_view::update_card(s, bot, theme, reduced_motion));
-    if (bot.compacting && !bot.summarizing)
-        || s.overview.compaction_was_running.contains(&bot.session_id)
+    // Point 7: only push slots that are actually visible or closing so closed cards take 0 gap.
+    if s.overview.update_card.bot_id == bot.id
+        && s.overview.update_card.phase != context_state::UpdatePhase::Hidden
     {
+        cards.push(context_view::update_card(s, bot, theme, reduced_motion));
+    }
+    if bot.summarizing {
+        cards.push(compaction::summarizing_card(s, bot, theme, reduced_motion));
+    } else if bot.compacting || s.overview.compaction_was_running.contains(&bot.session_id) {
         cards.push(compaction::card(s, bot, theme, reduced_motion));
     }
     cards
@@ -165,7 +144,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, place: Place, reduced_motion: b
         .child(profile(s, bot, theme))
         .children(working(s, bot, theme, reduced_motion))
         .children(sections::access(s, bot, theme))
-        .child(sections::context(s, bot, theme))
+        .child(sections::context(s, bot, theme, reduced_motion))
         .children(sections::personal(s, bot, theme))
         .children(sections::bot_context(s, bot, theme))
         .child(sections::schedules(s, bot, theme))

@@ -101,7 +101,7 @@ pub fn access(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
 }
 
 /// Context use and the settings around compaction.
-pub fn context(s: &State, bot: &Bot, theme: &Theme) -> El {
+pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
     let details = &bot.details;
     let used = details.context_tokens.unwrap_or(0);
     let threshold = details.auto_compact_tokens.unwrap_or(0);
@@ -169,11 +169,26 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme) -> El {
             .on_press(move |s: &mut State| {
                 s.open_compaction_live_from(&session_id, Some("compact-now"))
             })
-            .child(kit::spinner_ring(theme, 12.0, theme.accent, false))
+            .child(kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion))
             .child(
                 rune::text("Compacting…")
                     .font(theme.text(kit::size::TINY, 500.0))
                     .color(theme.fg),
+            )
+    } else if bot.summarizing {
+        rune::row()
+            .key("compact-now")
+            .h(26.0)
+            .px(space::S)
+            .gap(space::XS + 2.0)
+            .center_y()
+            .radius(kit::radius::S)
+            .border(1.0, theme.hairline)
+            .child(kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion))
+            .child(
+                rune::text("Summarizing…")
+                    .font(theme.text(kit::size::TINY, 500.0))
+                    .color(theme.muted),
             )
     } else {
         kit::small_button(

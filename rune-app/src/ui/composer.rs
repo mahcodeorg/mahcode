@@ -12,11 +12,14 @@ pub(super) const BOX: &str = "composer-box";
 
 pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
     let compacting = bot.compacting && !bot.summarizing;
+    let summarizing = bot.summarizing;
     let running = s.running(&bot.session_id);
     let chat = s.chats.get(&bot.session_id);
     let stopping = chat.is_some_and(|c| c.stopping);
     let empty = s.draft.text.trim().is_empty();
-    let placeholder = if compacting {
+    let placeholder = if summarizing {
+        "Message sends after the summary".to_owned()
+    } else if compacting {
         "Message sends after compaction".to_owned()
     } else if running {
         format!("Add to what {} is doing", bot.name)
@@ -35,16 +38,16 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
         },
     );
     let (name, effort) = model_label::label(bot.selected_model.as_deref(), &s.models);
-    // Without a catalog, or while compacting, the model picker is disabled.
-    let choose =
-        (!s.choices.is_empty() && !bot.private && !compacting).then_some(State::open_picker);
+    // Without a catalog, or while compacting/summarizing, the model picker is disabled.
+    let choose = (!s.choices.is_empty() && !bot.private && !compacting && !summarizing)
+        .then_some(State::open_picker);
     let mut leading = vec![kit::model_label(theme, &name, effort, choose)];
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
         leading.push(kit::branch_label(theme, branch));
     }
-    // While the bot works (not compacting) the button stops it, until there is something to add.
-    // During compaction the button is always "Send".
-    let action = if running && empty && !compacting {
+    // While the bot works (not compacting/summarizing) the button stops it, until there is something to add.
+    // During compaction or model switch the button is always "Send".
+    let action = if running && empty && !compacting && !summarizing {
         kit::stop_button(theme, stopping, State::stop)
     } else {
         kit::send_button(

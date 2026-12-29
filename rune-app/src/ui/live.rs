@@ -506,11 +506,16 @@ impl State {
             }
             Event::CompactionStarted { session_id } => {
                 after.sessions = true;
+                let already_compacting = self
+                    .bots
+                    .iter()
+                    .find(|b| b.session_id == session_id)
+                    .is_some_and(|b| b.compacting);
                 self.overview
                     .compaction_was_running
                     .insert(session_id.clone());
                 if let Some(chat) = self.chats.get_mut(&session_id)
-                    && chat.summary_started_at_ms.is_none()
+                    && (!already_compacting || chat.summary_started_at_ms.is_none())
                 {
                     chat.summary_words = 0;
                     chat.summary_progress = crate::model::compaction::SummaryProgress::default();

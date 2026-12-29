@@ -362,6 +362,10 @@ pub struct State {
     pub link: Option<Box<dyn Fn(Command)>>,
     /// Looking at a chat in a focused window marks it read.
     pub marks_read: bool,
+    /// Bumped once per second by `ui::poll` while a live elapsed clock is visible.
+    pub clock_tick: u64,
+    /// Next `clock` value when the shared 1-second timer should fire (`None` when idle).
+    pub next_clock_at: Option<f64>,
     pub focused: bool,
     /// Drafts and unconfirmed messages are written to disk.
     pub persists: bool,
@@ -406,6 +410,8 @@ impl State {
             lost: false,
             link: None,
             marks_read: false,
+            clock_tick: 0,
+            next_clock_at: None,
             focused: false,
             persists: false,
             source_name,
@@ -724,10 +730,48 @@ impl State {
         self.bots = sort_by_order(&self.bots, &order, |b| b.id.as_str());
     }
 
+    /// Whether any visible elapsed clock needs the shared 1-second timer right now.
+    pub fn has_running_clock(&self) -> bool {
+        if let Some(bot) = self.bot()
+            && (bot.compacting || bot.summarizing || bot.running())
+        {
+            return true;
+        }
+        self.overview
+            .compaction_live
+            .as_ref()
+            .is_some_and(|ses| ses.live.as_ref().is_some_and(|l| l.active))
+    }
+
+    /// Hydrates compaction/migration elapsed start time, stage, and words from `GET /api/bots`.
+    pub(super) fn hydrate_summary_progress(&mut self) {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        for bot in &self.bots {
+            if !bot.compacting && !bot.summarizing {
+                continue;
+            }
+            if let Some(snap) = &bot.summary_progress {
+                let chat = self.chats.entry(bot.session_id.clone()).or_default();
+                chat.summary_progress =
+                    crate::model::compaction::SummaryProgress::from_snapshot(snap);
+                chat.summary_words = snap.words;
+                let elapsed_ms = if bot.compacting {
+                    snap.compaction_ms
+                } else {
+                    snap.migration_ms
+                };
+                if let Some(ms) = elapsed_ms {
+                    chat.summary_started_at_ms = Some(now_ms - ms.max(0));
+                }
+            }
+        }
+    }
+
     pub fn apply(&mut self, reply: Reply) {
         match reply {
             Reply::Bots(Ok(bots)) => {
                 self.bots = bots;
+                self.hydrate_summary_progress();
                 self.sort_bots();
                 self.forget_gone_bot_menu();
                 self.bots_loaded = true;

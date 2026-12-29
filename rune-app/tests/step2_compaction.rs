@@ -84,7 +84,9 @@ impl Harness {
         state.retry();
         loader::serve_pending(&mut state, &requests, &source);
         let env = Env::new(dark, 1.0);
-        let mut rt = App::new(AppSpec::without_init("step2", WIDE, ui::view))
+        let mut app_spec = AppSpec::without_init("step2", WIDE, ui::view);
+        app_spec.poll = Some(ui::poll);
+        let mut rt = App::new(app_spec)
             .init(move || state)
             .headless_runtime(WIDE, env);
         rt.frame(0.0);
@@ -148,7 +150,7 @@ fn stages_through_fake_event_stream_and_clears_on_complete() {
         "overview compaction card shown"
     );
     assert!(
-        h.rt.presented("overview-compaction-stage-s1-reading")
+        h.rt.presented("overview-compaction-s1-stage-reading")
             .is_some()
     );
 
@@ -160,7 +162,7 @@ fn stages_through_fake_event_stream_and_clears_on_complete() {
         words: None,
     });
     assert!(
-        h.rt.presented("overview-compaction-stage-s1-thinking")
+        h.rt.presented("overview-compaction-s1-stage-thinking")
             .is_some()
     );
 
@@ -172,7 +174,7 @@ fn stages_through_fake_event_stream_and_clears_on_complete() {
         words: Some(12),
     });
     assert!(
-        h.rt.presented("overview-compaction-stage-s1-writing")
+        h.rt.presented("overview-compaction-s1-stage-writing")
             .is_some()
     );
 
@@ -193,7 +195,7 @@ fn stages_through_fake_event_stream_and_clears_on_complete() {
         waiting: true,
     });
     assert!(
-        h.rt.presented("overview-compaction-stage-s1-waiting")
+        h.rt.presented("overview-compaction-s1-stage-waiting")
             .is_some()
     );
 
@@ -222,6 +224,7 @@ fn lost_connection_clears_compaction_and_reconnect_keeps_start_time() {
     // Simulate an already-running compaction from 10 seconds ago.
     let earlier_ms = chrono::Utc::now().timestamp_millis() - 10_000;
     h.rt.update(move |s, _| {
+        s.bots[0].compacting = true;
         s.chats.get_mut("s1").unwrap().summary_started_at_ms = Some(earlier_ms);
     });
     h.emit(Event::CompactionStarted {
@@ -384,6 +387,146 @@ fn line_card_and_button_open_dialog_and_escape_closes() {
             "Escape closed dialog opened by {opener}"
         );
     }
+}
+
+#[test]
+fn clock_timer_ticks_five_seconds_and_stops_when_idle() {
+    let mut h = Harness::new("s2_clock", 4, true);
+    h.select_bot("b1");
+    let rev_before = h.rt.state.chats["s1"].revision;
+    let tick_before = h.rt.state.clock_tick;
+
+    h.emit(Event::CompactionStarted {
+        session_id: "s1".into(),
+    });
+    assert!(h.rt.state.has_running_clock());
+    assert!(h.rt.state.next_clock_at.is_some());
+
+    // Advance 5.2 seconds with zero incoming events.
+    h.tick(5.2);
+    assert!(
+        h.rt.state.clock_tick >= tick_before + 5,
+        "expected >= 5 clock ticks, got {}",
+        h.rt.state.clock_tick - tick_before
+    );
+    assert_eq!(
+        h.rt.state.chats["s1"].revision, rev_before,
+        "1-second clock tick must never rebuild transcript rows"
+    );
+
+    // Complete -> timer stops and schedules no further wakeups.
+    h.emit(Event::CompactionCompleted {
+        session_id: "s1".into(),
+        summary: Some("done".into()),
+        tokens_after: Some(2000),
+        compacted_message_count: Some(1),
+    });
+    h.drain();
+    h.tick(0.5);
+    assert!(!h.rt.state.has_running_clock());
+    assert!(
+        h.rt.state.next_clock_at.is_none(),
+        "no wake-ups scheduled after compaction ends"
+    );
+}
+
+#[test]
+fn compaction_started_resets_after_failure_or_missed_end() {
+    let mut h = Harness::new("s2_reset", 2, true);
+    h.select_bot("b1");
+
+    // Stale data from a previous compaction whose end was missed (bot.compacting is false).
+    let stale_ms = chrono::Utc::now().timestamp_millis() - 120_000;
+    h.rt.update(move |s, _| {
+        let chat = s.chats.get_mut("s1").unwrap();
+        chat.summary_started_at_ms = Some(stale_ms);
+        chat.summary_words = 99;
+        chat.summary_progress.words = 99;
+        chat.summary_progress.writing = true;
+    });
+    assert!(!h.rt.state.bots[0].compacting);
+
+    h.emit(Event::CompactionStarted {
+        session_id: "s1".into(),
+    });
+    let started = h.rt.state.chats["s1"].summary_started_at_ms.unwrap();
+    assert!(
+        started > stale_ms + 60_000,
+        "fresh CompactionStarted must reset stale start time after missed end"
+    );
+    assert_eq!(h.rt.state.chats["s1"].summary_words, 0);
+    assert_eq!(h.rt.state.chats["s1"].summary_progress.words, 0);
+    assert!(!h.rt.state.chats["s1"].summary_progress.writing);
+}
+
+#[test]
+fn reconnect_and_mid_compaction_hydrate_real_json_elapsed() {
+    let mut h = Harness::new("s2_hydrate", 2, true);
+    h.select_bot("b1");
+
+    let bot: mahcode_app::model::types::Bot = serde_json::from_value(json!({
+        "id": "b1",
+        "session_id": "s1",
+        "name": "Gardener",
+        "description": "Looks after plants",
+        "icon": "avatar:201",
+        "status": "idle",
+        "compacting": true,
+        "summary_progress": {
+            "compaction_ms": 40_000,
+            "words": 64,
+            "writing": true,
+            "thinking": true,
+            "queued": false
+        }
+    }))
+    .expect("parse real daemon bot JSON");
+
+    h.rt.update(move |s, _| {
+        s.apply(mahcode_app::ui::Reply::Bots(Ok(vec![bot])));
+    });
+    h.rt.frame(1.0 / 60.0);
+
+    let chat = &h.rt.state.chats["s1"];
+    let elapsed_ms = chrono::Utc::now().timestamp_millis() - chat.summary_started_at_ms.unwrap();
+    assert!(
+        (39_000..=42_000).contains(&elapsed_ms),
+        "expected ~40s elapsed from daemon JSON, got {elapsed_ms}ms"
+    );
+    assert_eq!(chat.summary_progress.stage(), SummaryProgressStage::Writing);
+    assert_eq!(chat.summary_progress.words, 64);
+    assert!(h.rt.presented("overview-compaction-card").is_some());
+    assert!(h.rt.presented("activity-compaction").is_some());
+}
+
+#[test]
+fn overview_gaps_are_even_without_closed_placeholders() {
+    let mut h = Harness::new("s2_gaps", 2, true);
+    h.select_bot("b1");
+
+    // Zero cards open: gap between profile and context section.
+    let (prof_r, _) = h.rt.presented("overview-profile").expect("profile");
+    let (ctx_r, _) = h.rt.presented("section-context").expect("context");
+    let gap_none = ctx_r[1] - (prof_r[1] + prof_r[3]);
+
+    // Compaction card open: gap above card equals gap below card.
+    h.emit(Event::CompactionStarted {
+        session_id: "s1".into(),
+    });
+    let (prof_r2, _) = h.rt.presented("overview-profile").expect("profile 2");
+    let (card_r, _) = h.rt.presented("overview-compaction-slot-s1").expect("card");
+    let (ctx_r2, _) = h.rt.presented("section-context").expect("context 2");
+    let gap_above = card_r[1] - (prof_r2[1] + prof_r2[3]);
+    let gap_below = ctx_r2[1] - (card_r[1] + card_r[3]);
+
+    assert!(
+        (gap_above - gap_none).abs() < 1.5,
+        "gap above card ({gap_above}) should match idle gap ({gap_none})"
+    );
+    assert!(
+        (gap_above - gap_below).abs() < 1.5,
+        "gap above ({gap_above}) and below ({gap_below}) card should match"
+    );
 }
 
 #[test]

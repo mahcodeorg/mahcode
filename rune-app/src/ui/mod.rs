@@ -26,6 +26,9 @@ pub use state::{Attention, Chat, Reply, Request, State, Switch};
 /// Below this window width the list and the chat take turns.
 pub const NARROW: f32 = 700.0;
 
+/// Key for the shared 1-second elapsed-time timer.
+pub const CLOCK_WAKE: rune::WakeKey = rune::WakeKey::new(0x636c_6f63_6b31_u64);
+
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut dirty = s.expire_toast(clock, tx);
@@ -36,6 +39,30 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         s.overview.update_card.hide_at = Some(clock + overview::context_state::DONE_SECS);
     }
     dirty |= s.overview.update_card.tick(clock);
+
+    // One 1-second timer runs only while a running elapsed clock is on screen.
+    if s.has_running_clock() {
+        match s.next_clock_at {
+            Some(due) if clock >= due => {
+                s.clock_tick = s.clock_tick.wrapping_add(1);
+                let next = due + 1.0;
+                let next = if next <= clock { clock + 1.0 } else { next };
+                s.next_clock_at = Some(next);
+                tx.wake_at_key(CLOCK_WAKE, next);
+                dirty = true;
+            }
+            Some(due) => {
+                tx.wake_at_key(CLOCK_WAKE, due);
+            }
+            None => {
+                let next = clock + 1.0;
+                s.next_clock_at = Some(next);
+                tx.wake_at_key(CLOCK_WAKE, next);
+            }
+        }
+    } else {
+        s.next_clock_at = None;
+    }
     dirty
 }
 
