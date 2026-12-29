@@ -90,13 +90,28 @@ fn working(bot: &Bot, theme: &Theme) -> Option<El> {
 }
 
 pub fn view(s: &State, bot: &Bot, theme: &Theme, place: Place) -> El {
-    let mut actions = vec![kit::icon_button(
-        theme,
-        "overview-refresh",
-        &icons::REFRESH,
-        "Refresh bot overview",
-        State::overview_refresh,
-    )];
+    let settings_bot_id = bot.id.clone();
+    let mut actions = vec![
+        kit::icon_button(
+            theme,
+            "overview-settings",
+            &icons::SETTINGS,
+            "Bot settings",
+            move |s: &mut State| {
+                s.open_preferences(
+                    &settings_bot_id,
+                    crate::model::settings::SettingsPage::General,
+                );
+            },
+        ),
+        kit::icon_button(
+            theme,
+            "overview-refresh",
+            &icons::REFRESH,
+            "Refresh bot overview",
+            State::overview_refresh,
+        ),
+    ];
     let leading = (place == Place::Page).then(|| {
         kit::icon_button(
             theme,

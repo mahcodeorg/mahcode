@@ -7,6 +7,7 @@ pub mod kit;
 mod live;
 mod models;
 pub mod overview;
+pub mod preferences;
 mod send;
 mod sidebar;
 mod state;
@@ -87,7 +88,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(sidebar::view(s, &theme, false))
             .child(centre)
     };
-    let mut root = root.child(body).children(overview::dialogs(s, &theme));
+    let mut root = root
+        .child(body)
+        .children(overview::dialogs(s, &theme))
+        .children(preferences::view(s, &theme, width, height));
     if let Some(bot) = s.bot().filter(|_| s.picker.open) {
         // The picker is as wide as the message box it hangs from.
         let mut chat_width = width;

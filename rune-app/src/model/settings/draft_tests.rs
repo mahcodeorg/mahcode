@@ -49,6 +49,12 @@ fn clean_draft_produces_empty_patch() {
     assert!(!draft.is_dirty());
     assert!(!draft.can_save());
     assert_eq!(draft.patch_json(), json!({}));
+
+    let mut null_tokens_bot = sample_bot(false);
+    null_tokens_bot.details.auto_compact_tokens = None;
+    let null_draft = BotDraft::from_bot(&null_tokens_bot);
+    assert!(!null_draft.is_dirty());
+    assert_eq!(null_draft.patch_json(), json!({}));
 }
 
 #[test]

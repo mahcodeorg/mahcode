@@ -155,6 +155,9 @@ pub struct BotDraft {
     pub compactor_model: Option<String>,
     pub utility: String,
     pub auto_compact_tokens: u64,
+    /// True once the user moves the threshold slider; prevents `None` -> default 300k from making
+    /// an untouched bot look dirty on open.
+    pub auto_compact_edited: bool,
     pub auto_compact_on_idle: bool,
     pub context_enabled: bool,
     pub quota_resume_enabled: bool,
@@ -214,6 +217,7 @@ impl BotDraft {
             compactor_model: bot.details.compactor_model.clone(),
             utility,
             auto_compact_tokens: tokens,
+            auto_compact_edited: false,
             auto_compact_on_idle: bot.details.auto_compact_on_idle,
             context_enabled: bot.details.context_enabled,
             quota_resume_enabled: bot.details.quota_resume_enabled.unwrap_or(false),
@@ -309,7 +313,9 @@ impl BotDraft {
         }
 
         let norm_tokens = (self.auto_compact_tokens > 0).then_some(self.auto_compact_tokens);
-        if norm_tokens != self.saved_auto_compact_tokens {
+        if (self.auto_compact_edited || self.saved_auto_compact_tokens.is_some())
+            && norm_tokens != self.saved_auto_compact_tokens
+        {
             map.insert(
                 "auto_compact_tokens".into(),
                 match norm_tokens {
@@ -428,8 +434,7 @@ impl BotDraft {
         sync_field!(saved_compactor_model, compactor_model);
         sync_field!(saved_utility, utility);
 
-        let cur_tokens = (self.auto_compact_tokens > 0).then_some(self.auto_compact_tokens);
-        if cur_tokens == self.saved_auto_compact_tokens {
+        if !self.auto_compact_edited {
             self.auto_compact_tokens = fresh
                 .saved_auto_compact_tokens
                 .unwrap_or_else(|| snap_auto_compact_tokens(None));
