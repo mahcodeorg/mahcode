@@ -147,6 +147,7 @@ fn decode_strip(slug: &'static str, bytes: &[u8]) {
     }
     let frame_count = (width / FRAME).max(1);
     let step = FRAME / KEPT;
+    let corner_r = KEPT as f32 * 0.28;
     DECODED.with_borrow_mut(|cache| {
         for frame in 0..frame_count {
             let left = (frame * FRAME).min(width - FRAME);
@@ -162,7 +163,12 @@ fn decode_strip(slug: &'static str, bytes: &[u8]) {
                             }
                         }
                     }
-                    out.extend(sum.map(|v| (v / (step * step) as u32) as u8));
+                    let mut rgba = sum.map(|v| (v / (step * step) as u32) as u8);
+                    let mask = rounded_corner_alpha(x, y, KEPT, corner_r);
+                    if mask < 1.0 {
+                        rgba[3] = (f32::from(rgba[3]) * mask).round() as u8;
+                    }
+                    out.extend(rgba);
                 }
             }
             cache.insert(
@@ -171,6 +177,19 @@ fn decode_strip(slug: &'static str, bytes: &[u8]) {
             );
         }
     });
+}
+
+fn rounded_corner_alpha(x: usize, y: usize, side: usize, radius: f32) -> f32 {
+    let px = x as f32 + 0.5;
+    let py = y as f32 + 0.5;
+    let s = side as f32;
+    let dx = (radius - px).max(px - (s - radius)).max(0.0);
+    let dy = (radius - py).max(py - (s - radius)).max(0.0);
+    if dx == 0.0 || dy == 0.0 {
+        return 1.0;
+    }
+    let dist = (dx * dx + dy * dy).sqrt();
+    (radius + 0.5 - dist).clamp(0.0, 1.0)
 }
 
 thread_local! {

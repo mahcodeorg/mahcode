@@ -18,8 +18,8 @@ const STAGGER_SECS: f64 = 0.47;
 const STEP_END: Easing = Easing::Steps(1, StepPosition::End);
 const EASE_IN_OUT: Easing = Easing::EASE_IN_OUT;
 const MOTION_FPS: f32 = 15.0;
-const BLINK_FPS: f32 = 12.0;
-const GLANCE_FPS: f32 = 4.0;
+const BLINK_FPS: f32 = 15.0;
+const GLANCE_FPS: f32 = 5.0;
 
 const IDLE_BREATHE_SECS: f64 = 3.2;
 const IDLE_BLINK_SECS: f64 = 10.0;
@@ -34,14 +34,10 @@ const SLEEPY_BLINK_SECS: f64 = 7.0;
 const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 
 const IDLE_BREATHE: &[Beat] = &[
-    Beat::new(0.0).translate(0.0, 0.0).scale(1.0),
-    Beat::new(1.6)
-        .translate(0.0, -2.5)
-        .scale(1.005)
-        .easing(EASE_IN_OUT),
+    Beat::new(0.0).translate(0.0, 0.0),
+    Beat::new(1.6).translate(0.0, -2.5).easing(EASE_IN_OUT),
     Beat::new(IDLE_BREATHE_SECS)
         .translate(0.0, 0.0)
-        .scale(1.0)
         .easing(EASE_IN_OUT),
 ];
 
@@ -280,9 +276,20 @@ pub fn ring(theme: &Theme, kind: Ring, key: impl Into<String>, radius: f32, inne
 
 fn stagger_delay(index: usize, period: f64) -> f64 {
     if period <= 0.0 {
+        return 0.0;
+    }
+    let fps = f64::from(MOTION_FPS);
+    let raw_ticks = ((index as f64 * STAGGER_SECS) * fps).round() as u64;
+    let period_ticks = (period * fps).round() as u64;
+    let delay_ticks = if period_ticks > 0 {
+        raw_ticks % period_ticks
+    } else {
+        0
+    };
+    if delay_ticks == 0 {
         0.0
     } else {
-        (index as f64 * STAGGER_SECS) % period
+        (delay_ticks as f64) / fps
     }
 }
 
@@ -320,7 +327,6 @@ fn sprite_stage(size: f32, radius: f32, children: Vec<El>) -> El {
     el().size(size, size)
         .shrink_by(0.0)
         .radius(radius)
-        .clip_rounded(radius)
         .fill(sprite_bg())
         .child(
             el().absolute(offset, offset)
@@ -398,26 +404,20 @@ pub fn living(
                     idle_children.push(g);
                 }
             }
-            let mut idle_layer = motion_layer(
+            let idle_layer = motion_layer(
                 "av-idle",
                 IDLE_BREATHE,
                 stagger_delay(index, IDLE_BREATHE_SECS),
                 MOTION_FPS,
                 idle_children,
             );
-            if hover_happy {
-                idle_layer = idle_layer.group_opacity(1.0, 0.0);
-            }
             layers.push(idle_layer);
 
             if hover_happy
                 && let Some(happy_face) =
                     frame_el("av-happy-face", slug, bytes, Mood::Happy as usize)
             {
-                let happy_layer =
-                    motion_layer("av-happy", HAPPY_BOUNCE, 0.0, MOTION_FPS, vec![happy_face])
-                        .group_opacity(0.0, 1.0);
-                layers.push(happy_layer);
+                layers.push(happy_face.group_opacity(0.0, 1.0));
             }
         }
         Mood::Thinking => {
@@ -533,13 +533,10 @@ pub fn picker(
     }
     let mut layers = Vec::new();
     if let Some(still) = frame_el("av-still", slug, bytes, Mood::Idle as usize) {
-        layers.push(still.group_opacity(1.0, 0.0));
+        layers.push(still);
     }
     if let Some(happy) = frame_el("av-happy-face", slug, bytes, Mood::Happy as usize) {
-        layers.push(
-            motion_layer("av-happy", HAPPY_BOUNCE, 0.0, MOTION_FPS, vec![happy])
-                .group_opacity(0.0, 1.0),
-        );
+        layers.push(happy.group_opacity(0.0, 1.0));
     }
     sprite_stage(size, radius, layers)
 }

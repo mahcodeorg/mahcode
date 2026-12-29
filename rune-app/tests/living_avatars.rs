@@ -263,3 +263,93 @@ fn rings_animate_when_enabled_and_stop_under_reduced_motion() {
         );
     }
 }
+
+#[test]
+fn idle_avatars_avoid_layers_whole_window_damage_and_cap_fps() {
+    #[derive(Clone, Copy)]
+    struct St;
+    fn view(_: &St, _: &mut Cx<St>) -> El {
+        let theme = Theme::new(true);
+        let mut rows = col().w(320.0).gap(4.0);
+        for i in 0..19 {
+            let icon: &'static str = Box::leak(format!("avatar:{}", 200 + i).into_boxed_str());
+            let av = avatar::view(
+                avatar::Face {
+                    name: "Bot",
+                    icon,
+                    color: "purple",
+                    mood: avatar::Mood::Idle,
+                },
+                28.0,
+                &theme,
+            );
+            let child = match i {
+                0 => avatar::ring(&theme, avatar::Ring::Compacting, "r0", 8.0, av),
+                1 => avatar::ring(&theme, avatar::Ring::Attention, "r1", 8.0, av),
+                2 => avatar::ring(&theme, avatar::Ring::Unread, "r2", 8.0, av),
+                _ => av,
+            };
+            rows = rows.child(
+                row()
+                    .key(format!("bot-row-{i}"))
+                    .w_full()
+                    .h(34.0)
+                    .hover_group()
+                    .child(child),
+            );
+        }
+        col()
+            .w(320.0)
+            .h(900.0)
+            .scroll(rune::ScrollSpec::default())
+            .child(rows)
+    }
+
+    rune_runtime::runtime::paint::spatial::with_spatial_nodes_enabled(true, || {
+        let mut rt = App::new(AppSpec::without_init("idle19", (320.0, 900.0), view))
+            .init(|| St)
+            .headless_runtime((320.0, 900.0), Env::new(true, 1.0));
+        rt.set_paint_keep_copies(true);
+        rt.frame(0.0);
+
+        // Simulate a 60 Hz display for 10 seconds: only draw on vsyncs where `wake_deadline` is due.
+        let mut drawn_frames = 0usize;
+        let secs = 10.0;
+        let vsyncs = (secs * 60.0) as usize;
+        for tick_idx in 1..=vsyncs {
+            let t_vsync = tick_idx as f64 / 60.0;
+            let Some(deadline) = rt.wake_deadline() else {
+                continue;
+            };
+            if deadline > t_vsync + 1e-9 {
+                continue;
+            }
+            let dt = t_vsync - rt.clock();
+            rt.frame(dt);
+            drawn_frames += 1;
+            assert!(
+                !rt.has_layer_effects_in_chunks(),
+                "idle avatars must not draw layers (t={:.3})",
+                rt.clock()
+            );
+            let hints = rt
+                .damage_hints()
+                .expect("idle avatars must keep spatial damage_hints valid");
+            assert!(
+                hints.full_reason.is_none(),
+                "idle avatars must not cause whole-window damage: {:?}",
+                hints.full_reason
+            );
+            assert!(
+                !rt.animating(),
+                "idle avatars must not keep animating/settle-pace active: {:?}",
+                rt.animating_reasons()
+            );
+        }
+        let fps = drawn_frames as f64 / secs;
+        assert!(
+            fps <= 15.0 + 1e-6,
+            "requested fps at rest must be <= 15.0, got {fps:.2} ({drawn_frames} frames in {secs}s)"
+        );
+    });
+}
