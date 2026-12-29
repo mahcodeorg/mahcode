@@ -13,6 +13,7 @@ use crate::ui::State;
 use crate::ui::kit::{self, Confirm, Look, Theme, Tone, icons, radius, size, space};
 use crate::ui::time;
 
+pub(in crate::ui) use editor::open as open_editor;
 pub use editor::{ScheduleEditor, ScheduleMenu, overlays};
 
 pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {

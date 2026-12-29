@@ -148,7 +148,7 @@ pub(super) fn editor_mut(s: &mut State) -> &mut ScheduleEditor {
     editor.expect("the editor's fields only exist while it is open")
 }
 
-pub(super) fn open(s: &mut State, editing: Option<&Automation>) {
+pub(in crate::ui) fn open(s: &mut State, editing: Option<&Automation>) {
     if let Some(ses) = s.preferences.session.as_mut() {
         ses.schedules.editor = Some(ScheduleEditor::new(editing, &zoned::local_zone()));
     }

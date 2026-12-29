@@ -6,7 +6,6 @@ use rune::{El, col, row};
 
 use super::super::State;
 use super::super::kit::{self, Head, Look, Theme, Tone, icons, size, space};
-use super::panel::head_button;
 use crate::model::overview::api::Want;
 use crate::model::overview::store::Section;
 use crate::model::overview::text::{self, plural};
@@ -393,160 +392,203 @@ pub fn bot_context(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
         return None;
     }
     let data = s.overview.store.context(&bot.id);
-    let note = data
-        .data
-        .filter(|c| c.updating)
-        .map(|_| ("Updating…".to_owned(), theme.accent));
-    let body = loaded(
-        theme,
-        "bot-context",
-        &data,
-        Want::Context(bot.id.clone()),
-        |context| {
-            let active = context
-                .items
-                .iter()
-                .filter(|i| i.status == "active")
-                .count() as u64;
-            let updated = context.updated_at.and_then(text::from_ms).map_or_else(
-                || "never updated".to_owned(),
-                |at| format!("updated {}", text::ago(at, Utc::now())),
-            );
-            let mut body = col().w_full().gap(space::XS).child(kit::note(
-                theme,
-                &format!("{} · {updated}", plural(active, "active item")),
-                theme.chat_fg,
-            ));
-            if context.building {
-                let mut words =
-                    "Reading history for the first time. The bot gets the page when done."
-                        .to_owned();
-                if let (Some(read), Some(total @ 1..)) =
-                    (context.read_messages, context.total_messages)
-                {
-                    words.push_str(&format!(
-                        " Read {read} of {} ({}%).",
-                        plural(total, "message"),
-                        read * 100 / total
-                    ));
-                }
-                body = body.child(kit::note(theme, &words, theme.accent));
-            }
-            if !context.updating && context.pending_messages > 0 {
-                body = body.child(kit::note(
-                    theme,
-                    &format!(
-                        "{} not processed yet",
-                        plural(context.pending_messages, "new message")
-                    ),
-                    theme.faint,
+    let updating = data.data.is_some_and(|c| c.updating);
+    let failure = if updating {
+        data.error
+    } else {
+        data.data.and_then(|c| c.last_error.as_deref()).or(data.error)
+    };
+    let mut header = row()
+        .w_full()
+        .gap(space::S)
+        .center_y()
+        .child(icons::view(&icons::BOOK, 14.0, theme.muted))
+        .child(
+            rune::text("BOT CONTEXT")
+                .font(theme.text(size::TINY, 650.0))
+                .color(theme.muted)
+                .shrink_by(0.0),
+        );
+    if updating {
+        header = header.child(
+            rune::text("Updating…")
+                .font(theme.text(size::TINY, 500.0))
+                .color(theme.accent)
+                .shrink_by(0.0),
+        );
+    }
+    header = header
+        .child(rune::el().grow(1.0))
+        .child(icons::view(&icons::CHEVRON_RIGHT, 13.0, theme.faint));
+    let summary = if let Some(context) = data.data {
+        let active = context
+            .items
+            .iter()
+            .filter(|i| i.status == "active")
+            .count() as u64;
+        let updated = context.updated_at.and_then(text::from_ms).map_or_else(
+            || "never updated".to_owned(),
+            |at| format!("updated {}", text::ago(at, Utc::now())),
+        );
+        (
+            format!("{} · {updated}", plural(active, "active item")),
+            theme.muted,
+        )
+    } else if data.error.is_some() {
+        ("Unavailable".to_owned(), theme.muted)
+    } else {
+        ("Loading…".to_owned(), theme.faint)
+    };
+    let mut inner = col()
+        .w_full()
+        .gap(2.0)
+        .child(header)
+        .child(
+            rune::text(summary.0)
+                .font(theme.text(size::SMALL, 400.0))
+                .color(summary.1)
+                .truncate()
+                .w_full(),
+        );
+    if let Some(context) = data.data {
+        if context.building {
+            let mut words =
+                "Reading history for the first time. The bot gets the page when done.".to_owned();
+            if let (Some(read), Some(total @ 1..)) = (context.read_messages, context.total_messages)
+            {
+                words.push_str(&format!(
+                    " Read {read} of {} ({}%).",
+                    plural(total, "message"),
+                    read * 100 / total
                 ));
             }
-            if let Some(failure) = &context.last_error {
-                body = body.child(kit::note(theme, failure, theme.danger).max_lines(2));
-            }
-            body
-        },
-    );
+            inner = inner.child(kit::note(theme, &words, theme.accent));
+        }
+        if !context.updating && context.pending_messages > 0 {
+            inner = inner.child(
+                rune::text(format!(
+                    "{} not processed yet",
+                    plural(context.pending_messages, "new message")
+                ))
+                .font(theme.text(size::TINY, 450.0))
+                .color(theme.faint)
+                .truncate()
+                .w_full(),
+            );
+        }
+    }
+    if let Some(err) = failure {
+        inner = inner.child(
+            rune::text(err.to_owned())
+                .font(theme.text(size::TINY, 450.0))
+                .color(theme.danger)
+                .wrap()
+                .max_lines(2)
+                .w_full(),
+        );
+    }
     let open_bot_id = bot.id.clone();
-    let clickable_body = kit::focusable(col(), theme)
-        .key("open-bot-context")
-        .w_full()
-        .gap(space::XS)
-        .radius(kit::radius::S)
-        .hover_fill(theme.fg.alpha(0.04))
-        .role("button")
-        .label("Open Bot Context")
-        .on_press(move |s: &mut State| s.open_bot_context(&open_bot_id))
-        .child(body);
-    let open_btn_id = bot.id.clone();
-    let open_action = head_button(theme, "bot-context-open", "Open", move |s: &mut State| {
-        s.open_bot_context(&open_btn_id);
-    });
-    Some(section(
-        s,
-        theme,
-        "botcontext",
-        Head {
-            icon: &icons::BOOK,
-            title: "Bot Context",
-            count: None,
-            note,
-            summary: None,
-        },
-        Some(open_action),
-        clickable_body,
-    ))
+    Some(
+        kit::focusable(col(), theme)
+            .key("open-bot-context")
+            .w_full()
+            .px(4.0)
+            .py(4.0)
+            .radius(kit::radius::S)
+            .hover_fill(theme.fg.alpha(0.05))
+            .role("button")
+            .label("Open Bot Context")
+            .on_press(move |s: &mut State| s.open_bot_context(&open_bot_id))
+            .child(inner),
+    )
 }
 
 pub fn schedules(s: &State, bot: &Bot, theme: &Theme) -> El {
     let data = s.overview.store.schedules(&bot.id);
-    let count = data.data.map(|list| {
-        let tone = if list.is_empty() {
-            Tone::Neutral
-        } else {
-            Tone::Success
-        };
-        (list.len().to_string(), tone)
-    });
-    let body = loaded(
-        theme,
-        "schedules",
-        &data,
-        Want::Schedules(bot.id.clone()),
-        |list| {
+    let (pill_label, pill_tone) = match data.data {
+        Some(list) => (
+            list.len().to_string(),
             if list.is_empty() {
-                return kit::note(theme, "No schedules yet.", theme.faint);
-            }
-            let now = Utc::now();
-            let mut body = col().w_full().gap(space::S);
-            for auto in list {
-                let next = auto.next_run_at.as_deref().map_or_else(
-                    || "unscheduled".to_owned(),
-                    |at| text::parse_time(at).map_or_else(|| at.to_owned(), text::date_time),
-                );
-                let last = auto.last_run.as_ref().map(|run| {
-                    let tone = match run.status.as_str() {
-                        "succeeded" => Tone::Success,
-                        "failed" => Tone::Danger,
-                        "running" => Tone::Accent,
-                        _ => Tone::Neutral,
-                    };
-                    let when = text::parse_time(&run.started_at)
-                        .map_or_else(String::new, |at| format!(" {}", text::ago(at, now)));
-                    (format!("last {}{when}", run.status), tone)
-                });
-                body = body.child(kit::schedule(
-                    theme,
-                    &format!("schedule-{}", auto.id),
-                    kit::Schedule {
-                        name: &auto.name,
-                        on: auto.enabled,
-                        words: &text::schedule_words(&auto.schedule_description),
-                        detail: &text::schedule_detail(&auto.schedule),
-                        next: format!("Next: {next}"),
-                        last,
-                        prompt: auto.prompt.trim(),
-                    },
-                ));
-            }
-            body
-        },
-    );
-    section(
-        s,
-        theme,
-        "schedules",
-        Head {
-            icon: &icons::CALENDAR,
-            title: "Schedules",
-            count,
-            note: None,
-            summary: None,
-        },
-        None,
-        body,
-    )
+                Tone::Neutral
+            } else {
+                Tone::Success
+            },
+        ),
+        None if data.error.is_some() => ("!".to_owned(), Tone::Danger),
+        None => ("…".to_owned(), Tone::Neutral),
+    };
+    let chevron_color = if s.overview.schedules_hovered {
+        theme.faint
+    } else {
+        rune::Color::TRANSPARENT
+    };
+    let open_id = bot.id.clone();
+    let main_btn = kit::focusable(row(), theme)
+        .key("overview-schedules")
+        .grow(1.0)
+        .min_w(0.0)
+        .h(28.0)
+        .px(4.0)
+        .gap(space::S)
+        .center_y()
+        .radius(kit::radius::S)
+        .hover_fill(theme.fg.alpha(0.05))
+        .on_hover_change(|s: &mut State, hovered, _| {
+            s.overview.schedules_hovered = hovered;
+        })
+        .role("button")
+        .label("Schedules")
+        .help("Manage schedules in Bot settings")
+        .on_press(move |s: &mut State| {
+            s.open_preferences(&open_id, crate::model::settings::SettingsPage::Schedules);
+        })
+        .child(icons::view(&icons::CALENDAR, 14.0, theme.muted))
+        .child(
+            rune::text("SCHEDULES")
+                .font(theme.text(size::TINY, 650.0))
+                .color(theme.muted)
+                .shrink_by(0.0),
+        )
+        .child(kit::count_pill(theme, pill_tone, &pill_label))
+        .child(rune::el().grow(1.0))
+        .child(icons::view(&icons::CHEVRON_RIGHT, 13.0, chevron_color));
+    let add_id = bot.id.clone();
+    let add_btn = kit::focusable(row(), theme)
+        .key("overview-schedules-add")
+        .h(24.0)
+        .px(6.0)
+        .shrink_by(0.0)
+        .gap(3.0)
+        .center_y()
+        .radius(kit::radius::S)
+        .hover_fill(theme.fg.alpha(0.05))
+        .role("button")
+        .label("Add schedule")
+        .on_press(move |s: &mut State| {
+            s.open_preferences(&add_id, crate::model::settings::SettingsPage::Schedules);
+            crate::ui::preferences::schedules::open_editor(s, None);
+        })
+        .child(icons::view(&icons::PLUS, 12.0, theme.accent))
+        .child(
+            rune::text("Add")
+                .font(theme.text(size::TINY, 500.0))
+                .color(theme.accent)
+                .shrink_by(0.0),
+        );
+    let mut block = col()
+        .w_full()
+        .gap(2.0)
+        .child(row().w_full().gap(4.0).center_y().child(main_btn).child(add_btn));
+    if let Some(error) = data.error {
+        let retry = Want::Schedules(bot.id.clone());
+        block = block.child(kit::error(
+            theme,
+            "schedules-error",
+            error,
+            Some(move |s: &mut State| s.request(retry.clone())),
+        ));
+    }
+    block
 }
 
 /// Nothing while the mailbox is off.
@@ -560,13 +602,32 @@ pub fn mailbox(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
         None => {
             let error = data.error?;
             let retry = Want::Mailbox(bot.id.clone());
-            let body = kit::error(
-                theme,
-                "mailbox-error",
-                error,
-                Some(move |s: &mut State| s.request(retry.clone())),
+            return Some(
+                col()
+                    .w_full()
+                    .gap(2.0)
+                    .child(
+                        row()
+                            .w_full()
+                            .h(28.0)
+                            .px(4.0)
+                            .gap(space::S)
+                            .center_y()
+                            .child(icons::view(&icons::MAIL, 14.0, theme.muted))
+                            .child(
+                                rune::text("AGENT MAILBOX")
+                                    .font(theme.text(size::TINY, 650.0))
+                                    .color(theme.muted)
+                                    .shrink_by(0.0),
+                            ),
+                    )
+                    .child(kit::error(
+                        theme,
+                        "mailbox-error",
+                        error,
+                        Some(move |s: &mut State| s.request(retry.clone())),
+                    )),
             );
-            return Some(section(s, theme, "mailbox", mailbox_head(None), None, body));
         }
     };
     let mailbox = info.mailbox.as_ref().filter(|m| m.enabled)?;
@@ -605,52 +666,102 @@ pub fn mailbox(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             text::change_time(at, now)
         ));
     }
-    let mut body = col()
-        .w_full()
-        .gap(space::XS)
-        .child(kit::chip(theme, &mailbox.file))
+    let status_text = if let Some((about, said, false)) = &s.overview.said
+        && about == &bot.id
+        && !said.is_empty()
+    {
+        said.clone()
+    } else {
+        words.clone()
+    };
+    let help_text = if status_text != words {
+        status_text.clone()
+    } else {
+        format!("{}\n{}", mailbox.file, words)
+    };
+    let open_id = bot.id.clone();
+    let main_btn = kit::focusable(col(), theme)
+        .key("overview-mailbox")
+        .grow(1.0)
+        .min_w(0.0)
+        .px(4.0)
+        .py(4.0)
+        .gap(2.0)
+        .radius(kit::radius::S)
+        .hover_fill(theme.fg.alpha(0.05))
+        .role("button")
+        .label("Agent mailbox")
+        .help(help_text)
+        .on_press(move |s: &mut State| {
+            s.open_preferences(&open_id, crate::model::settings::SettingsPage::Mailbox);
+        })
         .child(
             row()
                 .w_full()
                 .gap(space::S)
-                .child(icons::view(icon, 13.0, color))
-                .child(kit::note(theme, &words, color).grow(1.0).min_w(0.0)),
+                .center_y()
+                .child(icons::view(&icons::MAIL, 14.0, theme.muted))
+                .child(
+                    rune::text("AGENT MAILBOX")
+                        .font(theme.text(size::TINY, 650.0))
+                        .color(theme.muted)
+                        .shrink_by(0.0),
+                )
+                .child(
+                    rune::text(mailbox.file.clone())
+                        .font(theme.mono(10.5))
+                        .color(theme.faint)
+                        .truncate()
+                        .grow(1.0)
+                        .min_w(0.0),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(space::S)
+                .center_y()
+                .child(
+                    row()
+                        .w(14.0)
+                        .shrink_by(0.0)
+                        .center()
+                        .child(icons::view(icon, 12.0, color)),
+                )
+                .child(
+                    rune::text(status_text)
+                        .font(theme.text(size::TINY, 450.0))
+                        .color(color)
+                        .truncate()
+                        .grow(1.0)
+                        .min_w(0.0),
+                ),
         );
-    if let Some(error) = data.error {
-        body = body.child(kit::note(theme, error, theme.danger));
-    }
-    if let Some((about, said, false)) = &s.overview.said
-        && about == &bot.id
-        && !said.is_empty()
-    {
-        body = body.child(kit::note(theme, said, theme.fg));
-    }
-    let mut check = head_button(
-        theme,
-        "mailbox-check",
-        if checking { "Checking…" } else { "Check now" },
-        State::check_mailbox,
-    );
+    let mut check = kit::focusable(row(), theme)
+        .key("mailbox-check")
+        .size(24.0, 24.0)
+        .shrink_by(0.0)
+        .center()
+        .radius(kit::radius::S)
+        .hover_fill(theme.fg.alpha(0.07))
+        .role("button")
+        .label("Check mailbox now")
+        .help("Check now")
+        .on_press(State::check_mailbox)
+        .child(if checking {
+            kit::spinner_ring(theme, 13.0, theme.muted, false)
+        } else {
+            icons::view(&icons::REFRESH, 13.0, theme.faint)
+        });
     if checking {
-        check = check.disabled(true).opacity(0.45);
+        check = check.disabled(true);
     }
-    let failing = mailbox.last_error.is_some();
-    Some(section(
-        s,
-        theme,
-        "mailbox",
-        mailbox_head(failing.then(|| ("Failing".to_owned(), theme.danger))),
-        Some(check),
-        body,
-    ))
-}
-
-fn mailbox_head(note: Option<(String, rune::Color)>) -> Head<'static> {
-    Head {
-        icon: &icons::MAIL,
-        title: "Agent mailbox",
-        count: None,
-        note,
-        summary: None,
-    }
+    Some(
+        row()
+            .w_full()
+            .gap(4.0)
+            .items_start()
+            .child(main_btn)
+            .child(row().pt(2.0).shrink_by(0.0).child(check)),
+    )
 }
