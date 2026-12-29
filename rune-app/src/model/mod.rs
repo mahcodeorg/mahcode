@@ -5,6 +5,7 @@ pub mod cards;
 pub mod mail;
 pub mod overview;
 pub mod rows;
+pub mod sidebar;
 pub mod source;
 pub mod transcript;
 pub mod types;

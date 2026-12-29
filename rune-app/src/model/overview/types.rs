@@ -38,6 +38,16 @@ pub struct BotDetails {
     #[serde(deserialize_with = "nullable")]
     pub access_waiting: u32,
     pub quota_blocked: Option<Value>,
+    #[serde(deserialize_with = "nullable")]
+    pub project_id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub compacted_since_read: bool,
+    #[serde(deserialize_with = "nullable")]
+    pub managed_session_count: u32,
+    #[serde(deserialize_with = "nullable")]
+    pub schedule_count: u32,
+    pub updated_at: Option<i64>,
+    pub created_at: Option<i64>,
 }
 
 /// One entry of `GET /api/sessions`.
@@ -63,6 +73,29 @@ pub struct Session {
     #[serde(deserialize_with = "nullable")]
     pub private: bool,
     pub working_dir: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    pub project_id: String,
+    pub parent_session_id: Option<String>,
+    pub workspace_id: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    pub hidden: bool,
+    pub pinned_at: Option<String>,
+    pub last_message_at: Option<String>,
+    pub status_changed_at: Option<String>,
+    pub last_read_at: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    pub unread: bool,
+    #[serde(deserialize_with = "nullable")]
+    pub message_count: u64,
+    pub context_tokens: Option<u64>,
+    pub context_window: Option<u64>,
+    #[serde(deserialize_with = "nullable")]
+    pub compacting: bool,
+    #[serde(deserialize_with = "nullable")]
+    pub summarizing: bool,
+    pub quota_blocked: Option<Value>,
+    pub automation_id: Option<String>,
+    pub last_outcome: Option<String>,
 }
 
 impl Session {
