@@ -299,6 +299,11 @@ pub fn view(
         .w_full()
         .h_full()
         .min_h(0.0)
+        .fill(rune::Color::TRANSPARENT)
+        .accepts_drag(|s: &State, _| s.can_attach())
+        .drop_feedback(|_: &State, _| rune::DropFeedback::copy())
+        .on_drop_hover(|s: &mut State, over, _| s.composer_dragging = over)
+        .on_drop_files(|s: &mut State, paths, _| s.attach_paths(paths))
         .child(header(s, bot, theme, narrow, place).key("chat-head"))
         .child(under)
 }

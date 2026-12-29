@@ -9,16 +9,20 @@ use rune::TextEdit;
 mod chat;
 mod replies;
 
+use super::composer_attachments::{ComposerThumbStore, PendingSend};
 use super::kit::picker::PickerState;
 use super::{app_settings, overview, preferences, sidebar};
 use crate::model::api::UtilityModelsPatch;
 use crate::model::app_prefs::{AppPrefs, HealthInfo, SettingsSection, ThemePref};
+use crate::model::composer_attachments::ChatAttachments;
+use crate::model::composer_prepare::PrepareCommand;
 use crate::model::outbox::Outbox;
 use crate::model::overview::types::UtilityModels;
 use crate::model::sidebar::order::{OrderMove, PendingMove, replay_moves};
 use crate::model::sidebar::types::UiState;
 use crate::model::store::Saved;
 use crate::model::types::{AccessRequest, Bot, Engine, Model, Page, PermissionInfo, SwitchPreview};
+use crate::model::uploads::UploadCommand;
 use crate::model::wire::Command;
 pub use chat::Chat;
 use chat::is_running;
@@ -232,6 +236,16 @@ pub struct State {
     pub diff_ui: super::transcript::diff::DiffUiState,
     /// Decoded picture cache and worker sender for transcript thumbnails and previews.
     pub pictures: super::transcript::pictures::PictureStore,
+    /// Per-chat composer file/picture attachments.
+    pub attachments: HashMap<String, ChatAttachments>,
+    /// Decoded 48x48 thumbnails for composer pictures.
+    pub composer_thumbs: ComposerThumbStore,
+    /// True while external files are dragged over the chat.
+    pub composer_dragging: bool,
+    /// Chats currently waiting for attachment uploads before sending.
+    pub pending_send: HashMap<String, PendingSend>,
+    pub(super) prepare_tx: Option<Sender<PrepareCommand>>,
+    pub(super) upload_tx: Option<Sender<UploadCommand>>,
     /// The open chat's unsent text.
     pub draft: TextEdit,
     pub composer_focused: bool,
@@ -291,6 +305,12 @@ impl State {
             expanded: HashSet::new(),
             diff_ui: super::transcript::diff::DiffUiState::default(),
             pictures: super::transcript::pictures::PictureStore::default(),
+            attachments: HashMap::new(),
+            composer_thumbs: ComposerThumbStore::default(),
+            composer_dragging: false,
+            pending_send: HashMap::new(),
+            prepare_tx: None,
+            upload_tx: None,
             draft: TextEdit::default(),
             composer_focused: false,
             drafts: HashMap::new(),
@@ -462,6 +482,7 @@ impl State {
             self.close_compaction_live();
             self.picker.open = false;
             self.diff_ui.clear();
+            self.composer_dragging = false;
             self.swap_draft(Some(&session_id));
             self.selected = Some(bot_id.to_owned());
         }

@@ -18,22 +18,52 @@ impl State {
             return;
         };
         let asking = self.chat().is_some_and(|c| c.switch.is_some());
-        if text.is_empty() || bot.private || asking {
+        let session_id = bot.session_id.clone();
+        let has_attachments = !self.attachments_of(&session_id).is_empty();
+        if (text.is_empty() && !has_attachments)
+            || bot.private
+            || asking
+            || self.has_preparing_attachments(&session_id)
+        {
             return;
         }
-        let session_id = bot.session_id.clone();
+        if has_attachments {
+            self.start_send_with_attachments(&session_id, text);
+            return;
+        }
+        let steer = self.running(&session_id);
+        self.dispatch_message(&session_id, text.clone(), &text, steer);
+    }
+
+    pub(crate) fn dispatch_message(
+        &mut self,
+        session_id: &str,
+        text: String,
+        sent_text: &str,
+        steer: bool,
+    ) {
         let message = Outgoing {
             id: uuid::Uuid::new_v4().to_string(),
-            steer: self.running(&session_id),
-            session_id: session_id.clone(),
+            steer,
+            session_id: session_id.to_owned(),
             text,
             created_at: chrono::Utc::now().to_rfc3339(),
             state: SendState::Sending,
         };
         let id = message.id.clone();
         self.outbox.items.push(message);
-        self.draft.clear();
-        if let Some(chat) = self.chats.get_mut(&session_id) {
+        if self.own_session_id().as_deref() == Some(session_id) {
+            if self.draft.text.trim() == sent_text {
+                self.draft.clear();
+            }
+        } else if self
+            .drafts
+            .get(session_id)
+            .is_some_and(|d| d.trim() == sent_text)
+        {
+            self.drafts.remove(session_id);
+        }
+        if let Some(chat) = self.chats.get_mut(session_id) {
             chat.failure = None;
             chat.attention = None;
         }
@@ -42,10 +72,18 @@ impl State {
 
     /// Sends the draft and shows the end of the chat, where it lands.
     pub fn send_and_follow(&mut self, tx: &mut rune::Tx) {
+        let had_pending = self
+            .own_session_id()
+            .is_some_and(|sid| self.has_pending_send(&sid));
         let sent = self.outbox.items.len();
         self.send();
         if self.outbox.items.len() > sent {
             self.follow(tx);
+        } else if !had_pending
+            && let Some(sid) = self.own_session_id()
+            && let Some(pending) = self.pending_send.get_mut(&sid)
+        {
+            pending.follow = true;
         }
     }
 
