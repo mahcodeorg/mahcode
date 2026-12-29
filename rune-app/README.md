@@ -1,7 +1,9 @@
 # mahcode native app (experiment)
 
 A first version of a native Linux app built with [Rune](https://github.com/anomalyco/rune), to
-judge how it looks and feels next to the web UI. It reads only: the bots list and each bot's chat.
+judge how it looks and feels next to the web UI. It shows the bots list, each bot's chat and the
+bot overview beside it. From the overview a person can stop, delete, compact and check the mailbox;
+nothing else is written.
 
 ```sh
 cd rune-app
@@ -14,6 +16,12 @@ cargo run --release -- --bot "Name"        # open one chat at start
 A fixtures folder holds `bots.json` (`GET /api/bots`) and `m_<session id>.json`
 (`GET /api/sessions/{id}/messages`), optionally with `m_<session id>.more` containing `true`.
 `access_<bot id>.json` (`GET /api/bots/{id}/access`) is optional and only read for personal bots.
+The overview reads `sessions.json`, `models.json`, `utility.json`, `telegram.json`,
+`automations_<bot id>.json`, `context_<bot id>.json`, `mailbox_<bot id>.json`,
+`blocked_<bot id>.json`, `mcp_<session id>.json` and `quota_<provider>.json`, each the body of the
+matching `GET`. A missing file reads as empty; `<name>.error` holds the message of a failed read.
+Actions are refused on saved responses.
+
 Keep real chats out of the repository.
 
 `demo/` is made-up data with every card (`--bot Cards`) and every Markdown element
@@ -35,12 +43,17 @@ cargo run -- --fixtures <dir> --bot "Name" --snap shot.png --settle --size 1200x
 - `src/model/` — types, the HTTP client, paging, the card parsers (`cards.rs`, `mail.rs`) and row
   building with turn folding (`rows.rs`). No UI code.
 - `src/loader.rs` — runs the reads off the UI thread.
+- `src/model/overview/` — what the overview reads and does. `store.rs` holds it, and
+  `Store::apply` is the one way fresh data gets in. There are no live events yet: the open panel
+  polls (`ui/overview/actions.rs`).
+- `src/ui/overview/` — the panel, its dialogs and the view of a managed session. The bot's chat
+  stays laid out under that view; hiding it moved its scroll place.
 - `src/ui/kit/` — reusable components: plain data and callbacks in, no knowledge of chats or app
   state. Colours, spacing, radii and type sizes live in `kit/theme.rs`, which carries the colours of
   `frontend/src/index.css`.
 - `src/ui/transcript/` — maps transcript rows onto the kit. Which card a message gets follows
   `frontend/src/components/session/Transcript.tsx`.
-- `src/ui/gallery.rs` — the `--gallery` page.
+- `src/ui/gallery.rs`, `gallery/` — the `--gallery` page.
 
 Avatars are bundled from `frontend/src/assets/`.
 
