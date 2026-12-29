@@ -74,9 +74,7 @@ impl DiffPalette {
     }
 
     pub fn for_theme(theme: &Theme) -> DiffPalette {
-        let mut p = *Self::for_dark(theme.dark);
-        p.hljs_comment = theme.faint;
-        p
+        *Self::for_dark(theme.dark)
     }
 
     /// Maps a `rune_kit::syntax::Syntax` token kind to the exact `--hljs-*` colour and italic flag.

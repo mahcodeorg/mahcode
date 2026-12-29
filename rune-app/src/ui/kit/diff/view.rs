@@ -386,14 +386,36 @@ where
     };
     let gutter_w = (old_chars + new_chars + 3) as f32 * CHAR_W;
 
+    let dim = if props.dimmed { 0.55 } else { 1.0 };
     let metrics = RowMetrics {
         gutter_w,
-        panel: theme.panel,
+        panel: theme.panel.alpha(dim),
         canvas: theme.canvas,
-        fg: theme.fg,
-        faint: theme.faint,
-        muted: theme.muted,
-        palette: DiffPalette::for_theme(theme),
+        fg: theme.fg.alpha(dim),
+        faint: theme.faint.alpha(dim),
+        muted: theme.muted.alpha(dim),
+        palette: if props.dimmed {
+            let p = DiffPalette::for_theme(theme);
+            DiffPalette {
+                add_bg: p.add_bg.alpha(0.55),
+                add_gutter: p.add_gutter.alpha(0.55),
+                add_word: p.add_word.alpha(0.55),
+                add_fg: p.add_fg.alpha(0.55),
+                del_bg: p.del_bg.alpha(0.55),
+                del_gutter: p.del_gutter.alpha(0.55),
+                del_word: p.del_word.alpha(0.55),
+                del_fg: p.del_fg.alpha(0.55),
+                hljs_keyword: p.hljs_keyword.alpha(0.55),
+                hljs_string: p.hljs_string.alpha(0.55),
+                hljs_number: p.hljs_number.alpha(0.55),
+                hljs_title: p.hljs_title.alpha(0.55),
+                hljs_attr: p.hljs_attr.alpha(0.55),
+                hljs_meta: p.hljs_meta.alpha(0.55),
+                hljs_comment: p.hljs_comment.alpha(0.55),
+            }
+        } else {
+            DiffPalette::for_theme(theme)
+        },
     };
     let mono = code_style();
     let sep_font = sep_style();
@@ -577,9 +599,6 @@ where
         );
     }
 
-    if props.dimmed {
-        body = body.opacity(0.55);
-    }
     if win.can_collapse && !props.reduced_motion {
         body = body.clip_rounded(0.0).animated_height(body_h, Spring::SMOOTH);
     } else {
