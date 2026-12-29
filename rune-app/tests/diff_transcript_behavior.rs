@@ -368,6 +368,8 @@ fn select_and_copy_multiline_code_excludes_gutter_and_markers() {
     let mut h = Harness::open("diff_copy_code", msgs, (960.0, 900.0));
     h.rt.use_clipboard(&mem);
     h.open_all_turns();
+    h.rt.update(|s, _| s.diff_ui.cache.borrow_mut().flush_for_tests());
+    h.settle_frames();
 
     let r0 = h.rect("diff-c-sel-f0-c-0").expect("row 0");
     let r2 = h.rect("diff-c-sel-f0-c-2").expect("row 2");
