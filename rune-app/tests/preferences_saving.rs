@@ -199,3 +199,19 @@ fn return_adds_a_line_to_the_instructions() {
     assert_eq!(text.len(), before.len() + "\nsecond".len());
     assert!(text.contains("\nsecond"), "{text:?}");
 }
+
+#[test]
+fn tab_stays_in_the_dialog_and_escape_gives_focus_back() {
+    let mut h = Harness::new("prefs_focus", WIDE, single_bot(false), "bot-b1");
+    h.click("overview-settings");
+    h.settle();
+    for _ in 0..40 {
+        h.key(rune::Key::Tab);
+        let focus = h.rt.focused_key().unwrap_or_default().to_string();
+        assert!(focus.starts_with("prefs"), "focus left the dialog: {focus:?}");
+    }
+    h.key(rune::Key::Escape);
+    h.settle();
+    assert!(h.rt.state.preferences.session.is_none());
+    assert_eq!(h.rt.focused_key().as_deref(), Some("overview-settings"));
+}

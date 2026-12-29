@@ -32,7 +32,8 @@ pub fn dialog<S: 'static>(
             text(subtitle)
                 .font(theme.text(size::TINY, 450.0))
                 .color(theme.faint)
-                .truncate(),
+                .wrap()
+                .w_full(),
         );
     }
     let close = on_close.clone();
