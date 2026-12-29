@@ -145,7 +145,7 @@ fn app_prefs_persist_and_reload_with_send_on_enter_default() {
         right_panel_open: true,
     };
     assert!(legacy.prefs.sidebar_open);
-    assert!(!legacy.prefs.right_panel_open);
+    assert!(legacy.prefs.right_panel_open);
     let saved = Saved {
         prefs: prefs.clone(),
         ..Saved::default()
@@ -368,16 +368,15 @@ fn appearance_page_renders_states_and_updates_sidebar_prefs_via_fake_server() {
             .is_some()
     );
 
-    // Clicking "Status" in Group by updates sidebar prefs and queues PutUiState.
+    // Clicking "Status" in Group by updates sidebar prefs and queues PutUiState; with no
+    // PutUiState handler in this fixture harness, the failed save reverts to "project" and
+    // sets ui_state_error.
     h.click("app-settings-sidebar-group-by-1");
     assert_eq!(
         h.rt.state.sidebar.store.ui_state.prefs.sidebar.group_by,
-        "status"
+        "project"
     );
-    assert!(
-        h.rt.state.app_settings.ui_state_error.is_some()
-            || !h.rt.state.app_settings.ui_state_saving
-    );
+    assert!(h.rt.state.app_settings.ui_state_error.is_some());
 
     // Error state shows "Try again" button.
     h.rt.update(|s, _| {

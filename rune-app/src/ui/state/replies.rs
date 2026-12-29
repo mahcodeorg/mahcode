@@ -23,6 +23,8 @@ impl State {
         self.sidebar.store.ui_state = doc;
         self.sidebar.store.ui_state_loaded = true;
         self.sidebar.store.ui_state_error = None;
+        self.app_settings.confirmed_sidebar_prefs =
+            Some(self.sidebar.store.ui_state.prefs.sidebar.clone());
         self.sidebar.seed_collapsed();
         self.sort_bots();
         true

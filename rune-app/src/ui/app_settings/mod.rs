@@ -10,12 +10,13 @@ mod utility;
 use rune::{El, TextEdit, col, row, text};
 use serde_json::{Value, json};
 
-use super::State;
 use super::kit::picker::PickerState;
 use super::kit::{self, NavGroup, NavItem, Search, SettingsShell, Theme, Tone, icons, size, space};
+use super::{State, overview};
 use crate::model::app_prefs::{self, FontSizePref, SectionMeta, SettingsSection};
 use crate::model::overview::types::UtilityModels;
 use crate::model::settings::types::Command;
+use crate::model::sidebar::types::SidebarPrefs;
 use crate::model::types::Model;
 
 /// Which utility model slot is being configured.
@@ -71,6 +72,7 @@ pub struct AppSettingsState {
     pub ui_state_loading: bool,
     pub ui_state_saving: bool,
     pub ui_state_error: Option<String>,
+    pub confirmed_sidebar_prefs: Option<SidebarPrefs>,
 }
 
 impl State {
@@ -93,6 +95,13 @@ impl State {
         self.preferences.send_global(Command::LoadUiState);
     }
 
+    fn ensure_confirmed_sidebar(&mut self) {
+        if self.app_settings.confirmed_sidebar_prefs.is_none() {
+            self.app_settings.confirmed_sidebar_prefs =
+                Some(self.sidebar.store.ui_state.prefs.sidebar.clone());
+        }
+    }
+
     fn put_ui_state(&mut self, patch: Value) {
         self.app_settings.ui_state_saving = true;
         self.app_settings.ui_state_error = None;
@@ -103,22 +112,26 @@ impl State {
     }
 
     pub fn set_sidebar_group_by(&mut self, group_by: &'static str) {
+        self.ensure_confirmed_sidebar();
         self.sidebar.store.ui_state.prefs.sidebar.group_by = group_by.to_owned();
         self.put_ui_state(json!({ "prefs": { "sidebar": { "group_by": group_by } } }));
     }
 
     pub fn set_sidebar_sort(&mut self, sort: &'static str) {
+        self.ensure_confirmed_sidebar();
         self.sidebar.store.ui_state.prefs.sidebar.sort = sort.to_owned();
         self.put_ui_state(json!({ "prefs": { "sidebar": { "sort": sort } } }));
     }
 
     pub fn toggle_sidebar_show_archived(&mut self) {
+        self.ensure_confirmed_sidebar();
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_archived;
         self.sidebar.store.ui_state.prefs.sidebar.show_archived = next;
         self.put_ui_state(json!({ "prefs": { "sidebar": { "show_archived": next } } }));
     }
 
     pub fn toggle_sidebar_show_external_worktrees(&mut self) {
+        self.ensure_confirmed_sidebar();
         let next = !self
             .sidebar
             .store
@@ -136,12 +149,14 @@ impl State {
     }
 
     pub fn toggle_sidebar_show_empty_primary(&mut self) {
+        self.ensure_confirmed_sidebar();
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_empty_primary;
         self.sidebar.store.ui_state.prefs.sidebar.show_empty_primary = next;
         self.put_ui_state(json!({ "prefs": { "sidebar": { "show_empty_primary": next } } }));
     }
 
     pub fn toggle_sidebar_show_models(&mut self) {
+        self.ensure_confirmed_sidebar();
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_models;
         self.sidebar.store.ui_state.prefs.sidebar.show_models = next;
         self.put_ui_state(json!({ "prefs": { "sidebar": { "show_models": next } } }));
@@ -152,10 +167,21 @@ impl State {
         self.save();
     }
 
+    /// Sets whether the bot overview is open in `place`. For [`overview::Place::Beside`],
+    /// this is the single source of truth that updates both `overview` and `app_prefs.right_panel_open`
+    /// and persists `AppPrefs`. `Over` and `Page` stay ephemeral.
+    pub fn set_overview_open(&mut self, place: overview::Place, open: bool) {
+        if place == overview::Place::Beside {
+            self.app_prefs.right_panel_open = open;
+            panels::sync_right_panel(&self.app_prefs, &mut self.overview);
+            self.save();
+        } else {
+            self.overview.set_open(place, open);
+        }
+    }
+
     pub fn toggle_panel_right_panel_open(&mut self) {
-        self.app_prefs.right_panel_open = !self.app_prefs.right_panel_open;
-        panels::sync_right_panel(&self.app_prefs, &mut self.overview);
-        self.save();
+        self.set_overview_open(overview::Place::Beside, !self.app_prefs.right_panel_open);
     }
 }
 

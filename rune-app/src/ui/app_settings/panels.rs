@@ -26,6 +26,13 @@ pub fn sync_right_panel(prefs: &AppPrefs, overview: &mut Overview) {
     overview.set_open(Place::Beside, prefs.right_panel_open);
 }
 
+/// Human-readable label for the toggle-sidebar shortcut (`⌘B` on macOS, `Ctrl+B` elsewhere).
+pub const TOGGLE_SIDEBAR_SHORTCUT_LABEL: &str = if cfg!(target_os = "macos") {
+    "⌘B"
+} else {
+    "Ctrl+B"
+};
+
 /// Whether `key` + `mods` is the `Mod+B` shortcut to toggle the sidebar (matching `keymap.ts`).
 pub fn is_toggle_sidebar_shortcut(key: &Key, mods: Mods) -> bool {
     let mod_key = if cfg!(target_os = "macos") {

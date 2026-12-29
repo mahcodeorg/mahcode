@@ -102,7 +102,7 @@ pub fn view<S: 'static>(
             body = body.child(rule(theme)).child(hints(theme, searching));
         }
     }
-    if let Some(footer) = effort_bar(theme, data, host) {
+    if let Some(footer) = effort_bar(theme, data, host, narrow) {
         body = body.child(rule(theme)).child(footer);
     }
     popover(
@@ -225,7 +225,7 @@ fn chips<S: 'static>(
         };
         let view = row()
             .key(provider_row_key(&p.key))
-            .h(34.0)
+            .min_h(34.0)
             .shrink_by(0.0)
             .px(space::M)
             .gap(space::S)
@@ -419,7 +419,7 @@ fn model_row<S: 'static>(
         meta = meta.child(
             row()
                 .shrink_by(0.0)
-                .h(16.0)
+                .min_h(16.0)
                 .px(space::XS)
                 .ml(space::XS)
                 .gap(space::HAIR)
@@ -565,7 +565,7 @@ fn older_row<S: 'static>(
 fn hints(theme: &Theme, searching: bool) -> El {
     let mut view = row()
         .w_full()
-        .h(32.0)
+        .min_h(32.0)
         .shrink_by(0.0)
         .px(space::M)
         .gap(space::L)
@@ -584,7 +584,12 @@ fn hints(theme: &Theme, searching: bool) -> El {
 }
 
 /// The effort of the model in use, when it has a choice of them.
-fn effort_bar<S: 'static>(theme: &Theme, data: Data<'_>, host: Host<S>) -> Option<El> {
+fn effort_bar<S: 'static>(
+    theme: &Theme,
+    data: Data<'_>,
+    host: Host<S>,
+    frame_width_narrow: bool,
+) -> Option<El> {
     let value = data.value?;
     let efforts = picker::efforts(data.catalog.models, value);
     if efforts.len() < 2 {
@@ -593,10 +598,11 @@ fn effort_bar<S: 'static>(theme: &Theme, data: Data<'_>, host: Host<S>) -> Optio
     let current = picker::effort_of(value).filter(|e| efforts.contains(e));
     let at = current.and_then(|e| efforts.iter().position(|x| *x == e));
     let name = current.map_or("Default", |e| e.short());
+    let slider_w = if frame_width_narrow { 160.0 } else { 220.0 };
     Some(
         row()
             .w_full()
-            .h(46.0)
+            .min_h(46.0)
             .shrink_by(0.0)
             .px(space::M)
             .gap(space::M)
@@ -607,7 +613,7 @@ fn effort_bar<S: 'static>(theme: &Theme, data: Data<'_>, host: Host<S>) -> Optio
                     .color(theme.faint),
             )
             .child(
-                row().w(48.0).child(
+                row().min_w(56.0).shrink_by(0.0).child(
                     text(name)
                         .font(theme.text(size::SMALL, 600.0))
                         .color(theme.fg),
@@ -616,7 +622,7 @@ fn effort_bar<S: 'static>(theme: &Theme, data: Data<'_>, host: Host<S>) -> Optio
             .child(step_slider(
                 theme,
                 "effort",
-                220.0,
+                slider_w,
                 efforts.len(),
                 at,
                 "Reasoning effort",

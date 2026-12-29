@@ -36,7 +36,7 @@ const COMPOSER_MOD_ENTER: &[ShortcutDoc] = &[
 
 const WORKSPACE_SHORTCUTS: &[ShortcutDoc] = &[ShortcutDoc {
     label: "Toggle sidebar",
-    keys: if MACOS { "⌘B" } else { "Ctrl+B" },
+    keys: super::panels::TOGGLE_SIDEBAR_SHORTCUT_LABEL,
 }];
 
 const PICKER_SHORTCUTS: &[ShortcutDoc] = &[

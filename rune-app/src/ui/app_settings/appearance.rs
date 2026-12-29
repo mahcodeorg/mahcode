@@ -323,7 +323,10 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
             kit::setting_row(
                 theme,
                 "Sidebar open",
-                Some("Also toggled with Mod+B."),
+                Some(&format!(
+                    "Also toggled with {}.",
+                    super::panels::TOGGLE_SIDEBAR_SHORTCUT_LABEL
+                )),
                 Some(kit::switch(
                     theme,
                     "app-settings-panels-sidebar-open",
@@ -335,12 +338,12 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
             ),
             kit::setting_row(
                 theme,
-                "Right panel open",
-                Some("Changes, checks and notes. Also toggled with Mod+L."),
+                "Bot overview open",
+                Some("The card beside the chat."),
                 Some(kit::switch(
                     theme,
                     "app-settings-panels-right-panel-open",
-                    "Right panel open",
+                    "Bot overview open",
                     s.app_prefs.right_panel_open,
                     false,
                     State::toggle_panel_right_panel_open,

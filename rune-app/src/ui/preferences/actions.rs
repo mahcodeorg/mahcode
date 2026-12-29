@@ -246,6 +246,9 @@ impl State {
                         self.apply_ui_state_doc(doc, false);
                     }
                     Err(err) => {
+                        if let Some(confirmed) = self.app_settings.confirmed_sidebar_prefs.clone() {
+                            self.sidebar.store.ui_state.prefs.sidebar = confirmed;
+                        }
                         self.app_settings.ui_state_error = Some(err.message);
                     }
                 }
