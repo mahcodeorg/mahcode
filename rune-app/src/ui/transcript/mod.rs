@@ -3,6 +3,7 @@
 mod cards;
 pub mod diff;
 pub mod pictures;
+mod process_chip;
 mod tool;
 mod tool_group;
 
@@ -115,7 +116,7 @@ pub fn view(
             tool::view(s, theme, key, call, *running, open, narrow, reduced_motion)
         }
         RowKind::ToolGroup { calls } => {
-            tool_group::view(s, theme, key, calls, open, reduced_motion)
+            tool_group::view(s, theme, key, calls, open, narrow, reduced_motion)
         }
         RowKind::Turn {
             fold,

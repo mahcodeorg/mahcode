@@ -244,6 +244,13 @@ impl State {
                         true
                     } else {
                         if let Ok(list) = processes {
+                            for p in &list {
+                                chat.record_process(
+                                    p.tool_call_id.as_deref(),
+                                    &p.status,
+                                    p.exit_code,
+                                );
+                            }
                             chat.background_processes = list
                                 .iter()
                                 .filter(|p| p.status == "running")

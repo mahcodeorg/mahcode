@@ -17,6 +17,10 @@ pub struct QuietLine<'a> {
     pub status_label: &'a str,
     pub open: bool,
     pub reduced_motion: bool,
+    /// Optional trailing element rendered before the chevron (e.g. a process chip).
+    pub trailing: Option<El>,
+    /// Extra spoken words for `trailing`, included in the row's accessible label.
+    pub trailing_label: Option<&'a str>,
 }
 
 impl QuietLine<'_> {
@@ -26,10 +30,14 @@ impl QuietLine<'_> {
         on_press: impl IntoPressHandler<M>,
         details: Option<El>,
     ) -> El {
-        let a11y_label = if self.target.is_empty() {
+        let base_label = if self.target.is_empty() {
             format!("{} ({})", self.verb, self.status_label)
         } else {
             format!("{} {} ({})", self.verb, self.target, self.status_label)
+        };
+        let a11y_label = match self.trailing_label {
+            Some(extra) if !extra.is_empty() => format!("{base_label}, {extra}"),
+            _ => base_label,
         };
         let verb_color = if self.failed {
             theme.danger
@@ -94,6 +102,9 @@ impl QuietLine<'_> {
                             .color(theme.danger),
                     ),
             );
+        }
+        if let Some(trailing) = self.trailing {
+            head = head.child(trailing);
         }
         // Reveal the chevron via Rune's hover/focus group so hovering never rebuilds app state.
         let chevron_el = if self.open {

@@ -216,6 +216,11 @@ impl State {
                     if chat.loading_processes {
                         chat.processes_stale = true;
                     }
+                    chat.record_process(
+                        process.tool_call_id.as_deref(),
+                        &process.status,
+                        process.exit_code,
+                    );
                     chat.background_processes.retain(|p| p.id != process.id);
                     if process.status == "running" {
                         chat.background_processes.insert(
@@ -233,6 +238,11 @@ impl State {
                     if chat.loading_processes {
                         chat.processes_stale = true;
                     }
+                    chat.record_process(
+                        process.tool_call_id.as_deref(),
+                        &process.status,
+                        process.exit_code,
+                    );
                     chat.background_processes.retain(|p| p.id != process.id);
                 }
             }
