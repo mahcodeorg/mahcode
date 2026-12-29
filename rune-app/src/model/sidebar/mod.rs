@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod model_info;
+pub mod order;
 pub mod status;
 pub mod store;
 pub mod time;
@@ -13,6 +14,8 @@ pub mod worker;
 mod api_tests;
 #[cfg(test)]
 mod model_info_tests;
+#[cfg(test)]
+mod order_tests;
 #[cfg(test)]
 mod status_tests;
 #[cfg(test)]
