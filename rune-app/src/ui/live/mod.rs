@@ -145,6 +145,7 @@ impl State {
             self.overview_shown(&bot_id);
         }
         self.automations_changed();
+        self.memories_changed();
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
     }
 

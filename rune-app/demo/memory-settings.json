@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "model": "anthropic/claude-sonnet-4-6",
+  "run_at": "03:00",
+  "min_idle_minutes": 60,
+  "max_sessions_per_run": 50,
+  "expose_to_agents": true
+}

@@ -259,8 +259,12 @@ impl State {
     }
 
     pub(super) fn mark_read(&mut self, session_id: &str) {
-        // Behind the Automations page nobody sees the chat.
-        if !self.marks_read || !self.focused || self.automations.open {
+        // Behind the Automations or Memories page nobody sees the chat.
+        if !self.marks_read
+            || !self.focused
+            || self.automations.open
+            || self.active_page == crate::ui::ActivePage::Memories
+        {
             return;
         }
         if let Some(bot) = self.bots.iter_mut().find(|b| b.session_id == session_id) {

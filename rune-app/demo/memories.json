@@ -1,0 +1,46 @@
+{
+  "memories": [
+    {
+      "id": "mem-1",
+      "scope": "global",
+      "project_id": null,
+      "kind": "coding_style",
+      "content": "Always run cargo clippy -- -D warnings before committing Rust changes.",
+      "confidence": 0.96,
+      "confirm_count": 4,
+      "status": "pinned",
+      "source": "user",
+      "created_at": "2026-12-20T10:00:00Z",
+      "updated_at": "2026-12-29T08:00:00Z",
+      "last_confirmed_at": "2026-12-29T08:00:00Z"
+    },
+    {
+      "id": "mem-2",
+      "scope": "global",
+      "project_id": null,
+      "kind": "workflow",
+      "content": "Keep unit tests in *_tests.rs sibling files and integration tests in tests/.",
+      "confidence": 0.91,
+      "confirm_count": 3,
+      "status": "active",
+      "source": "reflection",
+      "created_at": "2026-12-22T12:00:00Z",
+      "updated_at": "2026-12-28T03:00:00Z",
+      "last_confirmed_at": "2026-12-28T03:00:00Z"
+    },
+    {
+      "id": "mem-3",
+      "scope": "project",
+      "project_id": "proj-mahcode",
+      "kind": "tooling",
+      "content": "Use the shared cargo target directory; never create target/ inside a worktree.",
+      "confidence": 0.94,
+      "confirm_count": 2,
+      "status": "active",
+      "source": "agent",
+      "created_at": "2026-12-25T14:00:00Z",
+      "updated_at": "2026-12-27T09:30:00Z",
+      "last_confirmed_at": "2026-12-27T09:30:00Z"
+    }
+  ]
+}

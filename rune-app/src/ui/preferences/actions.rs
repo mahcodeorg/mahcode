@@ -350,6 +350,16 @@ impl State {
             | Reply::AutomationSchedulePreviewed { .. }) => {
                 crate::ui::automations::actions::apply_reply(self, other);
             }
+            reply @ (Reply::MemoryReflectionLoaded { .. }
+            | Reply::MemoryRunsLoaded(_)
+            | Reply::MemorySettingsSaved(_)
+            | Reply::MemoryReflectionTriggered(_)
+            | Reply::MemoriesLoaded(_)
+            | Reply::MemoryCreated(_)
+            | Reply::MemoryUpdated { .. }
+            | Reply::MemoryDeleted { .. }) => {
+                self.apply_memories_reply(reply);
+            }
             // All other replies belong strictly to the dialog opening that issued them.
             other => {
                 let Some(ses) = self.preferences.session.as_mut() else {
@@ -635,7 +645,15 @@ impl State {
                     | Reply::AutomationDeleted { .. }
                     | Reply::AutomationRan { .. }
                     | Reply::AutomationRunsLoaded { .. }
-                    | Reply::AutomationSchedulePreviewed { .. } => unreachable!(),
+                    | Reply::AutomationSchedulePreviewed { .. }
+                    | Reply::MemoryReflectionLoaded { .. }
+                    | Reply::MemoryRunsLoaded(_)
+                    | Reply::MemorySettingsSaved(_)
+                    | Reply::MemoryReflectionTriggered(_)
+                    | Reply::MemoriesLoaded(_)
+                    | Reply::MemoryCreated(_)
+                    | Reply::MemoryUpdated { .. }
+                    | Reply::MemoryDeleted { .. } => unreachable!(),
                 }
             }
         }

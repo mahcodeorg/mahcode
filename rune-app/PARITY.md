@@ -29,7 +29,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 
 - [ ] **7. Rail at the far left** (wide windows): Auto, Memory, Settings as coloured tiles with labels, as in web commit `172f7770`. Narrow windows: in the menu's footer (`layout/SidebarFooter.tsx`).
 - [x] **8. Automations page:** list, detail with runs, create, edit, run now, on/off, delete. Reuse the schedule builder of the bot preferences. Web: `automations/*`.
-- [ ] **9. Memories page:** self-reflection settings and runs; search, create, edit, pin, reject, delete. Web: `memories/*`, `settings/memory/*`.
+- [x] **9. Memories page:** self-reflection settings and runs; search, create, edit, pin, reject, delete. Web: `memories/*`, `settings/memory/*`.
 - [ ] **10. Workspace and project menus:** Open, Rename, Edit note…, Pin, Copy path / branch, Archive, Delete…, Remove project. Web: `sidebar/SidebarMenus.tsx`, `RemoveProjectDialog.tsx`.
 - [ ] **11. Menu options:** grouping, sorting, show archived / models / empty primary / external worktrees, stored in the same UI state as the web. Web: `sidebar/SidebarOptionsMenu.tsx`.
 - [ ] **12. Slash commands** (`/model`, `/sessions`, `/new`, `/rename`, `/delete`, `/compact`, `/handoff`, `/watchdog`, `/clear`, `/refresh-models`, `/help`) and skills in the same menu. Web: `lib/commands.ts`, `SlashMenu.tsx`, `useSlashCommands.ts`, `CommandDialogs.tsx`.

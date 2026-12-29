@@ -29,11 +29,11 @@ pub(super) fn encode(value: &str) -> String {
     out
 }
 
-fn read_only() -> Refusal {
+pub(super) fn read_only() -> Refusal {
     Refusal::unreached("Saved responses are read only.".to_owned())
 }
 
-fn parse_refusal(status: u16, body: &str) -> Refusal {
+pub(super) fn parse_refusal(status: u16, body: &str) -> Refusal {
     let value: Value = serde_json::from_str(body).unwrap_or_default();
     let code = value
         .get("error")
@@ -56,7 +56,7 @@ fn parse_json<T: DeserializeOwned>(body: &str, what: &str) -> Result<T, Refusal>
     serde_json::from_str(body).map_err(|e| Refusal::unreached(format!("unexpected {what}: {e}")))
 }
 
-fn request_json(
+pub(super) fn request_json(
     client: &Client,
     method: &str,
     path: &str,
@@ -136,7 +136,7 @@ fn request_json(
     Ok((status, text))
 }
 
-fn call_json<T: DeserializeOwned>(
+pub(super) fn call_json<T: DeserializeOwned>(
     client: &Client,
     method: &str,
     path: &str,
@@ -151,7 +151,11 @@ fn call_json<T: DeserializeOwned>(
     parse_json(&text, what)
 }
 
-fn fixture_read<T: DeserializeOwned>(dir: &Path, name: &str, empty: &str) -> Result<T, Refusal> {
+pub(super) fn fixture_read<T: DeserializeOwned>(
+    dir: &Path,
+    name: &str,
+    empty: &str,
+) -> Result<T, Refusal> {
     if let Ok(err) = std::fs::read_to_string(dir.join(format!("{name}.error"))) {
         return Err(Refusal::unreached(err.trim().to_owned()));
     }

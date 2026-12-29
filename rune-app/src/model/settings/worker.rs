@@ -3,8 +3,8 @@
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
-use super::api;
 use super::types::{AutomationPatch, Command, Reply, StampedCommand, StampedReply};
+use super::{api, memory, memory_api};
 use crate::model::source::Source;
 
 pub fn execute(source: &Source, cmd: Command) -> Reply {
@@ -185,6 +185,33 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
                 result: api::preview_schedule(source, &schedule),
             }
         }
+        Command::LoadMemoryReflection => Reply::MemoryReflectionLoaded {
+            settings: memory_api::get_memory_settings(source),
+            runs: memory_api::list_memory_runs(source, memory::RUNS_FETCH_LIMIT),
+        },
+        Command::LoadMemoryRuns { limit } => {
+            Reply::MemoryRunsLoaded(memory_api::list_memory_runs(source, limit))
+        }
+        Command::SaveMemorySettings(settings) => {
+            Reply::MemorySettingsSaved(memory_api::update_memory_settings(source, &settings))
+        }
+        Command::TriggerMemoryReflection => {
+            Reply::MemoryReflectionTriggered(memory_api::trigger_memory_reflection(source))
+        }
+        Command::LoadMemories { query } => {
+            Reply::MemoriesLoaded(memory_api::list_memories(source, &query))
+        }
+        Command::CreateMemory { input } => {
+            Reply::MemoryCreated(memory_api::create_memory(source, &input))
+        }
+        Command::UpdateMemory { id, patch } => Reply::MemoryUpdated {
+            result: memory_api::update_memory(source, &id, &patch),
+            id,
+        },
+        Command::DeleteMemory { id } => Reply::MemoryDeleted {
+            result: memory_api::delete_memory(source, &id),
+            id,
+        },
     }
 }
 
