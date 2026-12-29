@@ -167,13 +167,32 @@ fn user(
     };
     let mut inner = col().max_w_full().items_end();
     if !split.images.is_empty() {
+        let neighbours: Vec<crate::ui::viewer::ViewerItem> = split
+            .images
+            .iter()
+            .map(|img| crate::ui::viewer::ViewerItem {
+                key: crate::model::pictures::PictureKey::Attachment {
+                    session_id: if img.session_id.is_empty() {
+                        session_id.clone()
+                    } else {
+                        img.session_id.clone()
+                    },
+                    name: img.name.clone(),
+                },
+                caption: img.name.clone(),
+                name: img.name.clone(),
+                opener_key: format!("sent-img-{}", img.name),
+            })
+            .collect();
         let mut thumbs = row().flex_wrap().justify_end().gap(space::XS + 2.0);
-        for img in &split.images {
+        for (idx, img) in split.images.iter().enumerate() {
             thumbs = thumbs.child(pictures::sent_thumbnail(
                 s,
                 theme,
                 &session_id,
                 img,
+                &neighbours,
+                idx,
                 reduced_motion,
             ));
         }

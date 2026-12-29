@@ -16,6 +16,7 @@ pub mod sidebar;
 mod state;
 pub mod time;
 pub mod transcript;
+pub mod viewer;
 mod waiting_banner;
 
 use std::rc::Rc;
@@ -40,6 +41,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut dirty = s.expire_toast(clock, tx);
     dirty |= s.diff_ui.poll(clock);
     dirty |= s.poll_compaction_live(clock, tx);
+    dirty |= viewer::poll(s, clock, tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
     {
@@ -277,6 +279,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 sheet: narrow,
             },
         ));
+    }
+    if let Some(overlay) = viewer::view(s, &theme, width, height, cx.safe_area(), reduced_motion) {
+        root = root.child(overlay);
     }
     root
 }

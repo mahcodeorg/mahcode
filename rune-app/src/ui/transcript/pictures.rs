@@ -33,6 +33,8 @@ pub enum Entry {
         image: Image,
         dims: [u32; 2],
         decoded_bytes: usize,
+        /// Encoded source bytes kept for `PictureSize::Full` so `ImageMenu` can save verbatim.
+        save_bytes: Option<Arc<[u8]>>,
     },
     Failed(String),
 }
@@ -265,6 +267,7 @@ impl PictureStore {
                     let decoded_bytes = (target[0] as usize)
                         .saturating_mul(target[1] as usize)
                         .saturating_mul(4);
+                    let save_bytes = (pic.size == PictureSize::Full).then(|| pic.bytes.clone());
                     let key_hash = image_id(&pic.key, pic.size, &pic.bytes);
                     let cache = self.ensure_cache();
                     let image = if pic.size == PictureSize::Preview
@@ -287,6 +290,7 @@ impl PictureStore {
                             image,
                             dims: [pic.width, pic.height],
                             decoded_bytes,
+                            save_bytes,
                         },
                     );
                     self.order.push_back(id);
@@ -301,6 +305,13 @@ impl PictureStore {
             }
         }
         self.evict_over_budget();
+    }
+
+    /// Drops the full-resolution copy of `key` when the viewer closes or switches pictures.
+    pub fn drop_full(&mut self, key: &PictureKey) {
+        let id = (key.clone(), PictureSize::Full);
+        self.remove_entry(&id);
+        self.requested.borrow_mut().remove(&id);
     }
 
     fn remove_entry(&mut self, id: &CacheKey) {
@@ -362,6 +373,35 @@ impl PictureStore {
     }
 }
 
+fn opener_label(name: &str) -> String {
+    format!("Open {name}")
+}
+
+fn attach_opener(
+    el: El,
+    accent: rune::Color,
+    name: &str,
+    items: Vec<crate::ui::viewer::ViewerItem>,
+    index: usize,
+) -> El {
+    let items_enter = items.clone();
+    el.focusable(true)
+        .focus_ring(2.0, 2.0, accent)
+        .role("button")
+        .label(opener_label(name))
+        .on_press(move |st: &mut State| {
+            crate::ui::viewer::open(st, items.clone(), index);
+        })
+        .on_key(move |st: &mut State, ev: &rune::KeyEvent, _| {
+            let m = ev.mods;
+            if ev.key == rune::Key::Enter && !m.cmd && !m.ctrl && !m.alt && !m.logo {
+                crate::ui::viewer::open(st, items_enter.clone(), index);
+                return true;
+            }
+            false
+        })
+}
+
 fn middle_truncate(name: &str) -> (String, String) {
     let chars: Vec<char> = name.chars().collect();
     if chars.len() <= 14 {
@@ -387,6 +427,8 @@ pub fn sent_thumbnail(
     theme: &Theme,
     session_id: &str,
     att: &AttachmentRef,
+    neighbours: &[crate::ui::viewer::ViewerItem],
+    index: usize,
     reduced_motion: bool,
 ) -> El {
     let key = PictureKey::Attachment {
@@ -401,15 +443,16 @@ pub fn sent_thumbnail(
     let state = s.pictures.get(&key, PictureSize::Preview);
     let element_key = format!("sent-img-{}", att.name);
     match state {
-        Some(Entry::Ready { image, .. }) if image.is_ready() && image.error().is_none() => el()
-            .key(element_key)
-            .size(SENT_THUMB_SIZE, SENT_THUMB_SIZE)
-            .radius(8.0)
-            .fill(theme.raised)
-            .pixels_fit(image.pixels(), SurfaceFit::Fill)
-            .child(edge(theme.border))
-            .role("image")
-            .label(att.name.clone()),
+        Some(Entry::Ready { image, .. }) if image.is_ready() && image.error().is_none() => {
+            let thumb = el()
+                .key(element_key)
+                .size(SENT_THUMB_SIZE, SENT_THUMB_SIZE)
+                .radius(8.0)
+                .fill(theme.raised)
+                .pixels_fit(image.pixels(), SurfaceFit::Fill)
+                .child(edge(theme.border));
+            attach_opener(thumb, theme.accent, &att.name, neighbours.to_vec(), index)
+        }
         Some(Entry::Failed(_)) => failed_thumb(theme, element_key, key, &att.name),
         Some(Entry::Ready { image, .. }) if image.error().is_some() => {
             failed_thumb(theme, element_key, key, &att.name)
@@ -547,12 +590,21 @@ pub fn reply_image(
         session_id: session_id.to_owned(),
         path: path.to_owned(),
     };
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let items = vec![crate::ui::viewer::ViewerItem {
+        key: key.clone(),
+        caption: alt.trim().to_owned(),
+        name: name.to_owned(),
+        opener_key: format!("img-0-{path}"),
+    }];
     s.pictures.ensure_requested(&key, PictureSize::Preview);
     render_reply_image(
         PicStyle::from_theme(theme),
         session_id,
         path,
         alt,
+        0,
+        items,
         0,
         s.pictures.get(&key, PictureSize::Preview),
         max_w,
@@ -617,6 +669,8 @@ fn render_reply_image(
     path: &str,
     alt: &str,
     index: usize,
+    neighbours: Vec<crate::ui::viewer::ViewerItem>,
+    neighbour_index: usize,
     entry: Option<&Entry>,
     max_w: f32,
     reduced_motion: bool,
@@ -640,14 +694,14 @@ fn render_reply_image(
         Some(Entry::Ready { image, dims, .. }) => {
             let [dw, dh] = display_size(*dims, max_w.max(64.0), MAX_REPLY_IMAGE_HEIGHT);
             let frame = if image.is_ready() {
-                el().key(element_key)
+                let pic = el()
+                    .key(element_key)
                     .size(dw, dh)
                     .radius(8.0)
                     .fill(st.raised)
                     .pixels_fit(image.pixels(), SurfaceFit::Fit)
-                    .child(edge(st.border))
-                    .role("image")
-                    .label(label.to_owned())
+                    .child(edge(st.border));
+                attach_opener(pic, st.accent, label, neighbours, neighbour_index)
             } else {
                 // Header dimensions are known: hold exact space while pixels finish decoding.
                 col()
@@ -734,6 +788,7 @@ pub fn reply_markdown(
 ) -> El {
     let session_id = s.chat_id().unwrap_or_default();
     let mut entries: HashMap<String, Option<Entry>> = HashMap::new();
+    let mut neighbours: Vec<crate::ui::viewer::ViewerItem> = Vec::new();
     if !session_id.is_empty() {
         for src in markdown_image_srcs(source) {
             if let Some(path) = crate::model::attachments::local_image_path(&src) {
@@ -741,6 +796,14 @@ pub fn reply_markdown(
                     session_id: session_id.clone(),
                     path: path.clone(),
                 };
+                let idx = neighbours.len();
+                let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_owned();
+                neighbours.push(crate::ui::viewer::ViewerItem {
+                    key: pkey.clone(),
+                    caption: String::new(),
+                    name,
+                    opener_key: format!("img-{idx}-{path}"),
+                });
                 s.pictures.ensure_requested(&pkey, PictureSize::Preview);
                 entries.insert(path, s.pictures.get(&pkey, PictureSize::Preview).cloned());
             }
@@ -763,11 +826,17 @@ pub fn reply_markdown(
             let mut idx = next_index.borrow_mut();
             let current = *idx;
             *idx += 1;
+            let mut items = neighbours.clone();
+            if let Some(item) = items.get_mut(current) {
+                item.caption = alt.trim().to_owned();
+            }
             Some(render_reply_image(
                 st,
                 &session_id,
                 &path,
                 alt,
+                current,
+                items,
                 current,
                 entry.as_ref(),
                 max_w,

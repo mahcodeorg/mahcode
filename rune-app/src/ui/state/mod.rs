@@ -236,6 +236,8 @@ pub struct State {
     pub diff_ui: super::transcript::diff::DiffUiState,
     /// Decoded picture cache and worker sender for transcript thumbnails and previews.
     pub pictures: super::transcript::pictures::PictureStore,
+    /// The picture opened large, if any.
+    pub viewer: Option<super::viewer::Viewer>,
     /// Per-chat composer file/picture attachments.
     pub attachments: HashMap<String, ChatAttachments>,
     /// Decoded 48x48 thumbnails for composer pictures.
@@ -305,6 +307,7 @@ impl State {
             expanded: HashSet::new(),
             diff_ui: super::transcript::diff::DiffUiState::default(),
             pictures: super::transcript::pictures::PictureStore::default(),
+            viewer: None,
             attachments: HashMap::new(),
             composer_thumbs: ComposerThumbStore::default(),
             composer_dragging: false,
