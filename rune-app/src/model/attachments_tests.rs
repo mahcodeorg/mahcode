@@ -98,3 +98,46 @@ fn tool_preview_path_only_for_image_tools_with_short_output() {
         vec!["/tmp/one two.png", "/tmp/three.jpg"]
     );
 }
+
+#[test]
+fn non_ascii_paths_and_quotes_never_panic() {
+    let samples = ["картинка.png", "图片测试.png", "🖼️photo.png"];
+    for sample in samples {
+        for pad in 0..=8 {
+            let prefix = "a".repeat(pad);
+            let s = format!("{prefix}{sample}");
+            let _ = local_image_path(&s);
+            let _ = find_image_paths(&s);
+            let _ = tool_preview_path("screenshot", Some(&s));
+            let _ = split_attachments(&s);
+
+            let quoted = format!("{prefix}\"/tmp/{sample}\"");
+            let found = find_image_paths(&quoted);
+            assert!(
+                found.iter().any(|p| p.contains(sample)),
+                "expected {sample} in {found:?} for {quoted:?}"
+            );
+        }
+    }
+    assert_eq!(
+        local_image_path("/tmp/картинка.png"),
+        Some("/tmp/картинка.png".into())
+    );
+    assert_eq!(
+        local_image_path("file:///tmp/%D0%BA%D0%B0%D1%80%D1%82%D0%B8%D0%BD%D0%BA%D0%B0.png"),
+        Some("/tmp/картинка.png".into())
+    );
+    assert_eq!(
+        find_image_paths("See /tmp/картинка.png here"),
+        vec!["/tmp/картинка.png"]
+    );
+}
+
+#[test]
+fn markdown_image_srcs_handles_angle_brackets_and_balanced_parens() {
+    let text = "![a](</tmp/my shot.png>) and ![b](/tmp/shot(1).png) and ![c](/tmp/plain.webp)";
+    assert_eq!(
+        super::markdown_image_srcs(text),
+        vec!["/tmp/my shot.png", "/tmp/shot(1).png", "/tmp/plain.webp"]
+    );
+}

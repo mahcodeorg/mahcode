@@ -296,7 +296,6 @@ pub fn fetch(source: &Source, key: &PictureKey) -> Result<([u32; 2], Vec<u8>), S
 struct Queue {
     waiting: VecDeque<(PictureKey, PictureSize)>,
     running: HashSet<(PictureKey, PictureSize)>,
-    loaded: HashSet<(PictureKey, PictureSize)>,
     failed: HashMap<(PictureKey, PictureSize), String>,
 }
 
@@ -308,8 +307,7 @@ impl Queue {
         }
         if retry {
             self.failed.remove(&id);
-            self.loaded.remove(&id);
-        } else if self.loaded.contains(&id) || self.failed.contains_key(&id) {
+        } else if self.failed.contains_key(&id) {
             return;
         }
         self.waiting.push_back(id);
@@ -335,7 +333,6 @@ impl Queue {
         match result {
             Ok(([width, height], bytes)) => {
                 self.failed.remove(&id);
-                self.loaded.insert(id);
                 PictureMessage::Ready(LoadedPicture {
                     key,
                     size,

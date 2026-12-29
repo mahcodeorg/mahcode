@@ -283,3 +283,51 @@ fn worker_deduplicates_remembers_failure_and_retries() {
     assert_eq!(MAX_CONCURRENT_LOADS, 3);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn worker_requeues_picture_after_completion_without_retry() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-fixtures-requeue-pic");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("images")).unwrap();
+    let png = make_png_header(32, 32);
+    std::fs::write(dir.join("images/evict.png"), &png).unwrap();
+
+    let source = Source::Fixtures(dir.clone());
+    let (tx, rx) = mpsc::channel();
+    let delivered: Arc<Mutex<Vec<PictureMessage>>> = Arc::new(Mutex::new(Vec::new()));
+    let delivered_cb = Arc::clone(&delivered);
+    let tx_worker = tx.clone();
+    let handle = std::thread::spawn(move || {
+        run(source, rx, tx_worker, move |batch| {
+            delivered_cb.lock().unwrap().extend(batch);
+        });
+    });
+
+    let key = PictureKey::File {
+        session_id: "s1".into(),
+        path: "/abs/evict.png".into(),
+    };
+    tx.send(Command::Fetch {
+        key: key.clone(),
+        size: PictureSize::Preview,
+        retry: false,
+    })
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(delivered.lock().unwrap().len(), 1);
+
+    // After eviction on the UI side, requesting the same key without `retry` must load it again.
+    tx.send(Command::Fetch {
+        key: key.clone(),
+        size: PictureSize::Preview,
+        retry: false,
+    })
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(80));
+    tx.send(Command::Stop).unwrap();
+    drop(tx);
+    handle.join().unwrap();
+
+    assert_eq!(delivered.lock().unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -190,6 +190,12 @@ fn percent_decode(input: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// Strips a leading `file://` scheme (ASCII case-insensitive) without panicking on UTF-8 boundaries.
+fn strip_file_scheme(s: &str) -> Option<&str> {
+    let prefix = s.get(..7)?;
+    prefix.eq_ignore_ascii_case("file://").then(|| &s[7..])
+}
+
 /// Local absolute image path from a markdown image `src`, or `None`.
 /// Query and hash suffixes are ignored for the extension check and dropped from the result.
 pub fn local_image_path(src: &str) -> Option<String> {
@@ -197,8 +203,7 @@ pub fn local_image_path(src: &str) -> Option<String> {
     if path.is_empty() {
         return None;
     }
-    if path.len() >= 7 && path[..7].eq_ignore_ascii_case("file://") {
-        let rest = &path[7..];
+    if let Some(rest) = strip_file_scheme(&path) {
         if !rest.starts_with('/') {
             return None;
         }
@@ -267,16 +272,12 @@ pub fn find_image_paths(text: &str) -> Vec<String> {
     while i < bytes.len() {
         let q = bytes[i];
         if matches!(q, b'"' | b'\'' | b'`')
-            && let Some(rel_end) = text[i + 1..].find(|c: char| c as u8 == q || c == '\n')
+            && let Some(rel_end) = text[i + 1..].find(|c: char| c == char::from(q) || c == '\n')
         {
             let end = i + 1 + rel_end;
             if bytes[end] == q {
                 let inner = &text[i + 1..end];
-                let candidate = if inner.len() >= 7 && inner[..7].eq_ignore_ascii_case("file://") {
-                    &inner[7..]
-                } else {
-                    inner
-                };
+                let candidate = strip_file_scheme(inner).unwrap_or(inner);
                 if is_path_root_at(candidate, 0) && has_image_ext(candidate, true) {
                     hits.push((i, candidate.to_owned()));
                     covered.push((i, end + 1));
@@ -296,12 +297,11 @@ pub fn find_image_paths(text: &str) -> Vec<String> {
             continue;
         }
         let rest = &text[idx..];
-        let (path_start, start_idx) =
-            if rest.len() >= 7 && rest[..7].eq_ignore_ascii_case("file://") {
-                (idx + 7, idx)
-            } else {
-                (idx, idx)
-            };
+        let (path_start, start_idx) = if strip_file_scheme(rest).is_some() {
+            (idx + 7, idx)
+        } else {
+            (idx, idx)
+        };
         if boundary_before(text, start_idx)
             && path_start < text.len()
             && is_path_root_at(text, path_start)
@@ -354,6 +354,57 @@ pub fn tool_preview_path(name: &str, output: Option<&str>) -> Option<String> {
         return None;
     }
     find_image_paths(output).into_iter().next()
+}
+
+/// Extracts markdown image destinations `![alt](src)` handling `<...>` paths with spaces and
+/// balanced parentheses like `/tmp/shot(1).png`.
+pub fn markdown_image_srcs(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = source;
+    while let Some(pos) = rest.find("![") {
+        let after = &rest[pos + 2..];
+        let Some(close_alt) = after.find("](") else {
+            break;
+        };
+        let url_start = after[close_alt + 2..].trim_start();
+        let (src, next) = if let Some(angle) = url_start.strip_prefix('<') {
+            let Some(end) = angle.find('>') else {
+                break;
+            };
+            let dest = angle[..end].trim();
+            let after_angle = &angle[end + 1..];
+            let next = after_angle
+                .find(')')
+                .map_or("", |close| &after_angle[close + 1..]);
+            (dest, next)
+        } else {
+            let mut depth = 0usize;
+            let mut end = None;
+            for (i, ch) in url_start.char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' if depth == 0 => {
+                        end = Some(i);
+                        break;
+                    }
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+            }
+            let Some(close) = end else {
+                break;
+            };
+            let raw = url_start[..close].trim();
+            // Drop an optional markdown title after whitespace (`src "title"`).
+            let dest = raw.split_whitespace().next().unwrap_or("");
+            (dest, &url_start[close + 1..])
+        };
+        if !src.is_empty() {
+            out.push(src.to_owned());
+        }
+        rest = next;
+    }
+    out
 }
 
 #[cfg(test)]

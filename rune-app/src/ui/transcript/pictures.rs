@@ -39,13 +39,14 @@ pub enum Entry {
 
 type CacheKey = (PictureKey, PictureSize);
 
-fn image_id(key: &PictureKey, size: PictureSize) -> [u8; 32] {
+fn image_id(key: &PictureKey, size: PictureSize, bytes: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     for (i, slot) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
         let mut h = DefaultHasher::new();
         i.hash(&mut h);
         key.hash(&mut h);
         size.hash(&mut h);
+        bytes.hash(&mut h);
         slot.copy_from_slice(&h.finish().to_le_bytes());
     }
     out
@@ -190,7 +191,10 @@ impl PictureStore {
         }
         let mut batch = Vec::new();
         for (key, sz) in pending {
-            if self.entries.contains_key(&(key.clone(), sz)) {
+            if matches!(
+                self.entries.get(&(key.clone(), sz)),
+                Some(Entry::Ready { .. } | Entry::Failed(_))
+            ) {
                 continue;
             }
             match pictures::fetch(&source, &key) {
@@ -261,7 +265,7 @@ impl PictureStore {
                     let decoded_bytes = (target[0] as usize)
                         .saturating_mul(target[1] as usize)
                         .saturating_mul(4);
-                    let key_hash = image_id(&pic.key, pic.size);
+                    let key_hash = image_id(&pic.key, pic.size, &pic.bytes);
                     let cache = self.ensure_cache();
                     let image = if pic.size == PictureSize::Preview
                         && pic.width.max(pic.height) > MAX_PREVIEW_SIDE
@@ -300,8 +304,16 @@ impl PictureStore {
     }
 
     fn remove_entry(&mut self, id: &CacheKey) {
-        if let Some(Entry::Ready { decoded_bytes, .. }) = self.entries.remove(id) {
+        if let Some(Entry::Ready {
+            image,
+            decoded_bytes,
+            ..
+        }) = self.entries.remove(id)
+        {
             self.total_bytes = self.total_bytes.saturating_sub(decoded_bytes);
+            if let Some(cache) = &self.cache {
+                cache.evict(image.id());
+            }
         }
         self.order.retain(|k| k != id);
     }
@@ -311,8 +323,16 @@ impl PictureStore {
             let Some(oldest) = self.order.pop_front() else {
                 break;
             };
-            if let Some(Entry::Ready { decoded_bytes, .. }) = self.entries.remove(&oldest) {
+            if let Some(Entry::Ready {
+                image,
+                decoded_bytes,
+                ..
+            }) = self.entries.remove(&oldest)
+            {
                 self.total_bytes = self.total_bytes.saturating_sub(decoded_bytes);
+                if let Some(cache) = &self.cache {
+                    cache.evict(image.id());
+                }
             }
             self.requested.borrow_mut().remove(&oldest);
         }
@@ -383,27 +403,9 @@ pub fn sent_thumbnail(
             .pixels_fit(image.pixels(), SurfaceFit::Fill)
             .role("image")
             .label(att.name.clone()),
-        Some(Entry::Failed(_)) => {
-            let retry_key = key.clone();
-            kit::focusable(col(), theme)
-                .key(element_key)
-                .size(SENT_THUMB_SIZE, SENT_THUMB_SIZE)
-                .radius(8.0)
-                .border(1.0, theme.danger.alpha(0.5))
-                .fill(theme.raised)
-                .center()
-                .gap(2.0)
-                .role("button")
-                .label(format!("Retry loading {}", att.name))
-                .on_press(move |st: &mut State| {
-                    st.pictures.retry(retry_key.clone(), PictureSize::Preview)
-                })
-                .child(icons::view(&icons::IMAGE, 16.0, theme.danger))
-                .child(
-                    text("Retry")
-                        .font(theme.text(size::SMALL - 2.0, 500.0))
-                        .color(theme.danger),
-                )
+        Some(Entry::Failed(_)) => failed_thumb(theme, element_key, key, &att.name),
+        Some(Entry::Ready { image, .. }) if image.error().is_some() => {
+            failed_thumb(theme, element_key, key, &att.name)
         }
         _ => col()
             .key(element_key)
@@ -421,6 +423,26 @@ pub fn sent_thumbnail(
                 reduced_motion,
             )),
     }
+}
+
+fn failed_thumb(theme: &Theme, element_key: String, retry_key: PictureKey, name: &str) -> El {
+    kit::focusable(col(), theme)
+        .key(element_key)
+        .size(SENT_THUMB_SIZE, SENT_THUMB_SIZE)
+        .radius(8.0)
+        .border(1.0, theme.danger.alpha(0.5))
+        .fill(theme.raised)
+        .center()
+        .gap(2.0)
+        .role("button")
+        .label(format!("Retry loading {name}"))
+        .on_press(move |st: &mut State| st.pictures.retry(retry_key.clone(), PictureSize::Preview))
+        .child(icons::view(&icons::IMAGE, 16.0, theme.danger))
+        .child(
+            text("Retry")
+                .font(theme.text(size::SMALL - 2.0, 500.0))
+                .color(theme.danger),
+        )
 }
 
 /// File chip for a non-image file in a sent message (`FileChips.tsx`).
@@ -462,6 +484,48 @@ pub fn file_chip(theme: &Theme, file: &SentFileRef) -> El {
         )
 }
 
+fn failed_reply_card(
+    st: PicStyle,
+    element_key: String,
+    retry_key: PictureKey,
+    path: &str,
+    caption: &str,
+    label: &str,
+) -> El {
+    let mut card = row()
+        .focusable(true)
+        .focus_ring(2.0, 2.0, st.accent)
+        .key(element_key)
+        .self_start()
+        .h(36.0)
+        .px(space::M)
+        .gap(space::S)
+        .radius(8.0)
+        .border(1.0, st.danger.alpha(0.4))
+        .fill(st.raised)
+        .center_y()
+        .role("button")
+        .label(format!("Retry loading {label}"))
+        .on_press(move |app: &mut State| {
+            app.pictures.retry(retry_key.clone(), PictureSize::Preview)
+        })
+        .child(icons::view(&icons::IMAGE, 14.0, st.danger))
+        .child(
+            text(if caption.is_empty() {
+                "Image failed · Retry".to_owned()
+            } else {
+                format!("{caption} · Retry")
+            })
+            .font(st.caption)
+            .color(st.muted)
+            .truncate(),
+        );
+    if !caption.is_empty() {
+        card = card.help(path.to_owned());
+    }
+    card
+}
+
 /// Inline preview card for a local absolute image in a bot reply or tool row (`ImagePreviews.tsx`).
 pub fn reply_image(
     s: &State,
@@ -482,6 +546,7 @@ pub fn reply_image(
         session_id,
         path,
         alt,
+        0,
         s.pictures.get(&key, PictureSize::Preview),
         max_w,
         reduced_motion,
@@ -538,11 +603,13 @@ fn loading_ring(dim: f32, color: rune::Color, bg: rune::Color, reduced_motion: b
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_reply_image(
     st: PicStyle,
     session_id: &str,
     path: &str,
     alt: &str,
+    index: usize,
     entry: Option<&Entry>,
     max_w: f32,
     reduced_motion: bool,
@@ -557,12 +624,15 @@ fn render_reply_image(
     } else {
         caption
     };
-    let element_key = format!("img-{label}");
+    let element_key = format!("img-{index}-{path}");
 
     match entry {
+        Some(Entry::Ready { image, .. }) if image.error().is_some() => {
+            failed_reply_card(st, element_key, key, path, caption, label)
+        }
         Some(Entry::Ready { image, dims, .. }) => {
             let [dw, dh] = display_size(*dims, max_w.max(64.0), MAX_REPLY_IMAGE_HEIGHT);
-            let frame = if image.is_ready() && image.error().is_none() {
+            let frame = if image.is_ready() {
                 el().key(element_key)
                     .size(dw, dh)
                     .radius(8.0)
@@ -600,41 +670,7 @@ fn render_reply_image(
                     )
             }
         }
-        Some(Entry::Failed(_)) => {
-            let retry_key = key.clone();
-            let mut card = row()
-                .focusable(true)
-                .focus_ring(2.0, 2.0, st.accent)
-                .key(element_key)
-                .self_start()
-                .h(36.0)
-                .px(space::M)
-                .gap(space::S)
-                .radius(8.0)
-                .border(1.0, st.danger.alpha(0.4))
-                .fill(st.raised)
-                .center_y()
-                .role("button")
-                .label(format!("Retry loading {label}"))
-                .on_press(move |app: &mut State| {
-                    app.pictures.retry(retry_key.clone(), PictureSize::Preview)
-                })
-                .child(icons::view(&icons::IMAGE, 14.0, st.danger))
-                .child(
-                    text(if caption.is_empty() {
-                        "Image failed · Retry".to_owned()
-                    } else {
-                        format!("{caption} · Retry")
-                    })
-                    .font(st.caption)
-                    .color(st.muted)
-                    .truncate(),
-                );
-            if !caption.is_empty() {
-                card = card.help(path.to_owned());
-            }
-            card
-        }
+        Some(Entry::Failed(_)) => failed_reply_card(st, element_key, key, path, caption, label),
         _ => col()
             .key(element_key)
             .size(SENT_THUMB_SIZE, SENT_THUMB_SIZE)
@@ -704,6 +740,7 @@ pub fn reply_markdown(
         }
     }
     let st = PicStyle::from_theme(theme);
+    let next_index = RefCell::new(0usize);
     kit::markdown_with_images::<State>(
         theme,
         key,
@@ -714,13 +751,18 @@ pub fn reply_markdown(
                 return Some(remote_image_link(st, src, alt));
             }
             let path = crate::model::attachments::local_image_path(src)?;
-            let entry = entries.get(&path).and_then(|e| e.as_ref());
+            // If `entries` does not hold this path, fall back to caption instead of a spinner.
+            let entry = entries.get(&path)?;
+            let mut idx = next_index.borrow_mut();
+            let current = *idx;
+            *idx += 1;
             Some(render_reply_image(
                 st,
                 &session_id,
                 &path,
                 alt,
-                entry,
+                current,
+                entry.as_ref(),
                 max_w,
                 reduced_motion,
             ))
@@ -729,27 +771,5 @@ pub fn reply_markdown(
 }
 
 fn markdown_image_srcs(source: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = source;
-    while let Some(pos) = rest.find("![") {
-        let after = &rest[pos + 2..];
-        let Some(close_alt) = after.find("](") else {
-            break;
-        };
-        let url_start = &after[close_alt + 2..];
-        let Some(close_url) = url_start.find(')') else {
-            break;
-        };
-        let raw = url_start[..close_url].trim();
-        let src = raw
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .trim_matches(['<', '>']);
-        if !src.is_empty() {
-            out.push(src.to_owned());
-        }
-        rest = &url_start[close_url + 1..];
-    }
-    out
+    crate::model::attachments::markdown_image_srcs(source)
 }
