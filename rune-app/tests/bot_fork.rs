@@ -177,6 +177,9 @@ fn harness(url: &str, personal: bool) -> (Runtime<State>, mpsc::Receiver<Request
         }],
     );
     state.apply(Reply::Bots(Ok(vec![sample_bot(personal)])));
+    if personal {
+        state.set_sidebar_tab(mahcode_app::ui::sidebar::Tab::Personal);
+    }
     let spec = AppSpec::without_init("test", WIDE, ui::view);
     let mut rt = App::new(spec)
         .init(move || state)

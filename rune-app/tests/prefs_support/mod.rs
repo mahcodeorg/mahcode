@@ -71,15 +71,25 @@ pub struct Harness {
 
 impl Harness {
     pub fn new(name: &str, size: (f32, f32), bots: Value, select: &str) -> Harness {
+        let personal = bots.as_array().is_some_and(|list| {
+            list.iter()
+                .any(|b| b.get("kind").and_then(Value::as_str) == Some("personal"))
+        });
         let source = fixtures(name, bots);
         let (send, requests) = mpsc::channel();
         let (ov_tx, ov_rx) = mpsc::channel();
         let (pref_tx, pref_rx) = mpsc::channel();
         let mut state = State::new(source.name(), send);
+        if personal {
+            state.set_sidebar_tab(mahcode_app::ui::sidebar::Tab::Personal);
+        }
         state.overview.connect(ov_tx);
         state.preferences.connect(pref_tx);
         state.retry();
         loader::serve_pending(&mut state, &requests, &source);
+        if personal {
+            state.set_sidebar_tab(mahcode_app::ui::sidebar::Tab::Personal);
+        }
         let spec = AppSpec::without_init("test", size, ui::view);
         let rt = App::new(spec)
             .init(move || state)

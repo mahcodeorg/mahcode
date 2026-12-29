@@ -192,9 +192,13 @@ fn a_click_on_a_heading_folds_the_card_and_another_unfolds_it() {
     h.click("project:p1-head");
     assert_eq!(h.height("project:p1"), open);
 
-    let personal = h.height("section:personal");
-    h.click("section:personal-head");
-    assert!(h.height("section:personal") < personal);
+    // The personal bot now lives on its own tab.
+    assert!(!h.shows("bot-b2"));
+    h.rt.update(|s, _| {
+        s.set_sidebar_tab(mahcode_app::ui::sidebar::Tab::Personal);
+    });
+    h.settle();
+    assert!(h.height("bot-b2") > 0.0);
 }
 
 #[test]
