@@ -8,7 +8,7 @@ use rune::{Color, El, Pixels, el, row, text};
 
 pub mod motion;
 
-pub use motion::{Ring, ring};
+pub use motion::{Ring, Snake, ring, snake};
 
 use super::Theme;
 

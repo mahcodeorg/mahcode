@@ -274,6 +274,91 @@ pub fn ring(theme: &Theme, kind: Ring, key: impl Into<String>, radius: f32, inne
     wrap
 }
 
+/// Rotating conic-gradient border around a working or waiting bot avatar (`.bot-border-active`,
+/// `.bot-border-waiting` in `frontend/src/index.css`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Snake {
+    Working,
+    Waiting,
+}
+
+const SNAKE_WORKING_SECS: f64 = 2.2;
+const SNAKE_WAITING_SECS: f64 = 4.2;
+
+/// Wraps `inner` with a 2 px rotating conic light border (`outer_radius` outer, `outer_radius - 2`
+/// inner with an opaque fill). Uses `conic_gradient` directly with no `clip_rounded` layer.
+pub fn snake(
+    theme: &Theme,
+    kind: Snake,
+    key: impl Into<String>,
+    outer_radius: f32,
+    inner: El,
+) -> El {
+    let accent = theme.accent;
+    let inner_radius = (outer_radius - 2.0).max(0.0);
+    let inner_wrap = el().radius(inner_radius).fill(sprite_bg()).child(inner);
+    if !theme.avatar_motion {
+        let still = match kind {
+            Snake::Working => accent.alpha(0.65),
+            Snake::Waiting => accent.alpha(0.40),
+        };
+        return el()
+            .key(key.into())
+            .padding(2.0)
+            .shrink_by(0.0)
+            .radius(outer_radius)
+            .fill(still)
+            .child(inner_wrap);
+    }
+    let (stops, secs, glow): (&[(f32, Color)], f64, Shadow) = match kind {
+        Snake::Working => (
+            &[
+                (0.0, accent.alpha(0.14)),
+                (220.0 / 360.0, accent.alpha(0.14)),
+                (285.0 / 360.0, accent.alpha(0.60)),
+                (342.0 / 360.0, accent),
+                (1.0, accent.alpha(0.14)),
+            ],
+            SNAKE_WORKING_SECS,
+            Shadow {
+                x: 0.0,
+                y: 0.0,
+                blur: 14.0,
+                spread: -4.0,
+                color: accent.alpha(0.50),
+                inset: false,
+            },
+        ),
+        Snake::Waiting => (
+            &[
+                (0.0, accent.alpha(0.10)),
+                (145.0 / 360.0, accent.alpha(0.10)),
+                (210.0 / 360.0, accent.alpha(0.50)),
+                (275.0 / 360.0, accent.alpha(0.10)),
+                (330.0 / 360.0, accent.alpha(0.50)),
+                (1.0, accent.alpha(0.10)),
+            ],
+            SNAKE_WAITING_SECS,
+            Shadow {
+                x: 0.0,
+                y: 0.0,
+                blur: 10.0,
+                spread: -5.0,
+                color: accent.alpha(0.35),
+                inset: false,
+            },
+        ),
+    };
+    el().key(key.into())
+        .padding(2.0)
+        .shrink_by(0.0)
+        .radius(outer_radius)
+        .conic_gradient([0.5, 0.5], 0.0, stops)
+        .looping(LoopSpec::conic_angle(secs))
+        .box_shadow(glow)
+        .child(inner_wrap)
+}
+
 fn stagger_delay(index: usize, period: f64) -> f64 {
     if period <= 0.0 {
         return 0.0;

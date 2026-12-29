@@ -450,3 +450,56 @@ fn ring_animates_at_30_fps_without_layers() {
         "ring should wake at ~30 fps, got {drawn_frames} frames in 1s"
     );
 }
+
+#[test]
+fn snake_border_animates_without_layers_keeps_outer_size_and_stops_when_paused() {
+    #[derive(Clone, Copy)]
+    struct St {
+        kind: avatar::Snake,
+        motion: bool,
+    }
+    fn view(st: &St, _: &mut Cx<St>) -> El {
+        let mut theme = Theme::new(true);
+        theme.avatar_motion = st.motion;
+        col().w(120.0).h(120.0).items_start().child(avatar::snake(
+            &theme,
+            st.kind,
+            "snake-test",
+            12.0,
+            el().size(48.0, 48.0),
+        ))
+    }
+
+    for kind in [avatar::Snake::Working, avatar::Snake::Waiting] {
+        let mut rt_on = App::new(AppSpec::without_init("snake-on", (120.0, 120.0), view))
+            .init(move || St { kind, motion: true })
+            .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+        rt_on.frame(0.0);
+        let (r_on, _) = rt_on.presented("snake-test").expect("snake rect");
+        assert_eq!([r_on[2], r_on[3]], [52.0, 52.0], "{kind:?} outer size");
+        assert!(rt_on.animating(), "{kind:?} should animate at display rate");
+        assert!(
+            !rt_on.has_layer_effects_in_chunks(),
+            "{kind:?} must not use layer effects"
+        );
+        tick(&mut rt_on, 0.5, 1.0 / 60.0);
+        assert!(
+            !rt_on.has_layer_effects_in_chunks(),
+            "{kind:?} must not use layer effects while spinning"
+        );
+
+        let mut rt_off = App::new(AppSpec::without_init("snake-off", (120.0, 120.0), view))
+            .init(move || St {
+                kind,
+                motion: false,
+            })
+            .headless_runtime((120.0, 120.0), Env::new(true, 1.0));
+        rt_off.frame(0.0);
+        let (r_off, _) = rt_off.presented("snake-test").expect("paused snake rect");
+        assert_eq!(r_off, r_on, "{kind:?} size must match when paused");
+        assert!(
+            !rt_off.animating() && rt_off.wake_deadline().is_none(),
+            "{kind:?} must stay still when avatar_motion is false"
+        );
+    }
+}
