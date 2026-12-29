@@ -1,5 +1,8 @@
 //! Data model and daemon access. Nothing here may depend on the UI framework.
 
+pub mod activity;
+#[cfg(test)]
+mod activity_tests;
 pub mod api;
 pub mod cards;
 pub mod compaction;

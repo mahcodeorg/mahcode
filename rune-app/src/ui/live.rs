@@ -97,6 +97,10 @@ impl State {
             chat.summary_progress = crate::model::compaction::SummaryProgress::default();
             chat.summary_started_at_ms = None;
             chat.summary_words = 0;
+            chat.phase = None;
+            chat.running_tools.clear();
+            chat.activity_retry = None;
+            chat.activity_details_open = false;
             chat.rebuild(session_id, &self.bots, &self.outbox, &self.overview.store);
         }
         self.save();
@@ -233,7 +237,19 @@ impl State {
                 message_id,
                 delta,
             } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.streaming(&session_id, after) {
+                    chat.last_event_at_ms = Some(now_ms);
+                    chat.activity_retry = None;
+                    if !delta.is_empty()
+                        && !matches!(
+                            chat.phase,
+                            Some(crate::model::activity::StreamPhase::Writing { .. })
+                        )
+                    {
+                        chat.phase =
+                            Some(crate::model::activity::StreamPhase::Writing { since_ms: now_ms });
+                    }
                     chat.transcript
                         .step_mut(&message_id, &now())
                         .content
@@ -245,7 +261,18 @@ impl State {
                 message_id,
                 delta,
             } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.streaming(&session_id, after) {
+                    chat.last_event_at_ms = Some(now_ms);
+                    chat.activity_retry = None;
+                    if !matches!(
+                        chat.phase,
+                        Some(crate::model::activity::StreamPhase::Thinking { .. })
+                    ) {
+                        chat.phase = Some(crate::model::activity::StreamPhase::Thinking {
+                            since_ms: now_ms,
+                        });
+                    }
                     chat.transcript
                         .step_mut(&message_id, &now())
                         .thinking
@@ -260,9 +287,37 @@ impl State {
                 tool_name,
                 arguments,
             } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.streaming(&session_id, after) {
+                    let args = arguments.unwrap_or_default();
+                    chat.last_event_at_ms = Some(now_ms);
+                    chat.activity_retry = None;
+                    chat.phase = None;
+                    let is_subagent = matches!(
+                        tool_name.to_ascii_lowercase().as_str(),
+                        "subagent" | "task" | "agent" | "delegate"
+                    );
+                    let subagent_name = args
+                        .as_object()
+                        .and_then(|o| {
+                            o.get("agent")
+                                .or_else(|| o.get("subagent_type"))
+                                .or_else(|| o.get("name"))
+                                .and_then(|v| v.as_str())
+                        })
+                        .map(str::to_owned);
+                    chat.running_tools.retain(|t| t.call_id != call_id);
+                    chat.running_tools
+                        .push(crate::model::activity::RunningTool {
+                            call_id: call_id.clone(),
+                            name: tool_name.clone(),
+                            args: args.clone(),
+                            started_at_ms: Some(now_ms),
+                            is_subagent,
+                            subagent_name,
+                        });
                     let step = chat.transcript.step_mut(&message_id, &now());
-                    tool_started(step, call_id, tool_name, arguments.unwrap_or_default());
+                    tool_started(step, call_id, tool_name, args);
                 }
             }
             Event::ToolCompleted {
@@ -272,7 +327,15 @@ impl State {
                 output,
                 ..
             } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.last_event_at_ms = Some(now_ms);
+                    chat.running_tools.retain(|t| t.call_id != call_id);
+                    if chat.running_tools.is_empty() {
+                        chat.activity_details_open = false;
+                        chat.phase =
+                            Some(crate::model::activity::StreamPhase::Model { since_ms: now_ms });
+                    }
                     if chat
                         .attention
                         .as_ref()
@@ -296,6 +359,7 @@ impl State {
                 error,
                 retry_in_seconds,
             } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     // The partial answer is thrown away and asked for again.
                     if chat.transcript.contains(&message_id) {
@@ -304,6 +368,13 @@ impl State {
                         step.thinking = None;
                         step.tool_calls.clear();
                     }
+                    chat.activity_retry = Some((
+                        attempt,
+                        max_retries,
+                        retry_in_seconds,
+                        error.clone(),
+                        now_ms,
+                    ));
                     chat.retrying = Some(format!(
                         "Retry {attempt} of {max_retries} in {retry_in_seconds} s: {error}"
                     ));
@@ -328,13 +399,30 @@ impl State {
             Event::SessionStatusChanged { session_id, status } => {
                 after.sessions = true;
                 let running = status == "running";
+                let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.stopping = false;
                     chat.retrying = None;
+                    chat.activity_retry = None;
                     if running {
                         chat.failure = None;
                         chat.attention = None;
+                        if chat.turn_started_at_ms.is_none() {
+                            chat.turn_started_at_ms = Some(now_ms);
+                        }
+                        if chat.last_event_at_ms.is_none() {
+                            chat.last_event_at_ms = Some(now_ms);
+                        }
+                        if chat.phase.is_none() {
+                            chat.phase = Some(crate::model::activity::StreamPhase::Model {
+                                since_ms: now_ms,
+                            });
+                        }
                     } else {
+                        chat.phase = None;
+                        chat.turn_started_at_ms = None;
+                        chat.running_tools.clear();
+                        chat.activity_details_open = false;
                         // Only messages held for a compaction or quota outlive a run.
                         chat.waiting.retain(|m| m.held());
                         after.rebuild.insert(session_id.clone());

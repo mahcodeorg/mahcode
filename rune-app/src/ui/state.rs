@@ -185,6 +185,18 @@ pub struct Chat {
     pub summary_progress: crate::model::compaction::SummaryProgress,
     /// When the running summary/compaction started (epoch ms), if known.
     pub summary_started_at_ms: Option<i64>,
+    /// Live activity phase for the status line at the end of the transcript.
+    pub phase: Option<crate::model::activity::StreamPhase>,
+    /// Timestamp (epoch ms) of the last stream event in this chat.
+    pub last_event_at_ms: Option<i64>,
+    /// Timestamp (epoch ms) when the current turn started running.
+    pub turn_started_at_ms: Option<i64>,
+    /// Active running tool calls tracked for O(1) `derive_activity` without scanning rows.
+    pub running_tools: Vec<crate::model::activity::RunningTool>,
+    /// Provider retry state for `derive_activity`.
+    pub activity_retry: Option<(u32, u32, u64, String, i64)>,
+    /// Whether the expandable details under a `tool` activity line are open.
+    pub activity_details_open: bool,
     pub branch: Option<String>,
     /// The question a model switch puts before a message.
     pub switch: Option<Switch>,
@@ -217,6 +229,12 @@ impl Default for Chat {
             summary_words: 0,
             summary_progress: crate::model::compaction::SummaryProgress::default(),
             summary_started_at_ms: None,
+            phase: None,
+            last_event_at_ms: None,
+            turn_started_at_ms: None,
+            running_tools: Vec::new(),
+            activity_retry: None,
+            activity_details_open: false,
             branch: None,
             switch: None,
             stopping: false,

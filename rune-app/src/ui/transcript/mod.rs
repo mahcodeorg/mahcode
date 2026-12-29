@@ -270,7 +270,8 @@ fn turn(
     can_toggle: bool,
 ) -> El {
     let (label, color) = match status {
-        TurnStatus::Running => ("Working…", theme.working),
+        // Running turns report their phase in the single `activity_line` at the bottom.
+        TurnStatus::Running => return col(),
         TurnStatus::Done => ("Worked", theme.faint),
         TurnStatus::Interrupted => ("Interrupted", theme.muted),
         TurnStatus::Failed => ("Failed", theme.danger),
