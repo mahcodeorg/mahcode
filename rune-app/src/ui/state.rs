@@ -29,6 +29,10 @@ pub enum Request {
         base_order: Vec<String>,
         batch: Vec<PendingMove>,
     },
+    ForkBot {
+        bot_id: String,
+        request: crate::model::api::ForkBotRequest,
+    },
     Models,
     Favorites,
     Engines,
@@ -76,6 +80,10 @@ pub enum Reply {
     BotOrderSaved {
         batch_len: usize,
         result: Result<UiState, String>,
+    },
+    BotForked {
+        bot_id: String,
+        result: Result<Box<Bot>, String>,
     },
     Models(Result<Vec<Model>, String>),
     Favorites(Result<Vec<String>, String>),
@@ -552,8 +560,10 @@ impl State {
         });
     }
 
-    /// Placeholder wired in Step 4 (Fork bot dialog).
-    pub fn open_fork_dialog(&mut self, _bot_id: &str) {}
+    /// Opens the Fork bot dialog pre-populated from `bot_id`.
+    pub fn open_fork_dialog(&mut self, bot_id: &str) {
+        self.open_fork_dialog_impl(bot_id);
+    }
 
     /// Back to the list, in the one-column layout.
     pub fn deselect(&mut self) {
@@ -694,7 +704,7 @@ impl State {
     }
 
     /// Puts the bots in the daemon's order, then the person's (with pending moves replayed).
-    fn sort_bots(&mut self) {
+    pub(in crate::ui) fn sort_bots(&mut self) {
         self.bots
             .sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
         let order = self.displayed_bot_order();
@@ -742,6 +752,7 @@ impl State {
                     }
                 }
             }
+            Reply::BotForked { bot_id, result } => self.bot_forked(&bot_id, result.map(|b| *b)),
             Reply::Models(models) => {
                 if let Ok(models) = models {
                     self.choices = picker::deduplicate(&models);

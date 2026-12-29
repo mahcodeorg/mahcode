@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::api::{self, Client, PAGE_SIZE};
+use super::api::{self, Client, ForkBotRequest, PAGE_SIZE};
 use super::sidebar::order::PendingMove;
 use super::sidebar::types::UiState;
 use super::types::{AccessRequest, Bot, Engine, Model, Page, SwitchPreview};
@@ -128,6 +128,14 @@ impl Source {
             Source::Fixtures(dir) => {
                 saved(dir, &format!("git_{session_id}.json"), api::parse_branch)
             }
+        }
+    }
+
+    /// Fixtures are read only and never forked.
+    pub fn fork_bot(&self, bot_id: &str, body: &ForkBotRequest) -> Result<Bot, String> {
+        match self {
+            Source::Daemon(client) => client.fork_bot(bot_id, body),
+            Source::Fixtures(_) => Err("Saved responses are read only".to_owned()),
         }
     }
 

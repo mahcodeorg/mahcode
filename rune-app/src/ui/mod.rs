@@ -8,7 +8,7 @@ mod live;
 mod models;
 pub mod overview;
 mod send;
-mod sidebar;
+pub mod sidebar;
 mod state;
 pub mod time;
 mod transcript;
@@ -90,6 +90,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(centre)
     };
     let mut root = root.child(body).children(overview::dialogs(s, &theme));
+    if let Some(dialog) = sidebar::fork::dialog(s, &theme) {
+        root = root.child(dialog);
+    }
     if let Some(menu) = sidebar::menu::overlay(s, &theme) {
         root = root.child(menu);
     }

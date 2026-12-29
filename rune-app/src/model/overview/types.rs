@@ -24,6 +24,7 @@ pub struct BotDetails {
     pub auto_compact_on_idle: bool,
     #[serde(deserialize_with = "nullable")]
     pub context_enabled: bool,
+    pub quota_resume_enabled: Option<bool>,
     pub compactor_model: Option<String>,
     #[serde(deserialize_with = "nullable")]
     pub keep_recent_turns: u32,

@@ -24,6 +24,10 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             batch_len: batch.len(),
             result: source.write_bot_order(base_revision, &base_order, &batch),
         },
+        Request::ForkBot { bot_id, request } => Reply::BotForked {
+            result: source.fork_bot(&bot_id, &request).map(Box::new),
+            bot_id,
+        },
         Request::Models => Reply::Models(source.models()),
         Request::Favorites => Reply::Favorites(source.favorites()),
         Request::Engines => Reply::Engines(source.engines()),

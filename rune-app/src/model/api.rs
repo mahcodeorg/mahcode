@@ -7,6 +7,38 @@ use super::sidebar::order::{PendingMove, replay_moves};
 use super::sidebar::types::UiState;
 use super::types::{AccessRequest, Bot, Engine, Message, Model, Page, SwitchPreview};
 
+/// Body for `POST /api/bots/{id}/fork` (`ForkBotRequest` / `CreatePersonalBotRequest`).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+pub struct ForkBotRequest {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compactor_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_compact_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_compact_on_idle: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quota_resume_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub utility: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub belongs_to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
 /// Maximum retry attempts on `revision_conflict` when saving `bot_order` (`useUiStateSync.ts`).
 pub const ORDER_WRITE_ATTEMPTS: usize = 5;
 
@@ -293,6 +325,29 @@ impl Client {
 
     pub fn bots(&self) -> Result<Vec<Bot>, String> {
         parse_bots(&self.get("/api/bots")?.0)
+    }
+
+    /// Forks a bot via `POST /api/bots/{id}/fork`.
+    pub fn fork_bot(&self, bot_id: &str, body: &ForkBotRequest) -> Result<Bot, String> {
+        let url = format!("{}/api/bots/{}/fork", self.base, query(bot_id));
+        let payload = serde_json::to_string(body).map_err(|e| e.to_string())?;
+        let mut response = self
+            .agent
+            .post(&url)
+            .config()
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(60)))
+            .build()
+            .header("content-type", "application/json")
+            .send(payload)
+            .map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        let text = response.body_mut().read_to_string().unwrap_or_default();
+        if (200..300).contains(&status) {
+            return serde_json::from_str::<Bot>(&text)
+                .map_err(|e| format!("unexpected fork response: {e}"));
+        }
+        Err(error_message(status, &text))
     }
 
     pub fn access(&self, bot_id: &str) -> Result<Vec<AccessRequest>, String> {

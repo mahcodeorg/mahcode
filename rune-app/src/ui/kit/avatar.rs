@@ -28,7 +28,7 @@ pub const ROBOTS: &[(&str, &[u8])] = strips!["bot-animated":
     "arcade-bot",
 ];
 
-const CHARACTERS: &[(&str, &[u8])] = strips!["avatars-3d": "haru", "iro", "miku"];
+pub const CHARACTERS: &[(&str, &[u8])] = strips!["avatars-3d": "haru", "iro", "miku"];
 
 const FIRST_ID: usize = 200;
 /// Retired ids below `FIRST_ID` spread over the first robots, as on the web.

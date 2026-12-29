@@ -1,6 +1,7 @@
 //! The projects sidebar: personal bots, then rounded project cards with bots, sessions and
 //! worktrees underneath.
 
+pub mod fork;
 pub mod menu;
 mod projects;
 mod rows;
@@ -30,6 +31,8 @@ pub struct SidebarUi {
     pub collapsed: HashSet<String>,
     /// Currently open bot context menu, if any.
     pub menu: Option<menu::OpenBotMenu>,
+    /// Currently open Fork bot dialog, if any.
+    pub fork: Option<fork::ForkDialog>,
     /// Bot row currently hovered by the pointer.
     pub hovered_bot: Option<String>,
     /// Bot row that currently has keyboard focus within.
