@@ -5,6 +5,10 @@
 
 use serde_json::Value;
 
+pub use super::activity_args::{
+    display_name, is_command_tool, is_subagent_tool, pretty_json, running_tools_from_messages,
+    strip_mcp_prefix, subagent_name_of, summarize_tool_args,
+};
 use super::wire::Event;
 
 /// No event for this long (and nothing long-running in flight) reads as "quiet".
@@ -97,6 +101,20 @@ pub struct ActivityRetry<'a> {
     pub at_ms: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackgroundSubagent {
+    pub child_session_id: String,
+    pub agent: String,
+    pub started_at_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackgroundProcess {
+    pub id: String,
+    pub command: String,
+    pub started_at_ms: Option<i64>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ActivitySource<'a> {
     pub running: bool,
@@ -110,6 +128,8 @@ pub struct ActivitySource<'a> {
     pub question: bool,
     pub retry: Option<ActivityRetry<'a>>,
     pub running_tools: &'a [RunningTool],
+    pub background_subagents: &'a [BackgroundSubagent],
+    pub background_processes: &'a [BackgroundProcess],
     pub streaming_thinking_len: usize,
     pub streaming_content_len: usize,
 }
@@ -159,56 +179,15 @@ pub fn next_phase(
     }
 }
 
-pub fn is_command_tool(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "shell" | "bash" | "exec_command" | "shell_command" | "local_shell" | "execute_command"
-    )
-}
-
-pub fn display_name(name: &str) -> String {
-    if is_command_tool(name) {
-        return "command".to_owned();
-    }
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => "tool".to_owned(),
-    }
-}
-
 pub fn command_of(tool: &RunningTool) -> Option<String> {
-    if !is_command_tool(&tool.name) {
-        return None;
-    }
-    let obj = tool.args.as_object()?;
-    let cmd = obj
-        .get("command")
-        .or_else(|| obj.get("cmd"))
-        .and_then(|v| v.as_str())?
-        .trim();
-    if cmd.is_empty() {
-        None
-    } else {
-        Some(cmd.to_owned())
-    }
+    super::activity_args::command_of_value(&tool.name, &tool.args)
 }
 
 fn tool_subject(tool: &RunningTool) -> String {
     if let Some(cmd) = command_of(tool) {
         return cmd.split_whitespace().collect::<Vec<_>>().join(" ");
     }
-    if let Some(obj) = tool.args.as_object() {
-        for key in ["file_path", "path", "pattern", "query", "url"] {
-            if let Some(v) = obj.get(key).and_then(|v| v.as_str()) {
-                let s = v.trim();
-                if !s.is_empty() {
-                    return s.to_owned();
-                }
-            }
-        }
-    }
-    String::new()
+    summarize_tool_args(&tool.args, 300)
 }
 
 fn retry_reason(error: &str) -> &'static str {
@@ -294,12 +273,62 @@ fn tool_activity(tools: &[RunningTool]) -> Option<Activity> {
     })
 }
 
-/// Resolves the single status line at the end of a running transcript.
-/// Priority matches `frontend/src/session/activity.ts` exactly:
-/// approval, question, compacting, retry, tool/subagent, preparing, thinking/writing, quiet, working.
-pub fn derive_activity(source: &ActivitySource<'_>, now_ms: i64) -> Option<Activity> {
-    if source.summarizing || !source.running {
+fn background_subagents_activity(subagents: &[BackgroundSubagent]) -> Option<Activity> {
+    if subagents.is_empty() {
         return None;
+    }
+    let since_ms = subagents.iter().filter_map(|s| s.started_at_ms).min();
+    let label = if subagents.len() == 1 {
+        let name = subagents[0].agent.trim();
+        if name.is_empty() {
+            "Waiting for subagent".to_owned()
+        } else {
+            format!("Waiting for subagent {name}")
+        }
+    } else {
+        format!("Waiting for {} subagents", subagents.len())
+    };
+    Some(Activity {
+        kind: ActivityKind::Subagent,
+        label,
+        detail: None,
+        since_ms,
+        tokens: None,
+    })
+}
+
+fn background_process_activity(processes: &[BackgroundProcess]) -> Option<Activity> {
+    let newest = processes.first()?;
+    let label = if processes.len() == 1 {
+        "1 background process running".to_owned()
+    } else {
+        format!("{} background processes running", processes.len())
+    };
+    let cmd = newest
+        .command
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(Activity {
+        kind: ActivityKind::Background,
+        label,
+        detail: (!cmd.is_empty()).then_some(cmd),
+        since_ms: newest.started_at_ms,
+        tokens: None,
+    })
+}
+
+/// Resolves the single status line at the end of a running transcript (or, when idle,
+/// for running background processes).
+/// Priority matches `frontend/src/session/activity.ts` exactly:
+/// approval, question, compacting, retry, tool/subagent, preparing, thinking/writing,
+/// background subagents, quiet, working.
+pub fn derive_activity(source: &ActivitySource<'_>, now_ms: i64) -> Option<Activity> {
+    if source.summarizing {
+        return None;
+    }
+    if !source.running {
+        return background_process_activity(source.background_processes);
     }
     let last_at = source.last_event_at_ms.or(source.turn_started_at_ms);
 
@@ -392,6 +421,9 @@ pub fn derive_activity(source: &ActivitySource<'_>, now_ms: i64) -> Option<Activ
                 tokens: streamed_tokens(source.streaming_content_len),
             });
         }
+    }
+    if let Some(bg) = background_subagents_activity(source.background_subagents) {
+        return Some(bg);
     }
     if quiet_for >= QUIET_AFTER_MS {
         return Some(Activity {

@@ -46,7 +46,7 @@ pub use controls::{
     Select, SelectOption, TextArea, TextField, TextFieldCb, checkbox_row, select, select_menu,
     switch, text_area, text_field, text_field_cb,
 };
-pub use dialog::{Confirm, Dialog, confirm, dialog};
+pub use dialog::{Confirm, Dialog, confirm, dialog, dialog_tx};
 pub use disclosure::{Disclosure, code_block};
 pub use dropdown::dropdown;
 pub use fold::{divider, fold_line, meta_line, progress};
@@ -78,10 +78,7 @@ pub use sidebar_items::{
     more_row, project_card, section_heading, session_row, state_ring, worktree_row,
 };
 pub use slider::step_slider;
-pub use summary::{
-    RetryInfo, SUMMARY_STEPS, SummaryProgressProps, SummaryStep, format_commas, stage_label,
-    summary_progress_card, words_text,
-};
+pub use summary::{format_commas, stage_label, words_text};
 pub use theme::{Shades, Theme, Tone, radius, size, space};
 pub use toast::{Toast, ToastTone, toast, toast_layer};
 

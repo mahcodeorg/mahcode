@@ -364,45 +364,6 @@ fn motion_view(_: &(), cx: &mut Cx<()>) -> El {
                 ),
         );
     }
-    let card_w = mahcode_app::ui::kit::summary_progress_card(
-        &theme,
-        mahcode_app::ui::kit::SummaryProgressProps {
-            key: "snap-summary-writing",
-            headline: "Compacting the context",
-            stage: mahcode_app::ui::kit::CondenseStage::Writing,
-            elapsed_ms: Some(18_000),
-            words: 140,
-            retry: None,
-            steps: mahcode_app::ui::kit::SUMMARY_STEPS,
-            hint: "Messages wait until it is done.",
-            footnote: "The chat is locked until this finishes.",
-            error: None,
-            reduced_motion: false,
-        },
-        None::<(&str, fn(&mut ()))>,
-    );
-    let card_r = mahcode_app::ui::kit::summary_progress_card(
-        &theme,
-        mahcode_app::ui::kit::SummaryProgressProps {
-            key: "snap-summary-retry",
-            headline: "Summarizing the chat for the new model",
-            stage: mahcode_app::ui::kit::CondenseStage::Reading,
-            elapsed_ms: Some(9_000),
-            words: 0,
-            retry: Some(mahcode_app::ui::kit::RetryInfo {
-                attempt: 2,
-                max_retries: 5,
-                retry_in_seconds: 6,
-                error: "Rate limited",
-            }),
-            steps: mahcode_app::ui::kit::SUMMARY_STEPS,
-            hint: "Messages wait until it is done.",
-            footnote: "The chat is locked until this finishes.",
-            error: None,
-            reduced_motion: false,
-        },
-        Some(("Cancel", |_: &mut ()| {})),
-    );
     col()
         .w_full()
         .h_full()
@@ -410,13 +371,11 @@ fn motion_view(_: &(), cx: &mut Cx<()>) -> El {
         .gap(24.0)
         .fill(theme.canvas)
         .child(
-            rune::text("Condensing animations & SummaryProgressCard")
+            rune::text("Condensing animations")
                 .font(theme.text(16.0, 600.0))
                 .color(theme.fg),
         )
         .child(anims)
-        .child(card_w)
-        .child(card_r)
 }
 
 fn main() {

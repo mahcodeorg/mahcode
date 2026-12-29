@@ -80,6 +80,21 @@ impl SummaryProgress {
         }
     }
 
+    /// Merges a refreshed snapshot without regressing words or stage.
+    pub fn merge_snapshot(&mut self, s: &SummaryProgressSnapshot) {
+        self.words = self.words.max(s.words);
+        self.thinking |= s.thinking;
+        self.writing |= s.writing;
+        if s.queued && !self.thinking && !self.writing {
+            self.queued = true;
+        } else if self.thinking || self.writing {
+            self.queued = false;
+        }
+        if let Some(retry) = &s.retry {
+            self.retry = Some(retry.clone());
+        }
+    }
+
     /// Apply one chunk of output, clearing any retry or queue wait notice.
     pub fn add_output(&mut self, delta: &str, thinking: bool, words: Option<u64>) {
         self.retry = None;

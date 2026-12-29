@@ -98,6 +98,8 @@ pub struct Overview {
     pub compaction_was_running: HashSet<String>,
     /// Last compaction card content per session so `slide_in` keeps it while closing.
     pub compaction_last: HashMap<String, compaction_card::LastCompaction>,
+    /// When a closed compaction card finishes `slide_in` and its slot/cache are removed.
+    pub compaction_hide_at: HashMap<String, f64>,
     /// Whether the pointer hovers over the overview compaction card (shifts arrow +2 px).
     pub compaction_card_hovered: bool,
     /// Element key that opened the live compaction dialog so Escape returns focus there.
@@ -133,6 +135,7 @@ impl Default for Overview {
             compaction_live: None,
             compaction_was_running: HashSet::new(),
             compaction_last: HashMap::new(),
+            compaction_hide_at: HashMap::new(),
             compaction_card_hovered: false,
             compaction_opener: None,
             context_session: None,

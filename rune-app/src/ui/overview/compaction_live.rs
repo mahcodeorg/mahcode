@@ -58,7 +58,7 @@ pub fn dialog(s: &State, theme: &Theme, width: f32) -> Option<El> {
         .child(body_inner);
 
     let modal_w = (width - 2.0 * space::M).clamp(280.0, 680.0);
-    Some(kit::dialog(
+    Some(kit::dialog_tx(
         theme,
         kit::Dialog {
             key: "compaction-live-dialog",
@@ -68,7 +68,7 @@ pub fn dialog(s: &State, theme: &Theme, width: f32) -> Option<El> {
             body,
             footer: None,
         },
-        State::close_compaction_live,
+        State::close_compaction_live_tx,
     ))
 }
 

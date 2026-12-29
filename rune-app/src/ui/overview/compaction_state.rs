@@ -199,10 +199,20 @@ impl State {
 
     pub fn close_compaction_live_tx(&mut self, tx: &mut rune::Tx) {
         let opener = self.overview.compaction_opener.take();
+        let compacting = self
+            .overview
+            .compaction_live
+            .as_ref()
+            .and_then(|ses| self.bots.iter().find(|b| b.session_id == ses.session_id))
+            .is_some_and(|b| b.compacting && !b.summarizing);
         self.overview.compaction_live = None;
-        if let Some(key) = opener {
-            tx.focus(key, true);
-        }
+        let target = match opener.as_deref() {
+            Some("compact-now") => "compact-now",
+            Some(key @ ("activity-compaction" | "overview-compaction-card")) if compacting => key,
+            Some(key) if compacting => key,
+            _ => "draft",
+        };
+        tx.focus(target, target != "draft");
     }
 
     pub fn refresh_compaction_live(&mut self) {

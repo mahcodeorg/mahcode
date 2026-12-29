@@ -193,10 +193,20 @@ pub struct Chat {
     pub turn_started_at_ms: Option<i64>,
     /// Active running tool calls tracked for O(1) `derive_activity` without scanning rows.
     pub running_tools: Vec<crate::model::activity::RunningTool>,
+    /// Running background subagent sessions reported via `subagent_spawned` / `subagent_completed`.
+    pub background_subagents: Vec<crate::model::activity::BackgroundSubagent>,
+    /// Running background processes reported via `process_started` / `process_finished`.
+    pub background_processes: Vec<crate::model::activity::BackgroundProcess>,
     /// Provider retry state for `derive_activity`.
     pub activity_retry: Option<(u32, u32, u64, String, i64)>,
-    /// Whether the expandable details under a `tool` activity line are open.
-    pub activity_details_open: bool,
+    /// Call/process IDs for which the expandable details drawer was opened (`openFor`).
+    pub activity_details_open_for: Vec<String>,
+    /// Message id whose streamed thinking/content lengths are tracked below.
+    pub streaming_message_id: Option<String>,
+    /// Byte/char length of the current step's streamed thinking text.
+    pub streaming_thinking_len: usize,
+    /// Byte/char length of the current step's streamed content text.
+    pub streaming_content_len: usize,
     pub branch: Option<String>,
     /// The question a model switch puts before a message.
     pub switch: Option<Switch>,
@@ -233,8 +243,13 @@ impl Default for Chat {
             last_event_at_ms: None,
             turn_started_at_ms: None,
             running_tools: Vec::new(),
+            background_subagents: Vec::new(),
+            background_processes: Vec::new(),
             activity_retry: None,
-            activity_details_open: false,
+            activity_details_open_for: Vec::new(),
+            streaming_message_id: None,
+            streaming_thinking_len: 0,
+            streaming_content_len: 0,
             branch: None,
             switch: None,
             stopping: false,
@@ -750,10 +765,17 @@ impl State {
 
     /// Whether any visible elapsed clock needs the shared 1-second timer right now.
     pub fn has_running_clock(&self) -> bool {
-        if let Some(bot) = self.bot()
-            && (bot.compacting || bot.summarizing || bot.running())
-        {
-            return true;
+        if let Some(bot) = self.bot() {
+            if bot.compacting || bot.summarizing || bot.running() {
+                return true;
+            }
+            if self
+                .chats
+                .get(&bot.session_id)
+                .is_some_and(|c| !c.background_processes.is_empty())
+            {
+                return true;
+            }
         }
         self.overview
             .compaction_live
@@ -761,7 +783,9 @@ impl State {
             .is_some_and(|ses| ses.live.as_ref().is_some_and(|l| l.active))
     }
 
-    /// Hydrates compaction/migration elapsed start time, stage, and words from `GET /api/bots`.
+    /// Merges compaction/migration elapsed start time, stage, and words from `GET /api/bots`:
+    /// never fewer words, never an earlier stage, and keeps the known start time unless it
+    /// differs by more than 2 seconds.
     pub(super) fn hydrate_summary_progress(&mut self) {
         let now_ms = chrono::Utc::now().timestamp_millis();
         for bot in &self.bots {
@@ -770,16 +794,19 @@ impl State {
             }
             if let Some(snap) = &bot.summary_progress {
                 let chat = self.chats.entry(bot.session_id.clone()).or_default();
-                chat.summary_progress =
-                    crate::model::compaction::SummaryProgress::from_snapshot(snap);
-                chat.summary_words = snap.words;
+                chat.summary_progress.merge_snapshot(snap);
+                chat.summary_words = chat.summary_progress.words;
                 let elapsed_ms = if bot.compacting {
                     snap.compaction_ms
                 } else {
                     snap.migration_ms
                 };
                 if let Some(ms) = elapsed_ms {
-                    chat.summary_started_at_ms = Some(now_ms - ms.max(0));
+                    let candidate = now_ms - ms.max(0);
+                    match chat.summary_started_at_ms {
+                        Some(existing) if (existing - candidate).abs() <= 2_000 => {}
+                        _ => chat.summary_started_at_ms = Some(candidate),
+                    }
                 }
             }
         }
@@ -909,6 +936,15 @@ impl State {
                         chat.transcript = Transcript::from_page(page);
                     }
                     chat.loaded = true;
+                    if running {
+                        chat.running_tools = crate::model::activity::running_tools_from_messages(
+                            &chat.transcript.messages,
+                            &chat.running_tools,
+                        );
+                    } else {
+                        chat.running_tools.clear();
+                        chat.activity_details_open_for.clear();
+                    }
                 }
                 // Whatever the chat now holds was stored: it needs no confirmation.
                 let stored = &chat.transcript;

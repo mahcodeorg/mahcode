@@ -1,5 +1,6 @@
 //! The view: app state, what it asks the loader for, and the window's layout.
 
+mod activity;
 mod chat;
 mod composer;
 pub mod gallery;
@@ -28,6 +29,8 @@ pub const NARROW: f32 = 700.0;
 
 /// Key for the shared 1-second elapsed-time timer.
 pub const CLOCK_WAKE: rune::WakeKey = rune::WakeKey::new(0x636c_6f63_6b31_u64);
+/// Key for removing closed compaction card slots after `slide_in` settles.
+const COMPACTION_HIDE_WAKE: rune::WakeKey = rune::WakeKey::new(0x636d_7068_6964_u64);
 
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
@@ -39,6 +42,45 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         s.overview.update_card.hide_at = Some(clock + overview::context_state::DONE_SECS);
     }
     dirty |= s.overview.update_card.tick(clock);
+
+    // Clean up closed compaction card slots once `slide_in` has finished collapsing.
+    let active_compacting: Vec<String> = s
+        .bots
+        .iter()
+        .filter(|b| b.compacting && !b.summarizing)
+        .map(|b| b.session_id.clone())
+        .collect();
+    s.overview
+        .compaction_hide_at
+        .retain(|sid, _| !active_compacting.contains(sid));
+    let mut next_hide: Option<f64> = None;
+    let mut remove_sids = Vec::new();
+    for sid in s.overview.compaction_was_running.iter() {
+        if active_compacting.contains(sid) {
+            continue;
+        }
+        let due = *s
+            .overview
+            .compaction_hide_at
+            .entry(sid.clone())
+            .or_insert_with(|| clock + f64::from(kit::SLIDE_SECS) + 0.05);
+        if clock >= due {
+            remove_sids.push(sid.clone());
+        } else {
+            next_hide = Some(next_hide.map_or(due, |n| n.min(due)));
+        }
+    }
+    if !remove_sids.is_empty() {
+        for sid in remove_sids {
+            s.overview.compaction_was_running.remove(&sid);
+            s.overview.compaction_last.remove(&sid);
+            s.overview.compaction_hide_at.remove(&sid);
+        }
+        dirty = true;
+    }
+    if let Some(due) = next_hide {
+        tx.wake_at_key(COMPACTION_HIDE_WAKE, due);
+    }
 
     // One 1-second timer runs only while a running elapsed clock is on screen.
     if s.has_running_clock() {

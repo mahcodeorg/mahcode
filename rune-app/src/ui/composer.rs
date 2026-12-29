@@ -45,9 +45,9 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
         leading.push(kit::branch_label(theme, branch));
     }
-    // While the bot works (not compacting/summarizing) the button stops it, until there is something to add.
-    // During compaction or model switch the button is always "Send".
-    let action = if running && empty && !compacting && !summarizing {
+    // Matches Composer.tsx (`showStopPrimary = running && !hasContent`):
+    // while a turn is running (including mid-turn compaction) and the draft is empty, show Stop.
+    let action = if running && empty {
         kit::stop_button(theme, stopping, State::stop)
     } else {
         kit::send_button(

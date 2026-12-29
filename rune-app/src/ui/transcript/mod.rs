@@ -28,6 +28,17 @@ pub fn view(
     today: NaiveDate,
     reduced_motion: bool,
 ) -> El {
+    // Running turns report their phase in the single `activity_line` at the bottom and must
+    // take zero vertical space (no gap above an empty box).
+    if matches!(
+        r.kind,
+        RowKind::Turn {
+            status: TurnStatus::Running,
+            ..
+        }
+    ) {
+        return col().w_full().h(0.0);
+    }
     let open = s.expanded.contains(&r.key);
     let key = r.key.as_str();
     let body = match &r.kind {

@@ -127,8 +127,8 @@ fn running_turn_shows_one_line_and_compaction_wins_mid_turn() {
     });
     h.rt.frame(1.0 / 60.0);
     assert!(
-        !h.rt.state.chats["s1"].activity_details_open,
-        "Enter should toggle activity_details_open off"
+        h.rt.state.chats["s1"].activity_details_open_for.is_empty(),
+        "Enter should toggle activity_details_open_for off"
     );
 
     // Compaction in the middle of a running turn shows "Compacting context…".

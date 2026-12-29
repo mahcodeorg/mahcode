@@ -74,11 +74,13 @@ fn progress_card(s: &State, theme: &Theme, props: CardProps<'_>) -> El {
             .min_w(0.0)
     };
 
-    let mut head = row()
-        .w_full()
-        .gap(space::S)
-        .items_baseline()
-        .child(title.grow(1.0).min_w(0.0));
+    let mut head = row().w_full().gap(space::S).items_baseline().child(
+        row()
+            .grow(1.0)
+            .min_w(0.0)
+            .child(title)
+            .child(rune::el().grow(1.0).min_w(0.0)),
+    );
     if let Some(ms) = props.elapsed_ms {
         let mut elapsed_font = theme.text(size::TINY, 400.0);
         elapsed_font.line_height = 16.0;
@@ -98,9 +100,14 @@ fn progress_card(s: &State, theme: &Theme, props: CardProps<'_>) -> El {
         text(n)
             .font(sub_font)
             .color(theme.shades(Tone::Warn).ink)
-            .wrap()
+            .truncate()
+            .min_w(0.0)
     } else {
-        text(props.detail).font(sub_font).color(theme.faint).wrap()
+        text(props.detail)
+            .font(sub_font)
+            .color(theme.faint)
+            .truncate()
+            .min_w(0.0)
     };
 
     let mut content = row()

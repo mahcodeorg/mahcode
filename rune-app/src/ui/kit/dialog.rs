@@ -21,6 +21,16 @@ pub fn dialog<S: 'static>(
     dialog: Dialog<'_>,
     on_close: impl Fn(&mut S) + Clone + 'static,
 ) -> El {
+    dialog_tx(theme, dialog, move |s: &mut S, _: &mut rune::Tx| {
+        on_close(s)
+    })
+}
+
+pub fn dialog_tx<S: 'static>(
+    theme: &Theme,
+    dialog: Dialog<'_>,
+    on_close: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
+) -> El {
     let mut names = col().grow(1.0).min_w(0.0).child(
         text(dialog.title.to_owned())
             .font(theme.text(size::BODY, 600.0))
@@ -50,7 +60,7 @@ pub fn dialog<S: 'static>(
             &format!("{}-close", dialog.key),
             &icons::CLOSE,
             "Close",
-            move |s: &mut S| close(s),
+            move |s: &mut S, tx: &mut rune::Tx| close(s, tx),
         ));
     let dismiss = on_close;
     let surface = col()
@@ -65,7 +75,7 @@ pub fn dialog<S: 'static>(
         .shadow(18.0, 48.0, Color::srgb_u8(0, 0, 0).alpha(0.35))
         .role("dialog")
         .label(dialog.title.to_owned())
-        .modal(true, move |s: &mut S| dismiss(s))
+        .modal_tx(true, move |s: &mut S, tx: &mut rune::Tx| dismiss(s, tx))
         .child(header)
         .child(dialog.body)
         .children(dialog.footer);

@@ -36,7 +36,8 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
         .font(spec.font)
         .color(base_color)
         .truncate()
-        .min_w(0.0);
+        .min_w(0.0)
+        .shrink_by(1.0);
     if !animate {
         return base;
     }
@@ -73,6 +74,8 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
         .key(spec.key)
         .self_start()
         .min_w(0.0)
+        .max_w_full()
+        .shrink_by(1.0)
         .clip_rounded(0.0)
         .child(base)
         .child(overlay)

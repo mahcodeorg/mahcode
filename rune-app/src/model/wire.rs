@@ -4,6 +4,16 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Minimal background process record carried by `process_started` / `process_finished`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct BackgroundProcessWire {
+    pub id: String,
+    pub command: String,
+    pub status: String,
+    pub started_at: String,
+}
+
 /// What the app sends on `/api/ws`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
@@ -219,6 +229,28 @@ pub enum Event {
         tokens_after: Option<u64>,
         #[serde(default)]
         compacted_message_count: Option<u64>,
+    },
+    SubagentSpawned {
+        parent_session_id: String,
+        child_session_id: String,
+        #[serde(default)]
+        call_id: Option<String>,
+        #[serde(default)]
+        agent: String,
+    },
+    SubagentCompleted {
+        parent_session_id: String,
+        child_session_id: String,
+        #[serde(default)]
+        success: bool,
+    },
+    ProcessStarted {
+        session_id: String,
+        process: BackgroundProcessWire,
+    },
+    ProcessFinished {
+        session_id: String,
+        process: BackgroundProcessWire,
     },
     BotContextUpdateStarted {
         session_id: String,

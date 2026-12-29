@@ -202,6 +202,8 @@ fn main() {
                             tokens: None,
                             active: true,
                             reduced_motion: false,
+                            expandable: false,
+                            expanded: false,
                             aria_label: None,
                             touch: false,
                         },

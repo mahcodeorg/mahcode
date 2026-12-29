@@ -1,6 +1,9 @@
 //! Data model and daemon access. Nothing here may depend on the UI framework.
 
 pub mod activity;
+pub mod activity_args;
+#[cfg(test)]
+mod activity_args_tests;
 #[cfg(test)]
 mod activity_tests;
 pub mod api;
