@@ -3,12 +3,50 @@
 mod about;
 mod appearance;
 mod general;
+mod keyboard;
+mod utility;
 
-use rune::{El, TextEdit, col, row, text};
+use rune::{El, TextEdit, col, el, row, text};
 
 use super::State;
+use super::kit::picker::PickerState;
 use super::kit::{self, NavGroup, NavItem, Search, SettingsShell, Theme, Tone, icons, size, space};
 use crate::model::app_prefs::{self, SectionMeta, SettingsSection};
+use crate::model::overview::types::UtilityModels;
+use crate::model::types::Model;
+
+/// Which utility model slot is being configured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UtilitySection {
+    General,
+    Private,
+}
+
+impl UtilitySection {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UtilitySection::General => "general",
+            UtilitySection::Private => "private",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            UtilitySection::General => "General",
+            UtilitySection::Private => "Private",
+        }
+    }
+}
+
+/// Which area of the Utility models page a save or error belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UtilityArea {
+    General,
+    Private,
+    Defaults,
+    Limit,
+    Load,
+}
 
 /// State for the global Settings dialog.
 #[derive(Default)]
@@ -17,6 +55,16 @@ pub struct AppSettingsState {
     pub section: SettingsSection,
     pub phone_menu: bool,
     pub filter: TextEdit,
+    pub utility_models: Option<UtilityModels>,
+    pub utility_loaded: bool,
+    pub utility_saving: bool,
+    pub utility_status: Option<UtilityArea>,
+    pub utility_error: Option<(UtilityArea, String)>,
+    pub utility_concurrency: Option<u32>,
+    pub utility_picker_section: Option<UtilitySection>,
+    pub utility_picker: PickerState,
+    pub utility_choices: Vec<Model>,
+    pub utility_limit_open: bool,
 }
 
 fn nav_visual(id: SettingsSection) -> (&'static rune::Icon, Tone) {
@@ -111,6 +159,8 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
     let page = match active {
         SettingsSection::General => general::view(s, theme, phone),
         SettingsSection::Appearance => appearance::view(s, theme, phone),
+        SettingsSection::Keyboard => keyboard::view(s, theme, phone),
+        SettingsSection::Utility => utility::view(s, theme, phone),
         SettingsSection::About => about::view(s, theme, phone),
         _ => placeholder(theme, meta, phone),
     };
@@ -120,7 +170,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
         .w_full()
         .child(page);
 
-    Some(kit::settings_shell(
+    let shell = kit::settings_shell(
         theme,
         SettingsShell {
             key: "app-settings",
@@ -140,7 +190,21 @@ pub fn view(s: &State, theme: &Theme, width: f32, _height: f32) -> Option<El> {
             st.app_settings.phone_menu = true;
         },
         State::close_app_settings,
-    ))
+    );
+
+    let overlay = (active == SettingsSection::Utility)
+        .then(|| utility::overlays(s, theme, width, _height, phone))
+        .flatten();
+
+    Some(match overlay {
+        Some(ov) => el()
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .child(shell)
+            .child(ov),
+        None => shell,
+    })
 }
 
 fn placeholder(theme: &Theme, meta: SectionMeta, phone: bool) -> El {

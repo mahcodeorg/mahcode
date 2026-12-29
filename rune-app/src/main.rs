@@ -6,6 +6,7 @@ use std::sync::mpsc;
 
 use mahcode_app::loader;
 use mahcode_app::model::api::Client;
+use mahcode_app::model::app_prefs::SettingsSection;
 use mahcode_app::model::overview::worker;
 use mahcode_app::model::sidebar::worker as sidebar_worker;
 use mahcode_app::model::socket::Socket;
@@ -20,6 +21,27 @@ struct Options {
     source: Source,
     bot: Option<String>,
     settings: bool,
+    settings_section: Option<SettingsSection>,
+}
+
+fn parse_settings_section(name: &str) -> Option<SettingsSection> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "general" => Some(SettingsSection::General),
+        "appearance" => Some(SettingsSection::Appearance),
+        "keyboard" => Some(SettingsSection::Keyboard),
+        "models" => Some(SettingsSection::Models),
+        "utility" => Some(SettingsSection::Utility),
+        "speech" => Some(SettingsSection::Speech),
+        "permissions" => Some(SettingsSection::Permissions),
+        "automations" => Some(SettingsSection::Automations),
+        "mcp" => Some(SettingsSection::Mcp),
+        "telegram" => Some(SettingsSection::Telegram),
+        "server" => Some(SettingsSection::Server),
+        "devices" => Some(SettingsSection::Devices),
+        "quota" => Some(SettingsSection::Quota),
+        "about" => Some(SettingsSection::About),
+        _ => None,
+    }
 }
 
 fn options(args: &[String], env_url: Option<String>) -> Options {
@@ -38,10 +60,12 @@ fn options(args: &[String], env_url: Option<String>) -> Options {
             Source::Daemon(Client::new(&url))
         }
     };
+    let settings_section = value("--settings-section").and_then(|s| parse_settings_section(&s));
     Options {
         source,
         bot: value("--bot"),
-        settings: args.iter().any(|a| a == "--settings"),
+        settings: settings_section.is_some() || args.iter().any(|a| a == "--settings"),
+        settings_section,
     }
 }
 
@@ -71,6 +95,7 @@ fn main() {
         source,
         bot,
         settings,
+        settings_section,
     } = options(args, std::env::var("MAHCODE_URL").ok());
     // Without a window nobody is looking: nothing is marked read and nothing is kept.
     // Not from `args`: Rune takes its own flags out of them.
@@ -93,7 +118,10 @@ fn main() {
     }
     let mut app_spec = spec("mahcode", ui::view);
     app_spec.poll = Some(ui::poll);
-    let app = App::new(app_spec);
+    let app = App::new(app_spec).chrome(rune::Chrome {
+        drag_regions: true,
+        ..rune::Chrome::DEFAULT
+    });
     let diff_handle = app.handle();
     state.diff_ui.connect_wake(move || {
         diff_handle.update(|state: &mut State, _| {
@@ -102,7 +130,7 @@ fn main() {
     });
     if let Some(url) = &daemon {
         if settings {
-            state.open_app_settings(None);
+            state.open_app_settings(settings_section);
         }
         let handle = app.handle();
         let socket = Socket::start(url, move |incoming| {
@@ -152,7 +180,10 @@ fn main() {
     }
 
     if settings {
-        state.open_app_settings(None);
+        state.open_app_settings(settings_section);
+        if daemon.is_none() {
+            loader::serve_pending(&mut state, &requests, &source);
+        }
     }
     let handle = app.handle();
     let (panel, overview_source) = (app.handle(), source.clone());

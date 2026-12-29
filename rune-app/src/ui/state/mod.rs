@@ -11,8 +11,10 @@ mod replies;
 
 use super::kit::picker::PickerState;
 use super::{app_settings, overview, preferences, sidebar};
+use crate::model::api::UtilityModelsPatch;
 use crate::model::app_prefs::{AppPrefs, HealthInfo, SettingsSection, ThemePref};
 use crate::model::outbox::Outbox;
+use crate::model::overview::types::UtilityModels;
 use crate::model::sidebar::order::{OrderMove, PendingMove, replay_moves};
 use crate::model::sidebar::types::UiState;
 use crate::model::store::Saved;
@@ -26,6 +28,15 @@ use chat::is_running;
 pub enum Request {
     Bots,
     Health,
+    UtilityModels,
+    PutUtilityModels {
+        area: app_settings::UtilityArea,
+        patch: UtilityModelsPatch,
+    },
+    UtilityConcurrency,
+    SetUtilityConcurrency {
+        limit: u32,
+    },
     BotOrder,
     SaveBotOrder {
         base_revision: u64,
@@ -87,6 +98,13 @@ pub enum Request {
 pub enum Reply {
     Bots(Result<Vec<Bot>, String>),
     Health(Result<Option<HealthInfo>, String>),
+    UtilityModels(Result<UtilityModels, String>),
+    UtilityModelsSaved {
+        area: app_settings::UtilityArea,
+        result: Result<UtilityModels, String>,
+    },
+    UtilityConcurrency(Result<Option<u32>, String>),
+    UtilityConcurrencySaved(Result<u32, String>),
     BotOrder(Result<UiState, String>),
     BotOrderSaved {
         batch_len: usize,
@@ -357,16 +375,59 @@ impl State {
         if self.health.is_none() {
             self.ask(Request::Health);
         }
+        if self.app_settings.section == SettingsSection::Utility {
+            self.load_utility_settings();
+        }
     }
 
     pub fn close_app_settings(&mut self) {
         self.app_settings.open = false;
         self.app_settings.phone_menu = false;
+        self.app_settings.utility_picker.open = false;
+        self.app_settings.utility_picker_section = None;
+        self.app_settings.utility_limit_open = false;
     }
 
     pub fn select_app_settings_section(&mut self, section: SettingsSection) {
         self.app_settings.section = section;
         self.app_settings.phone_menu = false;
+        self.app_settings.utility_picker.open = false;
+        self.app_settings.utility_picker_section = None;
+        self.app_settings.utility_limit_open = false;
+        if section == SettingsSection::Utility {
+            self.load_utility_settings();
+        }
+    }
+
+    pub fn load_utility_settings(&mut self) {
+        self.app_settings.utility_error = None;
+        self.ask(Request::UtilityModels);
+        self.ask(Request::UtilityConcurrency);
+    }
+
+    pub fn save_utility_models(
+        &mut self,
+        area: app_settings::UtilityArea,
+        patch: UtilityModelsPatch,
+    ) {
+        if self.app_settings.utility_saving || !self.app_settings.utility_loaded {
+            return;
+        }
+        self.app_settings.utility_saving = true;
+        self.app_settings.utility_status = None;
+        self.app_settings.utility_error = None;
+        self.ask(Request::PutUtilityModels { area, patch });
+    }
+
+    pub fn save_utility_concurrency(&mut self, limit: u32) {
+        if self.app_settings.utility_saving || !self.app_settings.utility_loaded {
+            return;
+        }
+        self.app_settings.utility_saving = true;
+        self.app_settings.utility_status = None;
+        self.app_settings.utility_error = None;
+        self.app_settings.utility_limit_open = false;
+        self.ask(Request::SetUtilityConcurrency { limit });
     }
 
     pub fn set_theme_pref(&mut self, theme: ThemePref) {

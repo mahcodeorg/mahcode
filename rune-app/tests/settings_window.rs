@@ -4,10 +4,13 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
 use mahcode_app::loader;
+use mahcode_app::model::api::UtilityModelsPatch;
 use mahcode_app::model::app_prefs::{SettingsSection, ThemePref};
+use mahcode_app::model::overview::types::UtilityModels;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::store::Saved;
-use mahcode_app::ui::{self, Request, State};
+use mahcode_app::ui::app_settings::UtilityArea;
+use mahcode_app::ui::{self, Reply, Request, State};
 use rune::{App, AppSpec, Env, Ime, Runtime};
 use serde_json::json;
 
@@ -42,6 +45,8 @@ struct Harness {
     requests: Receiver<Request>,
     source: Source,
     saved: Vec<Saved>,
+    put_utility_patches: Vec<(UtilityArea, UtilityModelsPatch)>,
+    set_concurrency: Vec<u32>,
 }
 
 impl Harness {
@@ -66,6 +71,8 @@ impl Harness {
             requests,
             source,
             saved: Vec::new(),
+            put_utility_patches: Vec::new(),
+            set_concurrency: Vec::new(),
         };
         h.serve();
         h
@@ -81,12 +88,52 @@ impl Harness {
         for _ in 0..3 {
             self.settle();
             for req in self.requests.try_iter().collect::<Vec<_>>() {
-                if let Request::Save(doc) = req {
-                    self.saved.push(doc);
-                    continue;
-                }
-                if let Some(reply) = loader::fetch(&self.source, req) {
-                    self.rt.update(|state, _| state.apply(reply));
+                match req {
+                    Request::Save(doc) => {
+                        self.saved.push(doc);
+                        continue;
+                    }
+                    Request::PutUtilityModels { area, patch } => {
+                        self.put_utility_patches.push((area, patch.clone()));
+                        let mut next = self
+                            .rt
+                            .state
+                            .app_settings
+                            .utility_models
+                            .clone()
+                            .unwrap_or_default();
+                        if let Some(g) = patch.general {
+                            next.general = g;
+                        }
+                        if let Some(p) = patch.private {
+                            next.private = p;
+                        }
+                        if let Some(np) = patch.new_project_bots {
+                            next.new_project_bots = Some(np);
+                        }
+                        if let Some(np) = patch.new_personal_bots {
+                            next.new_personal_bots = Some(np);
+                        }
+                        self.rt.update(|state, _| {
+                            state.apply(Reply::UtilityModelsSaved {
+                                area,
+                                result: Ok(next),
+                            });
+                        });
+                        continue;
+                    }
+                    Request::SetUtilityConcurrency { limit } => {
+                        self.set_concurrency.push(limit);
+                        self.rt.update(|state, _| {
+                            state.apply(Reply::UtilityConcurrencySaved(Ok(limit)));
+                        });
+                        continue;
+                    }
+                    other => {
+                        if let Some(reply) = loader::fetch(&self.source, other) {
+                            self.rt.update(|state, _| state.apply(reply));
+                        }
+                    }
                 }
             }
         }
@@ -140,11 +187,19 @@ fn navigation_between_pages_and_placeholders() {
     assert_eq!(h.rt.state.app_settings.section, SettingsSection::Appearance);
     assert!(h.rt.find("app-settings-theme").is_some());
 
-    // Keyboard (group 0, item 2) -> placeholder
+    // Keyboard (group 0, item 2) -> real page
     h.click("app-settings-nav-0-2");
     assert_eq!(h.rt.state.app_settings.section, SettingsSection::Keyboard);
+    assert!(h.rt.find("app-settings-page-Keyboard").is_some());
+
+    // Models & providers (group 1, item 0) -> placeholder
+    h.click("app-settings-nav-1-0");
+    assert_eq!(h.rt.state.app_settings.section, SettingsSection::Models);
     assert!(h.rt.find("app-settings-placeholder").is_some());
-    assert!(h.dump_text().contains("Keyboard is not yet in this app."));
+    assert!(
+        h.dump_text()
+            .contains("Models & providers is not yet in this app.")
+    );
 
     // About (group 4, item 0) — scroll nav list so it is within view
     h.rt.wheel(150.0, 300.0, -240.0);
@@ -236,4 +291,163 @@ fn about_page_shows_app_and_daemon_versions() {
     assert!(dump.contains(env!("CARGO_PKG_VERSION")));
     assert!(dump.contains("9.8.7"));
     assert!(dump.contains(&h.source.name()));
+}
+
+#[test]
+fn keyboard_page_lists_native_shortcuts_with_os_key_names() {
+    let mut h = Harness::new("settings_keyboard", WIDE, None, false);
+    h.click("sidebar-settings");
+    h.click("app-settings-nav-0-2");
+
+    let dump = h.dump_text();
+    assert!(dump.contains("Send message"));
+    assert!(dump.contains("Add a new line"));
+    assert!(dump.contains("Move selection"));
+    assert!(dump.contains("Providers \u{2194} models (empty search)"));
+    assert!(dump.contains("Reasoning effort (empty search)"));
+    assert!(dump.contains("Choose model"));
+    assert!(dump.contains("Close dialog or menu"));
+    if cfg!(target_os = "macos") {
+        assert!(dump.contains("⇧Enter"));
+        assert!(dump.contains("← / → or Tab / ⇧Tab"));
+        assert!(dump.contains("⇧← / ⇧→"));
+    } else {
+        assert!(dump.contains("Shift+Enter"));
+        assert!(dump.contains("← / → or Tab / Shift+Tab"));
+        assert!(dump.contains("Shift+Left / Shift+Right"));
+    }
+    // Web-only workspace shortcuts must not be listed.
+    assert!(!dump.contains("Command palette"));
+    assert!(!dump.contains("Toggle right panel"));
+}
+
+#[test]
+fn utility_models_shows_fixtures_and_saves_changes() {
+    let mut h = Harness::new("settings_utility", WIDE, None, false);
+    let Source::Fixtures(ref dir) = h.source else {
+        unreachable!();
+    };
+    let models = json!([
+        { "id": "openai/gpt-5-mini", "name": "GPT-5 Mini" },
+        { "id": "anthropic/claude-haiku-4-5", "name": "Claude Haiku 4.5" },
+        { "id": "deepseek/deepseek-chat", "name": "DeepSeek Chat" }
+    ]);
+    let utility = json!({
+        "general": "openai/gpt-5-mini",
+        "private": null,
+        "general_off": false,
+        "free_models": ["openai/gpt-5-mini"],
+        "new_project_bots": "general",
+        "new_personal_bots": "general"
+    });
+    std::fs::write(dir.join("models.json"), models.to_string()).unwrap();
+    std::fs::write(dir.join("utility.json"), utility.to_string()).unwrap();
+    std::fs::write(
+        dir.join("utility_concurrency.json"),
+        json!({ "limit": 4 }).to_string(),
+    )
+    .unwrap();
+
+    // Reload models into State.
+    h.rt.update(|state, _| state.retry());
+    h.serve();
+
+    h.click("sidebar-settings");
+    // Utility models is group 1, item 1.
+    h.click("app-settings-nav-1-1");
+    assert_eq!(h.rt.state.app_settings.section, SettingsSection::Utility);
+
+    let dump = h.dump_text();
+    assert!(dump.contains("Why it matters"));
+    assert!(dump.contains("GPT-5 Mini"));
+    assert!(dump.contains("Private work waits: no shortening and no notes until you choose."));
+    assert!(dump.contains("Parallel utility calls"));
+    assert!(dump.contains("4"));
+
+    // Pick a Private model via the model picker.
+    h.click("app-settings-utility-private-btn");
+    assert!(h.rt.state.app_settings.utility_picker.open);
+    h.click("pick:anthropic/claude-haiku-4-5");
+    assert_eq!(
+        h.put_utility_patches.last(),
+        Some(&(
+            UtilityArea::Private,
+            UtilityModelsPatch {
+                private: Some(Some("anthropic/claude-haiku-4-5".into())),
+                ..Default::default()
+            }
+        ))
+    );
+    assert!(h.dump_text().contains("Saved."));
+
+    // Clear the General model.
+    h.click("app-settings-utility-general-clear");
+    assert_eq!(
+        h.put_utility_patches.last(),
+        Some(&(
+            UtilityArea::General,
+            UtilityModelsPatch {
+                general: Some(None),
+                ..Default::default()
+            }
+        ))
+    );
+
+    // Scroll down to Defaults & Parallel calls.
+    h.rt.wheel(600.0, 400.0, -400.0);
+    h.settle();
+
+    // Switch default for new personal bots to Private.
+    h.click("app-settings-utility-pers-default-1");
+    assert_eq!(
+        h.put_utility_patches.last(),
+        Some(&(
+            UtilityArea::Defaults,
+            UtilityModelsPatch {
+                new_personal_bots: Some("private".into()),
+                ..Default::default()
+            }
+        ))
+    );
+
+    // Change parallel utility calls limit from 4 to 2 (index 1 in 1..=10).
+    h.click("app-settings-utility-limit");
+    assert!(h.rt.state.app_settings.utility_limit_open);
+    h.click("app-settings-utility-limit-opt-1");
+    assert_eq!(h.set_concurrency, vec![2]);
+}
+
+#[test]
+fn utility_models_hides_parallel_calls_when_missing() {
+    let mut h = Harness::new("settings_utility_no_limit", WIDE, None, false);
+    let Source::Fixtures(ref dir) = h.source else {
+        unreachable!();
+    };
+    let utility: UtilityModels = serde_json::from_value(json!({
+        "general": null,
+        "private": null,
+        "general_off": true,
+        "new_project_bots": "general",
+        "new_personal_bots": "private"
+    }))
+    .unwrap();
+    assert!(utility.general_off);
+    std::fs::write(
+        dir.join("utility.json"),
+        json!({
+            "general": null,
+            "private": null,
+            "general_off": true,
+            "new_project_bots": "general",
+            "new_personal_bots": "private"
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    h.click("sidebar-settings");
+    h.click("app-settings-nav-1-1");
+    let dump = h.dump_text();
+    assert!(dump.contains("Until you choose, long chats of General bots"));
+    assert!(!dump.contains("Parallel utility calls"));
 }

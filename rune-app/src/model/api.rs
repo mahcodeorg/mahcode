@@ -5,12 +5,41 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::app_prefs::HealthInfo;
+use super::overview::types::UtilityModels;
 use super::sidebar::order::{PendingMove, replay_moves};
 use super::sidebar::types::UiState;
 use super::types::{
     AccessRequest, Bot, Engine, Message, Model, Page, PermissionInfo, SwitchPreview,
 };
 use super::wire::BackgroundProcessWire;
+
+/// Patch body for `PUT /api/utility-models`.
+/// Outer `Option` = whether to include the field; inner `Option` = `null` to clear.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct UtilityModelsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub general: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_project_bots: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_personal_bots: Option<String>,
+}
+
+pub fn parse_utility_models(body: &str) -> Result<UtilityModels, String> {
+    serde_json::from_str(body).map_err(|e| format!("unexpected utility models response: {e}"))
+}
+
+pub fn parse_utility_concurrency(body: &str) -> Result<u32, String> {
+    #[derive(serde::Deserialize)]
+    struct Concurrency {
+        limit: u32,
+    }
+    serde_json::from_str::<Concurrency>(body)
+        .map(|c| c.limit)
+        .map_err(|e| format!("unexpected utility concurrency response: {e}"))
+}
 
 /// Body for `POST /api/bots/{id}/fork` (`ForkBotRequest` / `CreatePersonalBotRequest`).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
@@ -348,6 +377,71 @@ impl Client {
 
     pub fn health(&self) -> Result<HealthInfo, String> {
         parse_health(&self.get("/api/health")?.0)
+    }
+
+    pub fn utility_models(&self) -> Result<UtilityModels, String> {
+        parse_utility_models(&self.get("/api/utility-models")?.0)
+    }
+
+    pub fn put_utility_models(&self, patch: &UtilityModelsPatch) -> Result<UtilityModels, String> {
+        let url = format!("{}/api/utility-models", self.base);
+        let payload = serde_json::to_string(patch).map_err(|e| e.to_string())?;
+        let mut response = self
+            .agent
+            .put(&url)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .header("content-type", "application/json")
+            .send(payload)
+            .map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        let body = response.body_mut().read_to_string().unwrap_or_default();
+        if (200..300).contains(&status) {
+            return parse_utility_models(&body);
+        }
+        Err(error_message(status, &body))
+    }
+
+    pub fn utility_concurrency(&self) -> Result<Option<u32>, String> {
+        let url = format!("{}/api/utility/concurrency", self.base);
+        let mut response = self
+            .agent
+            .get(&url)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .call()
+            .map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        let body = response.body_mut().read_to_string().unwrap_or_default();
+        if status == 404 {
+            return Ok(None);
+        }
+        if (200..300).contains(&status) {
+            return parse_utility_concurrency(&body).map(Some);
+        }
+        Err(error_message(status, &body))
+    }
+
+    pub fn set_utility_concurrency(&self, limit: u32) -> Result<u32, String> {
+        let url = format!("{}/api/utility/concurrency", self.base);
+        let payload = serde_json::json!({ "limit": limit }).to_string();
+        let mut response = self
+            .agent
+            .put(&url)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .header("content-type", "application/json")
+            .send(payload)
+            .map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        let body = response.body_mut().read_to_string().unwrap_or_default();
+        if (200..300).contains(&status) {
+            return parse_utility_concurrency(&body);
+        }
+        Err(error_message(status, &body))
     }
 
     /// The permission switches of a personal bot; what they can enforce depends on the model.
