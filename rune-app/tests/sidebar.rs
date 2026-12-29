@@ -1,0 +1,300 @@
+//! The projects sidebar in Rune's headless runtime, driven by real pointer and key events over
+//! invented projects, bots and sessions.
+
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
+
+use mahcode_app::loader;
+use mahcode_app::model::sidebar::api::Want;
+use mahcode_app::model::sidebar::worker::{self, Command};
+use mahcode_app::model::socket::Incoming;
+use mahcode_app::model::source::Source;
+use mahcode_app::model::wire::{Event, ServerMessage, WorkspaceRef};
+use mahcode_app::ui::{self, Request, State};
+use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
+use serde_json::{Value, json};
+
+const WIDE: (f32, f32) = (1200.0, 1600.0);
+const PHONE: (f32, f32) = (360.0, 1600.0);
+
+fn fixtures(name: &str) -> Source {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |file: &str, body: Value| {
+        std::fs::write(dir.join(file), body.to_string()).unwrap();
+    };
+    write(
+        "bots.json",
+        json!([
+            {"id": "b1", "session_id": "bs1", "name": "Gardener", "project_id": "p1"},
+            {"id": "b2", "session_id": "bs2", "name": "Cook", "kind": "personal",
+             "project_id": "own"}
+        ]),
+    );
+    write(
+        "projects.json",
+        json!([
+            {"id": "p1", "name": "greenhouse"},
+            {"id": "p2", "name": "seedlings", "parent_project_id": "p1"}
+        ]),
+    );
+    write(
+        "workspaces_p1.json",
+        json!([
+            {"id": "w1", "project_id": "p1", "kind": "primary", "name": "greenhouse"},
+            {"id": "w2", "project_id": "p1", "kind": "managed", "name": "new-beds"}
+        ]),
+    );
+    write(
+        "workspaces_p2.json",
+        json!([{"id": "w3", "project_id": "p2", "kind": "primary", "name": "seedlings"}]),
+    );
+    let session = |id: &str, ws: &str, more: Value| {
+        let mut s = json!({
+            "id": id, "workspace_id": ws, "project_id": "p1", "title": format!("Task {id}"),
+            "status": "idle", "created_at": format!("2026-03-0{}T10:00:00Z", id.len()),
+            "updated_at": "2026-03-01T10:00:00Z"
+        });
+        for (k, v) in more.as_object().unwrap() {
+            s[k] = v.clone();
+        }
+        s
+    };
+    write(
+        "sessions.json",
+        json!([
+            session("a", "w1", json!({})),
+            session("bb", "w1", json!({})),
+            session("ccc", "w1", json!({})),
+            // Oldest, so past the first three, but it waits for the person.
+            session(
+                "asks",
+                "w1",
+                json!({"created_at": "2026-01-01T00:00:00Z",
+                                          "attention": "question"})
+            ),
+            session("old", "w1", json!({"created_at": "2026-01-02T00:00:00Z"})),
+            session("secret", "w2", json!({"private": true})),
+            session("child", "w1", json!({"parent_session_id": "a"})),
+            session("worker", "w1", json!({"owner_session_id": "bs1"})),
+            session("sown", "w3", json!({"project_id": "p2"})),
+        ]),
+    );
+    write("m_a.json", json!([]));
+    Source::Fixtures(dir)
+}
+
+struct Harness {
+    rt: Runtime<State>,
+    requests: Receiver<Request>,
+    reads: Receiver<Command>,
+    source: Source,
+}
+
+impl Harness {
+    fn new(name: &str, size: (f32, f32)) -> Harness {
+        let source = fixtures(name);
+        let (send, requests) = mpsc::channel();
+        let mut state = State::new(source.name(), send);
+        state.retry();
+        loader::serve_pending(&mut state, &requests, &source);
+        worker::fetch_all_sync(&source, |want, result| state.apply_sidebar(&want, result));
+        state.sidebar.seed_collapsed();
+        let (command, reads) = mpsc::channel();
+        state.sidebar.connect(command);
+        let spec = AppSpec::without_init("test", size, ui::view);
+        let rt = App::new(spec)
+            .init(move || state)
+            .headless_runtime(size, Env::new(true, 1.0));
+        let mut harness = Harness {
+            rt,
+            requests,
+            reads,
+            source,
+        };
+        harness.settle();
+        harness
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..120 {
+            self.rt.frame(1.0 / 60.0);
+        }
+    }
+
+    /// Clicks with the pointer, then answers what the view asked for.
+    fn click(&mut self, key: &str) {
+        self.rt.click(key);
+        self.settle();
+    }
+
+    /// The sessions whose messages were asked for.
+    fn serve(&mut self) -> Vec<String> {
+        let mut read = Vec::new();
+        for request in self.requests.try_iter().collect::<Vec<_>>() {
+            if let Request::Messages { session_id, .. } = &request {
+                read.push(session_id.clone());
+            }
+            if let Some(reply) = loader::fetch(&self.source, request) {
+                self.rt.update(|state, _| state.apply(reply));
+            }
+        }
+        self.settle();
+        read
+    }
+
+    /// The height of an element on screen, zero when it is not there.
+    fn height(&self, key: &str) -> f32 {
+        self.rt.presented(key).map_or(0.0, |(r, _)| r[3])
+    }
+
+    fn shows(&self, key: &str) -> bool {
+        self.height(key) > 0.0
+    }
+
+    fn press(&mut self, key: Key) {
+        self.rt.key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        self.settle();
+    }
+
+    /// Tabs until `key` has the keyboard.
+    fn tab_to(&mut self, key: &str) {
+        for _ in 0..80 {
+            self.press(Key::Tab);
+            let focused = self.rt.presented_focus_key().map(str::to_owned);
+            if focused.is_some_and(|f| f.ends_with(key)) {
+                return;
+            }
+        }
+        panic!("the keyboard never reached {key}");
+    }
+}
+
+#[test]
+fn a_click_on_a_heading_folds_the_card_and_another_unfolds_it() {
+    let mut h = Harness::new("sidebar-fold", WIDE);
+    let open = h.height("project:p1");
+    h.click("project:p1-head");
+    assert!(h.rt.state.sidebar.collapsed.contains("project:p1"));
+    assert!(h.height("project:p1") < open / 3.0);
+    h.click("project:p1-head");
+    assert_eq!(h.height("project:p1"), open);
+
+    let personal = h.height("section:personal");
+    h.click("section:personal-head");
+    assert!(h.height("section:personal") < personal);
+}
+
+#[test]
+fn the_keyboard_folds_and_selects_too() {
+    let mut h = Harness::new("sidebar-keys", WIDE);
+    h.tab_to("project:p1-head");
+    h.press(Key::Enter);
+    assert!(h.rt.state.sidebar.collapsed.contains("project:p1"));
+    // Space presses as Return does.
+    h.press(Key::Text(" ".into()));
+    assert!(!h.rt.state.sidebar.collapsed.contains("project:p1"));
+    h.tab_to("bot-b1");
+    h.press(Key::Enter);
+    assert_eq!(h.rt.state.selected.as_deref(), Some("b1"));
+    h.tab_to("sess-a");
+    h.press(Key::Enter);
+    assert_eq!(h.rt.state.managed.as_deref(), Some("a"));
+}
+
+#[test]
+fn clicks_open_bots_sessions_and_worktrees() {
+    let mut h = Harness::new("sidebar-open", WIDE);
+    h.click("bot-b1");
+    assert_eq!(h.rt.state.selected.as_deref(), Some("b1"));
+    assert!(h.shows("bot-chat"));
+    assert_eq!(h.serve(), ["bs1"]);
+
+    // A session the bot does not run leaves the bot.
+    h.click("sess-a");
+    assert_eq!(h.rt.state.selected, None);
+    assert_eq!(h.rt.state.chat_id().as_deref(), Some("a"));
+    assert!(h.shows("session-head"));
+    assert!(!h.shows("bot-chat"));
+    assert!(!h.shows("session-delete"), "not a managed session");
+    assert_eq!(h.serve(), ["a"]);
+
+    // A worktree opens its session; a private one is never asked for.
+    h.click("wt-w2");
+    assert_eq!(h.rt.state.managed.as_deref(), Some("secret"));
+    assert!(h.shows("session-head"));
+    assert!(h.serve().is_empty());
+    assert_eq!(h.rt.state.own_session_id(), None);
+}
+
+#[test]
+fn a_phone_opens_a_session_and_comes_back() {
+    let mut h = Harness::new("sidebar-phone", PHONE);
+    h.click("sess-a");
+    assert!(h.shows("session-head"));
+    assert!(!h.shows("project:p1"));
+    h.click("session-back");
+    assert!(h.shows("project:p1"));
+    assert_eq!(h.rt.state.managed, None);
+}
+
+#[test]
+fn the_list_follows_the_web() {
+    let mut h = Harness::new("sidebar-rules", WIDE);
+    // Subagents and a bot's hidden sessions are not listed.
+    assert!(!h.shows("sess-child"));
+    assert!(!h.shows("sess-worker"));
+    // Three, and whatever waits for the person.
+    assert!(h.shows("sess-asks"));
+    assert!(!h.shows("sess-old"));
+    h.click("more-w1");
+    assert!(h.shows("sess-old"));
+    h.click("more-w1");
+    assert!(!h.shows("sess-old"));
+    // A workspace of its own and a sub-project.
+    assert!(h.shows("wt-w2"));
+    assert!(h.shows("project:p2"));
+    assert!(h.shows("sess-sown"));
+    // A folded Bots section keeps the faces.
+    let row = h.height("bot-b1");
+    h.click("bots:p1-head");
+    assert!(h.height("bot-b1") < row);
+    h.click("bot-b1");
+    assert_eq!(h.rt.state.selected.as_deref(), Some("b1"));
+}
+
+#[test]
+fn live_events_ask_for_what_changed() {
+    let mut h = Harness::new("sidebar-live", WIDE);
+    let event = |e: Event| Incoming::Messages(vec![ServerMessage::Event(e)]);
+    let asked = |h: &Harness| -> Vec<Want> {
+        h.reads
+            .try_iter()
+            .filter_map(|c| match c {
+                Command::Fetch(want) => Some(want),
+                _ => None,
+            })
+            .collect()
+    };
+    asked(&h);
+    h.rt.update(|s, _| {
+        s.live(event(Event::WorkspaceUpdated {
+            workspace: WorkspaceRef {
+                project_id: "p2".into(),
+            },
+        }));
+    });
+    assert_eq!(asked(&h), [Want::Workspaces("p2".into())]);
+    h.rt.update(|s, _| s.live(event(Event::UiStateChanged {})));
+    assert_eq!(asked(&h), [Want::UiState]);
+    h.rt.update(|s, _| {
+        s.live(event(Event::SessionStatusChanged {
+            session_id: "a".into(),
+            status: "running".into(),
+        }));
+    });
+    assert_eq!(asked(&h), [Want::Sessions]);
+}
