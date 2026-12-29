@@ -1,0 +1,199 @@
+//! Client-side app preferences, daemon health info, and global settings navigation model.
+
+use serde::{Deserialize, Serialize};
+
+/// Theme choice for the app, matching `ThemePreference` in the web app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePref {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemePref {
+    /// Converts to `State::dark` (`None` follows the OS).
+    pub fn as_dark(self) -> Option<bool> {
+        match self {
+            ThemePref::System => None,
+            ThemePref::Light => Some(false),
+            ThemePref::Dark => Some(true),
+        }
+    }
+}
+
+/// Persisted client-side preferences, stored alongside drafts/outbox in `Saved`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppPrefs {
+    pub theme: ThemePref,
+}
+
+/// Response from `GET /api/health`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct HealthInfo {
+    pub version: String,
+    pub os: String,
+}
+
+/// Every section in the global Settings dialog, matching `settingsNav.ts`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsSection {
+    #[default]
+    General,
+    Appearance,
+    Keyboard,
+    Models,
+    Utility,
+    Speech,
+    Permissions,
+    Automations,
+    Mcp,
+    Telegram,
+    Server,
+    Devices,
+    Quota,
+    About,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SectionMeta {
+    pub id: SettingsSection,
+    pub label: &'static str,
+    pub keywords: &'static str,
+}
+
+#[derive(Clone, Debug)]
+pub struct NavGroupMeta {
+    pub heading: &'static str,
+    pub sections: Vec<SectionMeta>,
+}
+
+const APP_SECTIONS: &[SectionMeta] = &[
+    SectionMeta {
+        id: SettingsSection::General,
+        label: "General",
+        keywords: "composer send enter message status bar",
+    },
+    SectionMeta {
+        id: SettingsSection::Appearance,
+        label: "Appearance",
+        keywords: "theme dark light text size font sidebar panel layout",
+    },
+    SectionMeta {
+        id: SettingsSection::Keyboard,
+        label: "Keyboard",
+        keywords: "shortcuts keys hotkeys bindings",
+    },
+];
+
+const AGENT_SECTIONS: &[SectionMeta] = &[
+    SectionMeta {
+        id: SettingsSection::Models,
+        label: "Models & providers",
+        keywords: "llm provider api key context reasoning",
+    },
+    SectionMeta {
+        id: SettingsSection::Utility,
+        label: "Utility models",
+        keywords: "general private background compact compaction shorten handoff summary notes defaults new bots parallel calls",
+    },
+    SectionMeta {
+        id: SettingsSection::Speech,
+        label: "Speech recognition",
+        keywords: "voice messages transcription audio microphone parakeet",
+    },
+    SectionMeta {
+        id: SettingsSection::Permissions,
+        label: "Permissions",
+        keywords: "approval access edits ask full",
+    },
+    SectionMeta {
+        id: SettingsSection::Automations,
+        label: "Automations",
+        keywords: "schedule cron prompts",
+    },
+    SectionMeta {
+        id: SettingsSection::Mcp,
+        label: "MCP servers",
+        keywords: "tools model context protocol",
+    },
+];
+
+const INTEGRATION_SECTIONS: &[SectionMeta] = &[SectionMeta {
+    id: SettingsSection::Telegram,
+    label: "Telegram",
+    keywords: "integrations bot botfather chat phone messages link",
+}];
+
+const DAEMON_SECTIONS: &[SectionMeta] = &[
+    SectionMeta {
+        id: SettingsSection::Server,
+        label: "Server",
+        keywords: "daemon connection host machine switch",
+    },
+    SectionMeta {
+        id: SettingsSection::Devices,
+        label: "Devices & relay",
+        keywords: "paired phone revoke relay",
+    },
+    SectionMeta {
+        id: SettingsSection::Quota,
+        label: "Quota",
+        keywords: "usage limits warmup",
+    },
+];
+
+const ABOUT_SECTIONS: &[SectionMeta] = &[SectionMeta {
+    id: SettingsSection::About,
+    label: "About",
+    keywords: "version build host",
+}];
+
+const ALL_GROUPS: &[(&str, &[SectionMeta])] = &[
+    ("App", APP_SECTIONS),
+    ("Agents", AGENT_SECTIONS),
+    ("Integrations", INTEGRATION_SECTIONS),
+    ("Daemon", DAEMON_SECTIONS),
+    ("About", ABOUT_SECTIONS),
+];
+
+/// Returns the metadata for a single section.
+pub fn section_meta(id: SettingsSection) -> SectionMeta {
+    for (_, sections) in ALL_GROUPS {
+        if let Some(meta) = sections.iter().find(|s| s.id == id) {
+            return *meta;
+        }
+    }
+    APP_SECTIONS[0]
+}
+
+/// Filters navigation groups by `query` (matching label or keywords, case-insensitive) and
+/// drops empty groups, matching `filterNav` in `settingsNav.ts`.
+pub fn filter_groups(query: &str) -> Vec<NavGroupMeta> {
+    let needle = query.trim().to_lowercase();
+    ALL_GROUPS
+        .iter()
+        .filter_map(|(heading, sections)| {
+            let matched: Vec<SectionMeta> = sections
+                .iter()
+                .copied()
+                .filter(|s| {
+                    needle.is_empty()
+                        || s.label.to_lowercase().contains(&needle)
+                        || s.keywords.to_lowercase().contains(&needle)
+                })
+                .collect();
+            if matched.is_empty() {
+                None
+            } else {
+                Some(NavGroupMeta {
+                    heading,
+                    sections: matched,
+                })
+            }
+        })
+        .collect()
+}

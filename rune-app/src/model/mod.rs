@@ -7,6 +7,7 @@ mod activity_args_tests;
 #[cfg(test)]
 mod activity_tests;
 pub mod api;
+pub mod app_prefs;
 pub mod cards;
 pub mod compaction;
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! The view: app state, what it asks the loader for, and the window's layout.
 
 mod activity;
+pub mod app_settings;
 mod chat;
 mod composer;
 pub mod gallery;
@@ -188,7 +189,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(body)
         .children(overview::dialogs(s, &theme, width, height, reduced_motion))
         .children(preferences::view(s, &theme, width, height))
-        .children(preferences::overlays(s, &theme, width, height));
+        .children(preferences::overlays(s, &theme, width, height))
+        .children(app_settings::view(s, &theme, width, height));
     if let Some(dialog) = sidebar::fork::dialog(s, &theme) {
         root = root.child(dialog);
         root = root.children(sidebar::fork::picker(s, &theme, width, height, narrow));

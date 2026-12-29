@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::app_prefs::AppPrefs;
 use super::outbox::{Outgoing, SendState};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -14,6 +15,7 @@ pub struct Saved {
     /// By bot id.
     pub drafts: BTreeMap<String, String>,
     pub outbox: Vec<Outgoing>,
+    pub prefs: AppPrefs,
 }
 
 /// The file for the daemon at `url`, under the XDG state folder.
