@@ -105,18 +105,41 @@ pub fn bot_list(s: &State, section: &str, bots: &[&Bot], cx: &Ctx<'_>) -> El {
         .children(bots.iter().map(|bot| bot_row_el(s, bot, cx, draggable)))
 }
 
-/// A project's bots: a row each, or a strip of faces once the heading is folded.
-fn bots_block(s: &State, mut body: El, project_id: &str, bots: &[&Bot], cx: &Ctx<'_>) -> El {
+/// A project's bots under a heading with "+": a row each, or a strip of faces once folded.
+fn bots_block(
+    s: &State,
+    mut body: El,
+    project_id: &str,
+    label: &str,
+    bots: &[&Bot],
+    cx: &Ctx<'_>,
+) -> El {
     let key = bots_collapsed_key(project_id);
     let open = !s.sidebar.collapsed.contains(&key);
     let toggle = key.clone();
-    body = body.child(kit::fold_heading(
+    // Without bots there is nothing to fold.
+    let heading = if bots.is_empty() {
+        kit::section_heading(cx.theme, "Bots")
+    } else {
+        kit::fold_heading(
+            cx.theme,
+            &format!("{key}-head"),
+            "Bots",
+            open,
+            move |st: &mut State| st.toggle_sidebar_fold(&toggle),
+        )
+    };
+    let project = project_id.to_owned();
+    let add = kit::add_button(
         cx.theme,
-        &format!("{key}-head"),
-        "Bots",
-        open,
-        move |st: &mut State| st.toggle_sidebar_fold(&toggle),
-    ));
+        &format!("add-bot:{project_id}"),
+        &format!("Add a bot to {label}"),
+        move |st: &mut State| st.open_new_bot_dialog(&project),
+    );
+    body = body.child(kit::heading_with_add(heading, add));
+    if bots.is_empty() {
+        return body;
+    }
     if open {
         return body.child(bot_list(s, &key, bots, cx));
     }
@@ -188,10 +211,10 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
 
     let mut body = col().w_full().min_w(0.0).gap(space::HAIR);
 
-    if let Some(project) = &group.project
-        && let Some(bots) = cx.maps.by_project.get(&project.id)
-    {
-        body = bots_block(s, body, &project.id, bots, cx);
+    if let Some(project) = &group.project {
+        let bots = cx.maps.by_project.get(&project.id);
+        let bots = bots.map_or(&[][..], Vec::as_slice);
+        body = bots_block(s, body, &project.id, &group.label, bots, cx);
     }
 
     // The project's own checkout lists its sessions; every other workspace gets a row.

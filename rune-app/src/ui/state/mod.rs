@@ -82,6 +82,13 @@ pub enum Request {
     ForkBot {
         bot_id: String,
         request: Box<crate::model::api::ForkBotRequest>,
+        ticket: u64,
+    },
+    /// A project bot in `project_id`, or a personal bot without one.
+    CreateBot {
+        project_id: Option<String>,
+        request: Box<crate::model::api::ForkBotRequest>,
+        ticket: u64,
     },
     Models,
     Favorites,
@@ -212,8 +219,9 @@ pub enum Reply {
         model: String,
         result: Result<Vec<PermissionInfo>, String>,
     },
-    BotForked {
-        bot_id: String,
+    /// What a fork or create request came to.
+    BotMade {
+        ticket: u64,
         result: Result<Box<Bot>, String>,
     },
     Models(Result<Vec<Model>, String>),

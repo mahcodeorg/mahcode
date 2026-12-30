@@ -58,6 +58,37 @@ pub fn fold_heading<M>(
     row().w_full().child(button)
 }
 
+/// The "+" at the right edge of a heading; `label` names it and is its tooltip.
+pub fn add_button<M>(
+    theme: &Theme,
+    key: &str,
+    label: &str,
+    on_press: impl IntoPressHandler<M>,
+) -> El {
+    focusable(row(), theme)
+        .key(key.to_owned())
+        .size(24.0, 24.0)
+        .shrink_by(0.0)
+        .center()
+        .radius(radius::S)
+        .role("button")
+        .label(label.to_owned())
+        .help(label.to_owned())
+        .hover_fill(theme.hover)
+        .on_press(on_press)
+        .child(icons::view(&icons::PLUS, 13.0, theme.faint))
+}
+
+/// A heading with its "+" at the right edge.
+pub fn heading_with_add(heading: El, add: El) -> El {
+    row()
+        .w_full()
+        .min_w(0.0)
+        .center_y()
+        .child(row().grow(1.0).min_w(0.0).child(heading))
+        .child(add)
+}
+
 /// Faces side by side, for a folded Bots section.
 pub fn face_strip(key: &str, faces: impl Iterator<Item = El>) -> El {
     row()
