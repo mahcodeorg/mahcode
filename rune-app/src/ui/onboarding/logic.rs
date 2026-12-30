@@ -2,13 +2,16 @@
 
 use rune::{Tx, WakeKey};
 
-use super::{Job, Poll};
+use super::{Check, Job, Poll, Target};
+use crate::model::api::UtilityModelsPatch;
 use crate::model::onboarding::draft;
 use crate::model::onboarding::rules::{ChoiceId, choices, default_model_for};
 use crate::model::onboarding::types::{CliEngine, Code, ConnectPhase, ConnectView, Mark};
 use crate::model::onboarding::worker::{Answered, Asked, Command, Facts, Reply};
 use crate::model::picker;
+use crate::model::settings::draft::{is_native_model, records_text};
 use crate::ui::State;
+use crate::ui::app_settings::UtilitySection;
 
 /// Model discovery can be slow right after mahcode starts.
 const RELOOK_SECS: f64 = 4.0;
@@ -62,6 +65,9 @@ impl State {
         o.look_at = None;
         o.connected_pick = None;
         o.picker.open = false;
+        o.reset_checks();
+        o.busy = false;
+        o.error = None;
         self.reset_drawer();
         self.setup_send(Command::Load { refresh: false });
     }
@@ -93,6 +99,7 @@ impl State {
 
     pub fn setup_check_again(&mut self) {
         self.onboarding.refreshing = true;
+        self.onboarding.reset_checks();
         self.onboarding.looks = 0;
         self.onboarding.look_at = None;
         self.setup_send(Command::Load { refresh: true });
@@ -116,17 +123,111 @@ impl State {
         };
         self.onboarding.picker_models = picker::deduplicate(&choice.models);
         self.onboarding.picker_value = self.onboarding.model();
+        self.onboarding.target = Target::Model;
         crate::ui::kit::picker::open(self, super::picker_host(), super::ai::MODEL_KEY, tx);
     }
 
     pub(super) fn setup_model_picked(&mut self, model: String) {
         self.onboarding.picker_value = Some(model.clone());
-        self.onboarding.draft.model = Some(model);
+        match self.onboarding.target {
+            Target::Model => {
+                self.onboarding.draft.model = Some(model);
+                self.save_setup_draft();
+            }
+            Target::Utility(section) => self.setup_utility_pick(section, Some(model)),
+        }
+    }
+
+    pub(super) fn open_setup_utility_picker(&mut self, section: UtilitySection, tx: &mut Tx) {
+        let o = &self.onboarding;
+        let current = match section {
+            UtilitySection::General => o.general(),
+            UtilitySection::Private => o.private(),
+        };
+        let private = section == UtilitySection::Private;
+        let usable: Vec<_> = o
+            .models
+            .iter()
+            .filter(|m| is_native_model(&m.id) && !(private && records_text(&m.id)))
+            .cloned()
+            .collect();
+        self.onboarding.picker_models = picker::deduplicate(&usable);
+        self.onboarding.picker_value = current;
+        self.onboarding.target = Target::Utility(section);
+        let anchor = super::utility::anchor(section);
+        crate::ui::kit::picker::open(self, super::picker_host(), &anchor, tx);
+    }
+
+    pub(super) fn setup_utility_pick(&mut self, section: UtilitySection, model: Option<String>) {
+        let draft = &mut self.onboarding.draft;
+        match section {
+            UtilitySection::General => draft.general = Some(model),
+            UtilitySection::Private => draft.private = Some(model),
+        }
         self.save_setup_draft();
+    }
+
+    pub fn setup_toggle_same(&mut self) {
+        self.onboarding.draft.same = !self.onboarding.draft.same;
+        self.save_setup_draft();
+    }
+
+    pub fn setup_toggle_personal_private(&mut self) {
+        self.onboarding.draft.personal_private = !self.onboarding.draft.personal_private;
+        self.save_setup_draft();
+    }
+
+    /// Step 3 without saving anything.
+    pub fn setup_later(&mut self) {
+        self.onboarding.error = None;
+        self.onboarding.draft.step = 2;
+        self.onboarding.picker.open = false;
+        self.save_setup_draft();
+    }
+
+    pub fn setup_save_utility(&mut self) {
+        let o = &mut self.onboarding;
+        let (general, private) = (o.general(), o.private());
+        let personal = if private.is_some() && o.draft.personal_private {
+            "private"
+        } else {
+            "general"
+        };
+        o.busy = true;
+        o.error = None;
+        self.setup_send(Command::SaveUtility(UtilityModelsPatch {
+            general: Some(general),
+            private: Some(private),
+            new_project_bots: None,
+            new_personal_bots: Some(personal.to_owned()),
+        }));
+    }
+
+    /// Asks each model shown on step 2 for one word, so a dead one is seen.
+    fn check_setup_models(&mut self) -> bool {
+        let o = &mut self.onboarding;
+        if o.draft.step != 1 || o.setup.is_none() {
+            return false;
+        }
+        let round = o.round;
+        let wanted: Vec<String> = [o.general(), o.private()]
+            .into_iter()
+            .flatten()
+            .filter(|id| o.checked.insert(id.clone()))
+            .collect();
+        for model in &wanted {
+            o.checks.insert(model.clone(), Check::Checking);
+        }
+        let asked = !wanted.is_empty();
+        for model in wanted {
+            self.setup_send(Command::CheckModel { model, round });
+        }
+        asked
     }
 
     /// Stores what was settled along with the step, as the web does.
     pub fn setup_go(&mut self, step: u8) {
+        self.onboarding.error = None;
         let choice = self.onboarding.choice().map(|c| c.id);
         let model = self.onboarding.model();
         let draft = &mut self.onboarding.draft;
@@ -224,6 +325,32 @@ impl State {
                     }
                 }
             }
+            Reply::Checked {
+                model,
+                round,
+                result,
+            } => {
+                if round == self.onboarding.round {
+                    let state = match result {
+                        Ok(answer) if answer.ok => Check::Ok,
+                        _ => Check::Failed,
+                    };
+                    self.onboarding.checks.insert(model, state);
+                }
+            }
+            Reply::UtilitySaved(result) => {
+                self.onboarding.busy = false;
+                match result {
+                    Ok(saved) => {
+                        self.onboarding.saved = Some(saved);
+                        self.setup_later();
+                    }
+                    Err(error) => {
+                        self.onboarding.error =
+                            Some(format!("Could not save that choice. {}", sentence(&error)));
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -254,7 +381,7 @@ impl State {
         if !self.onboarding.open {
             return false;
         }
-        let mut dirty = false;
+        let mut dirty = self.check_setup_models();
         let mut next: Option<f64> = None;
         let mut soonest = |at: f64| next = Some(next.map_or(at, |n| n.min(at)));
 
@@ -312,6 +439,19 @@ impl State {
             tx.wake_at_key(SETUP_WAKE, at);
         }
         dirty
+    }
+}
+
+/// The daemon's words as a sentence.
+fn sentence(error: &str) -> String {
+    format!("{}.", error.trim_end_matches('.'))
+}
+
+impl super::Onboarding {
+    fn reset_checks(&mut self) {
+        self.round += 1;
+        self.checks.clear();
+        self.checked.clear();
     }
 }
 

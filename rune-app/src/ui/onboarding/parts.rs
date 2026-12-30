@@ -1,6 +1,7 @@
 //! The guide's own parts, in the web's sizes (`ui/primitives.tsx`): 44 px buttons and inputs.
 
-use rune::{Beat, El, IntoPressHandler, Sequence, col, el, row, text};
+use rune::{Beat, El, IntoPressHandler, Sequence, TextStyle, col, el, row, text};
+use rune_kit::MarkdownStyle;
 
 use crate::ui::State;
 use crate::ui::kit::{self, Theme, Tone, focusable, icons};
@@ -156,4 +157,17 @@ pub(super) fn note(theme: &Theme, tone: Tone, words: &str, size: f32) -> El {
         .color(theme.shades(tone).ink)
         .wrap()
         .w_full()
+}
+
+/// The theme with card markdown in the web's `text-xs leading-relaxed text-muted`.
+pub(super) fn detail_theme(theme: &Theme) -> Theme {
+    let mut small = theme.clone();
+    let mut kit = theme.kit.clone();
+    let scale = theme.font_scale;
+    kit.ty.body = TextStyle::new(12.0 * scale, 400.0).lh((19.5 * scale).round());
+    kit.c.text_base = theme.muted;
+    small.card_markdown = MarkdownStyle::from_kit(&kit)
+        .link(theme.accent)
+        .paragraph_margin(0.0, 0.0);
+    small
 }

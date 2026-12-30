@@ -22,6 +22,7 @@ pub struct Harness {
     pub asked: Receiver<Asked>,
     pub source: Source,
     pub draft: PathBuf,
+    size: (f32, f32),
 }
 
 pub fn scratch(name: &str) -> PathBuf {
@@ -66,6 +67,7 @@ impl Harness {
             asked,
             source,
             draft,
+            size,
         };
         h.serve();
         h
@@ -103,6 +105,16 @@ impl Harness {
             "no {key}: {}",
             self.text()
         );
+        // Scroll to it as a person would: down to the end, then back up.
+        let (x, y) = (self.size.0 / 2.0, self.size.1 / 2.0);
+        for turn in 0..16 {
+            if self.rt.try_click(key).is_ok() {
+                self.serve();
+                return;
+            }
+            self.rt.wheel(x, y, if turn < 8 { -400.0 } else { 400.0 });
+            self.settle();
+        }
         self.rt.click(key);
         self.serve();
     }

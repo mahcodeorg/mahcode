@@ -81,6 +81,8 @@ mod model_switch_icons;
 mod onboarding_flow;
 #[path = "../onboarding_rules.rs"]
 mod onboarding_rules;
+#[path = "../onboarding_utility.rs"]
+mod onboarding_utility;
 #[path = "../overview.rs"]
 mod overview;
 #[path = "../overview_compact.rs"]

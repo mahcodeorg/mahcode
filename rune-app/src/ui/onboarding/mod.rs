@@ -6,8 +6,9 @@ mod ai;
 mod connect;
 mod logic;
 mod parts;
+mod utility;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
@@ -15,15 +16,19 @@ use std::sync::mpsc::{Receiver, Sender};
 use rune::{El, ScrollSpec, col, row, text};
 
 use super::State;
-use super::kit::{self, Theme, picker};
+use super::app_settings::UtilitySection;
+use super::kit::{self, Theme, Tone, picker};
 use crate::model::onboarding::draft::Draft;
 use crate::model::onboarding::rules::{Choice, ChoiceId, default_choice, default_model_for};
 use crate::model::onboarding::types::{CliEngine, ConnectView, Setup};
 use crate::model::onboarding::worker::{Answered, Asked, execute};
 use crate::model::overview::types::UtilityModels;
 use crate::model::picker::Catalog;
+use crate::model::settings::draft::records_text;
 use crate::model::source::Source;
 use crate::model::types::Model;
+
+pub use utility::Check;
 
 pub const TITLES: [&str; 3] = ["Your AI", "Utility models", "Your first bot"];
 
@@ -78,6 +83,22 @@ pub struct Onboarding {
     pub picker: picker::PickerState,
     picker_models: Vec<Model>,
     picker_value: Option<String>,
+    target: Target,
+    /// How each shown utility model answered.
+    pub checks: HashMap<String, Check>,
+    checked: HashSet<String>,
+    /// Bumped by "Check again": answers of an earlier round are dropped.
+    round: u64,
+    pub busy: bool,
+    pub error: Option<String>,
+}
+
+/// What the open model picker chooses.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Target {
+    #[default]
+    Model,
+    Utility(UtilitySection),
 }
 
 impl Onboarding {
@@ -104,6 +125,34 @@ impl Onboarding {
             Some(model) if choice.models.iter().any(|m| &m.id == model) => Some(model.clone()),
             _ => default_model_for(choice, setup),
         }
+    }
+
+    /// The General model on screen: the draft's pick, else the saved one, else a free one.
+    pub fn general(&self) -> Option<String> {
+        match &self.draft.general {
+            Some(picked) => picked.clone(),
+            None => {
+                let saved = self.saved.as_ref()?;
+                saved.general.clone().or_else(|| {
+                    let free = &self.setup.as_ref()?.free_models;
+                    (!saved.general_off).then(|| free.first().cloned())?
+                })
+            }
+        }
+    }
+
+    /// The Private one. A model that records text is never carried into it.
+    pub fn private(&self) -> Option<String> {
+        if self.draft.same
+            && let Some(general) = self.general().filter(|g| !records_text(g))
+        {
+            return Some(general);
+        }
+        match &self.draft.private {
+            Some(picked) => picked.clone(),
+            None => self.saved.as_ref().and_then(|u| u.private.clone()),
+        }
+        .filter(|m| !records_text(m))
     }
 
     /// An engine that is there but has no models listed yet.
@@ -191,7 +240,7 @@ pub fn view(
             "setup-skip",
             "Skip",
             parts::Kind::Ghost,
-            false,
+            o.busy,
             |s: &mut State| s.skip_setup(),
         ));
 
@@ -218,9 +267,18 @@ pub fn view(
     } else {
         form = match step {
             0 => form.child(ai::view(s, theme, narrow, reduced_motion)),
+            1 => form.child(utility::view(s, theme, width, reduced_motion)),
             _ => form,
         };
-        form = form.child(footer(s, theme, step));
+        if let Some(error) = &o.error {
+            form = form.child(col().w_full().mt(12.0).child(kit::notice(
+                theme,
+                "setup-error",
+                Tone::Danger,
+                error.clone(),
+            )));
+        }
+        form = form.child(footer(s, theme, step, reduced_motion));
     }
 
     let avail = (height - HEADER - top - theme.insets.bottom_or_keyboard()).max(0.0);
@@ -254,13 +312,17 @@ pub fn view(
         .child(header)
         .child(main);
     if o.picker.open {
+        let anchor = match o.target {
+            Target::Model => ai::MODEL_KEY.to_owned(),
+            Target::Utility(section) => utility::anchor(section),
+        };
         root = root.child(kit::picker::view(
             theme,
             &o.picker,
             picker_data(s),
             picker_host(),
             kit::picker::Frame {
-                anchor: ai::MODEL_KEY,
+                anchor: &anchor,
                 width: kit::picker::frame_width(width, narrow),
                 window_height: height,
                 sheet: narrow,
@@ -276,7 +338,9 @@ pub fn view(
 }
 
 /// Back on the left, the step's own buttons on the right.
-fn footer(s: &State, theme: &Theme, step: usize) -> El {
+fn footer(s: &State, theme: &Theme, step: usize, reduced_motion: bool) -> El {
+    let o = &s.onboarding;
+    let busy = o.busy;
     let mut bar = row().w_full().mt(16.0).gap(8.0).flex_wrap().center_y();
     if step > 0 {
         bar = bar.child(parts::button(
@@ -284,7 +348,7 @@ fn footer(s: &State, theme: &Theme, step: usize) -> El {
             "setup-back",
             "Back",
             parts::Kind::Ghost,
-            false,
+            busy,
             |s: &mut State| s.setup_back(),
         ));
     }
@@ -298,6 +362,29 @@ fn footer(s: &State, theme: &Theme, step: usize) -> El {
             s.onboarding.model().is_none(),
             |s: &mut State| s.setup_go(1),
         ));
+    }
+    if step == 1 {
+        let nothing = o.general().is_none() && o.private().is_none();
+        let spinner = busy.then(|| kit::spinner_ring(theme, 14.0, theme.accent_fg, reduced_motion));
+        bar = bar
+            .child(parts::button(
+                theme,
+                "setup-later",
+                "Decide later",
+                parts::Kind::Ghost,
+                busy,
+                |s: &mut State| s.setup_later(),
+            ))
+            .child(parts::sized(
+                theme,
+                "setup-continue",
+                "Continue",
+                parts::Kind::Primary,
+                busy || nothing,
+                44.0,
+                spinner,
+                |s: &mut State| s.setup_save_utility(),
+            ));
     }
     bar
 }

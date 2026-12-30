@@ -217,8 +217,9 @@ pub(super) fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool)
         .gap(6.0)
         .role("radiogroup")
         .label("What your bot runs on");
+    let small = parts::detail_theme(theme);
     for choice in &o.choices {
-        cards = cards.child(card(o, theme, choice, reduced_motion, narrow));
+        cards = cards.child(card(o, &small, choice, reduced_motion, narrow));
     }
     let mut bar = row().w_full().gap(8.0).flex_wrap().center_y();
     if o.choice().is_some() {

@@ -15,7 +15,7 @@ use crate::ui::kit::{
     space,
 };
 
-const UTILITY_INTRO: &str = "A utility model is a second model that works in the background; your chat itself still goes to the chat\u{2019}s own model.";
+pub(crate) const UTILITY_INTRO: &str = "A utility model is a second model that works in the background; your chat itself still goes to the chat\u{2019}s own model.";
 const WHY_CLOSE: &str = "A weak model can lose or garble details, and your bot then works from those. A good one keeps what matters.";
 const FREE_PRIVATE_WARNING: &str = "This is a free model reached through a gateway and may record text. Check its terms, or choose another for Private.";
 
@@ -122,7 +122,7 @@ fn open_picker(s: &mut State, section: UtilitySection, tx: &mut Tx) {
     picker::open(s, picker_host(), anchor_key(section), tx);
 }
 
-fn section_models(section: UtilitySection, models: &[Model]) -> Vec<&Model> {
+pub(crate) fn section_models(section: UtilitySection, models: &[Model]) -> Vec<&Model> {
     models
         .iter()
         .filter(|m| {
@@ -131,7 +131,11 @@ fn section_models(section: UtilitySection, models: &[Model]) -> Vec<&Model> {
         .collect()
 }
 
-fn suggestions(section: UtilitySection, models: &[Model], free: &[String]) -> Vec<String> {
+pub(crate) fn suggestions(
+    section: UtilitySection,
+    models: &[Model],
+    free: &[String],
+) -> Vec<String> {
     let usable = section_models(section, models);
     if section == UtilitySection::General {
         let mut out: Vec<String> = usable
@@ -214,7 +218,7 @@ fn empty_text(section: UtilitySection, general_off: bool) -> &'static str {
     }
 }
 
-fn why_it_matters(theme: &Theme, phone: bool) -> El {
+pub(crate) fn why_it_matters(theme: &Theme, phone: bool) -> El {
     let mut points = if phone {
         col().w_full().gap(space::S)
     } else {
@@ -299,7 +303,77 @@ fn area_note(s: &State, theme: &Theme, area: UtilityArea) -> Option<El> {
     None
 }
 
+/// What a General or Private card shows. The Settings page and the first-start guide share it.
+pub(crate) struct Panel<'a> {
+    pub section: UtilitySection,
+    /// Start of the card's element keys.
+    pub prefix: &'a str,
+    pub value: Option<&'a str>,
+    pub models: &'a [Model],
+    /// Free models that answer without a key, best first.
+    pub free: &'a [String],
+    pub loaded: bool,
+    pub disabled: bool,
+    /// What happens with no model, and whether that means work is waiting.
+    pub empty: (String, bool),
+    /// Lines under the note about the chosen model.
+    pub extra: Option<El>,
+}
+
+impl Panel<'_> {
+    pub fn anchor(&self) -> String {
+        format!("{}-{}-btn", self.prefix, self.section.as_str())
+    }
+}
+
 fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&UtilityModels>) -> El {
+    let loaded = s.app_settings.utility_loaded;
+    let general_off = saved.is_some_and(|u| u.general_off);
+    let spec = Panel {
+        section,
+        prefix: "app-settings-utility",
+        value: saved.and_then(|u| match section {
+            UtilitySection::General => u.general.as_deref(),
+            UtilitySection::Private => u.private.as_deref(),
+        }),
+        models: &s.models,
+        free: saved.map_or(&[][..], |u| &u.free_models),
+        loaded,
+        disabled: !loaded || s.app_settings.utility_saving,
+        empty: (
+            empty_text(section, general_off).to_owned(),
+            section == UtilitySection::Private || general_off,
+        ),
+        extra: None,
+    };
+    panel_view(
+        theme,
+        spec,
+        move |st: &mut State, tx: &mut Tx| open_picker(st, section, tx),
+        move |st: &mut State, model: Option<String>| {
+            st.save_utility_models(area_for(section), patch_model(section, model));
+        },
+    )
+}
+
+pub(crate) fn panel_view(
+    theme: &Theme,
+    spec: Panel<'_>,
+    open: impl Fn(&mut State, &mut Tx) + Clone + 'static,
+    set: impl Fn(&mut State, Option<String>) + Clone + 'static,
+) -> El {
+    let anchor = spec.anchor();
+    let Panel {
+        section,
+        prefix,
+        value,
+        models,
+        free,
+        loaded,
+        disabled,
+        empty,
+        extra,
+    } = spec;
     let tone = match section {
         UtilitySection::General => Tone::Accent,
         UtilitySection::Private => Tone::Success,
@@ -313,13 +387,7 @@ fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&Utili
         UtilitySection::General => "Everyday background work.",
         UtilitySection::Private => "For sensitive text. Never uses General.",
     };
-    let value = saved.and_then(|u| match section {
-        UtilitySection::General => u.general.as_deref(),
-        UtilitySection::Private => u.private.as_deref(),
-    });
-    let loaded = s.app_settings.utility_loaded;
-    let disabled = !loaded || s.app_settings.utility_saving;
-    let usable = section_models(section, &s.models);
+    let usable = section_models(section, models);
 
     let header = row()
         .w_full()
@@ -356,10 +424,10 @@ fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&Utili
 
     let control = if !usable.is_empty() || value.is_some() {
         let label = value
-            .map(|id| model_label::label(Some(id), &s.models).0)
+            .map(|id| model_label::label(Some(id), models).0)
             .unwrap_or_else(|| "Choose a model".to_owned());
         let mut btn = focusable(row(), theme)
-            .key(anchor_key(section))
+            .key(anchor.clone())
             .grow(1.0)
             .min_w(0.0)
             .h(36.0)
@@ -387,20 +455,18 @@ fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&Utili
         btn = if disabled {
             btn.disabled(true).opacity(0.5)
         } else {
-            btn.hover_fill(theme.fg.alpha(0.07))
-                .on_press(move |st: &mut State, tx: &mut Tx| open_picker(st, section, tx))
+            btn.hover_fill(theme.fg.alpha(0.07)).on_press(open)
         };
         let mut line = row().w_full().gap(space::S).center_y().child(btn);
         if value.is_some() {
+            let set = set.clone();
             let mut clear = kit::small_button(
                 theme,
-                &format!("app-settings-utility-{}-clear", section.as_str()),
+                &format!("{prefix}-{}-clear", section.as_str()),
                 None,
                 "Clear",
                 Look::Quiet,
-                move |st: &mut State| {
-                    st.save_utility_models(area_for(section), patch_model(section, None));
-                },
+                move |st: &mut State| set(st, None),
             );
             if disabled {
                 clear = clear.disabled(true).opacity(0.5);
@@ -428,10 +494,9 @@ fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&Utili
 
     let mut status_col = col().w_full().gap(space::XS);
     if value.is_none() && loaded {
-        let general_off = saved.is_some_and(|u| u.general_off);
-        let waiting = section == UtilitySection::Private || general_off;
+        let (words, waiting) = empty;
         status_col = status_col.child(
-            text(empty_text(section, general_off))
+            text(words)
                 .font(theme.text(size::SMALL, 400.0))
                 .color(if waiting { theme.warn } else { theme.muted })
                 .wrap()
@@ -458,14 +523,14 @@ fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&Utili
         }
     }
 
-    let free = saved.map_or(&[][..], |u| &u.free_models);
-    let offered = suggestions(section, &s.models, free);
+    status_col = status_col.children(extra);
+    let offered = suggestions(section, models, free);
     let mut chips_block = col().w_full().gap(space::XS);
     if !offered.is_empty() {
         let mut chips = row().w_full().flex_wrap().gap(space::XS);
         for (idx, id) in offered.into_iter().enumerate() {
             let active = value == Some(id.as_str());
-            let short = model_label::label(Some(&id), &s.models).0;
+            let short = model_label::label(Some(&id), models).0;
             let label = if records_text(&id) {
                 format!("{short} \u{00b7} records text")
             } else {
@@ -473,10 +538,7 @@ fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&Utili
             };
             let next_val = if active { None } else { Some(id.clone()) };
             let mut chip = focusable(row(), theme)
-                .key(format!(
-                    "app-settings-utility-{}-chip-{idx}",
-                    section.as_str()
-                ))
+                .key(format!("{prefix}-{}-chip-{idx}", section.as_str()))
                 .h(28.0)
                 .px(space::M)
                 .gap(space::XS)
@@ -500,13 +562,9 @@ fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&Utili
             chip = if disabled {
                 chip.disabled(true).opacity(0.5)
             } else {
+                let set = set.clone();
                 chip.hover_fill(theme.fg.alpha(0.06))
-                    .on_press(move |st: &mut State| {
-                        st.save_utility_models(
-                            area_for(section),
-                            patch_model(section, next_val.clone()),
-                        );
-                    })
+                    .on_press(move |st: &mut State| set(st, next_val.clone()))
             };
             chips = chips.child(chip);
         }
@@ -537,7 +595,7 @@ fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&Utili
     };
 
     col()
-        .key(format!("app-settings-utility-panel-{}", section.as_str()))
+        .key(format!("{prefix}-panel-{}", section.as_str()))
         .w_full()
         .gap(space::M)
         .padding(space::L)
@@ -547,7 +605,7 @@ fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&Utili
         .child(header)
         .child(control)
         .child(status_col)
-        .children((!offered_empty(&s.models, section, free)).then_some(chips_block))
+        .children((!offered_empty(models, section, free)).then_some(chips_block))
         .child(
             col()
                 .w_full()
