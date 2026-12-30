@@ -1,0 +1,137 @@
+# Optional check of the native app (rune-app/). It is separate from `ci`: nothing requires it,
+# and it publishes and signs nothing. macOS and iOS builds run only when started by hand.
+name: rune-app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "rune-app/**"
+      - "scripts/rune-app-build.sh"
+      - "scripts/version.sh"
+      - "scripts/check-naming.sh"
+      - "macos/AppIcon.svg"
+      - "VERSION"
+      - "BUILD_NUMBER"
+      - ".github/workflows/rune-app.yml"
+  pull_request:
+    paths:
+      - "rune-app/**"
+      - "scripts/rune-app-build.sh"
+      - "scripts/version.sh"
+      - "scripts/check-naming.sh"
+      - "macos/AppIcon.svg"
+      - "VERSION"
+      - "BUILD_NUMBER"
+      - ".github/workflows/rune-app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rune-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Link libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers
+
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-app
+
+      - name: Version sync
+        run: ./scripts/version.sh check
+
+      - name: Naming check
+        run: ./scripts/check-naming.sh
+
+      - name: cargo fmt
+        working-directory: rune-app
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        working-directory: rune-app
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: cargo test
+        working-directory: rune-app
+        run: cargo test --locked --no-fail-fast
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-app
+
+      - name: Android NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"
+          bin="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          {
+            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android26-clang"
+            echo "CXX_aarch64_linux_android=$bin/aarch64-linux-android26-clang++"
+            echo "AR_aarch64_linux_android=$bin/llvm-ar"
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android26-clang"
+          } >>"$GITHUB_ENV"
+
+      - name: cargo check for Android
+        working-directory: rune-app
+        run: cargo check --locked --target aarch64-linux-android --lib
+
+  apple:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: aarch64-apple-darwin, aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-app
+
+      - name: rune-cli of the pinned revision
+        run: |
+          rev="$(sed -nE 's/^rune = \{.*rev = "([0-9a-f]{40})".*/\1/p' rune-app/Cargo.toml)"
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
+
+      - name: macOS app (ad-hoc signed)
+        run: ./scripts/rune-app-build.sh macos --preview --release
+
+      - name: iOS Simulator app
+        run: ./scripts/rune-app-build.sh ios-sim --preview --release
