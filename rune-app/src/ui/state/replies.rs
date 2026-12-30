@@ -122,7 +122,11 @@ impl State {
                 if let Some(id) = self.reopen.take()
                     && self.selected.is_none()
                 {
+                    // The reconnect's own pick of the chat does not cancel its reopening of
+                    // the session that was open over it.
+                    let reopen_managed = self.reopen_managed.clone();
                     self.select(&id);
+                    self.reopen_managed = reopen_managed;
                 }
                 self.reopen_managed_session(true);
                 self.settle_running();

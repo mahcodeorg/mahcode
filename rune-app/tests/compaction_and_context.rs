@@ -29,7 +29,8 @@ use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
-const WIDE: (f32, f32) = (1280.0, 820.0);
+// The rail takes 64 of the width, so the card still has the room beside the chat.
+const WIDE: (f32, f32) = (1500.0, 820.0);
 const PHONE: (f32, f32) = (360.0, 760.0);
 
 fn sample_context(bot_id: &str) -> Value {
@@ -200,6 +201,11 @@ impl Harness {
     }
 
     fn open_bot(&mut self, bot_id: &str) {
+        if self.rt.presented(&format!("bot-{bot_id}")).is_none() {
+            // On a phone the bots are in the menu drawer.
+            self.rt.click("menu");
+            self.settle(20);
+        }
         self.rt.click(&format!("bot-{bot_id}"));
         self.serve_chat();
         let ctx: BotContext =

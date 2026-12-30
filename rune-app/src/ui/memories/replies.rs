@@ -57,7 +57,16 @@ impl State {
                         self.memories.runs = r;
                         self.memories.reflection_error = None;
                     }
-                    (Err(err), _) | (_, Err(err)) => {
+                    (Ok(s), Err(err)) => {
+                        // The settings are the server's: the form works, only the runs failed.
+                        if self.memories.reflection_loaded && self.reflection_dirty() {
+                            self.memories.saved = s;
+                        } else {
+                            self.apply_loaded_reflection_settings(s);
+                        }
+                        self.memories.reflection_error = Some(err.message);
+                    }
+                    (Err(err), _) => {
                         self.memories.reflection_error = Some(err.message);
                     }
                 }

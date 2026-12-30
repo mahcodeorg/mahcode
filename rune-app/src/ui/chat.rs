@@ -7,7 +7,8 @@ use rune::{El, MaintainVisibleContentPosition, ScrollSpec, Tx, col, row, text};
 
 use super::kit::{self, Tone, avatar, icons, size, space};
 use super::{
-    Attention, State, Theme, composer, models, overview, sidebar, time, transcript, waiting_banner,
+    Attention, State, Theme, composer, frame, models, overview, sidebar, time, transcript,
+    waiting_banner,
 };
 use crate::model::types::Bot;
 
@@ -24,8 +25,9 @@ pub fn column(narrow: bool) -> El {
         .px(if narrow { space::M } else { space::XL })
 }
 
-/// Opens and closes the bot overview.
-pub(super) fn panel_toggle(s: &State, theme: &Theme, place: overview::Place) -> El {
+/// Opens and closes the bot overview (the web app's `SessionOverview` button, in the chat's own
+/// header: the window's header bar leaves its right side for the review panel).
+pub(super) fn panel_toggle(s: &State, theme: &Theme, place: overview::Place, busy: bool) -> El {
     let shown = s.overview.open_in(place);
     let label = if shown {
         "Hide bot overview"
@@ -35,21 +37,30 @@ pub(super) fn panel_toggle(s: &State, theme: &Theme, place: overview::Place) -> 
     let button = kit::icon_button(
         theme,
         "overview-toggle",
-        &icons::PANEL,
+        &icons::LAYOUT_LIST,
         label,
         move |s: &mut State| {
             let open = !s.overview.open_in(place);
             s.set_overview_open(place, open);
         },
     );
-    if shown && place == overview::Place::Beside {
+    let button = if shown && place == overview::Place::Beside {
         button.fill(theme.raised)
+    } else {
+        button
+    };
+    if busy {
+        button.child(frame::chat_bar::busy_dot(theme).pin(Some(13.0), Some(4.0), None, None))
     } else {
         button
     }
 }
 
+/// A wide window's chat bar; a phone has its own bar, with the menu button.
 fn header(s: &State, bot: &Bot, theme: &Theme, narrow: bool, place: overview::Place) -> El {
+    if narrow {
+        return frame::chat_bar::bot(s, bot, theme, place);
+    }
     let subtitle = if bot.running() {
         "Working".to_owned()
     } else {
@@ -79,16 +90,7 @@ fn header(s: &State, bot: &Bot, theme: &Theme, narrow: bool, place: overview::Pl
                 .truncate(),
         );
     }
-    let mut line = row().w_full().gap(space::M).center_y();
-    if narrow {
-        line = line.child(kit::icon_button(
-            theme,
-            "back",
-            &icons::BACK,
-            "Back to bots",
-            State::deselect,
-        ));
-    }
+    let line = row().w_full().gap(space::M).center_y();
     let av = avatar::view(sidebar::face(bot), 32.0, theme);
     let av = if bot.compacting || bot.summarizing {
         avatar::ring(
@@ -104,17 +106,20 @@ fn header(s: &State, bot: &Bot, theme: &Theme, narrow: bool, place: overview::Pl
     let line = line.child(av).child(names);
     // Aligned with the reading column below it; the empty side balances the button.
     let side = || row().w(40.0).shrink_by(0.0).justify_center();
-    let mut bar = row()
+    row()
         .w_full()
         .h(56.0)
         .items_center()
         .justify_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline);
-    if !narrow {
-        bar = bar.child(side());
-    }
-    bar.child(column(narrow).grow(1.0).min_w(0.0).child(line))
-        .child(side().child(panel_toggle(s, theme, place)))
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
+        .child(side())
+        .child(column(narrow).grow(1.0).min_w(0.0).child(line))
+        .child(side().child(panel_toggle(
+            s,
+            theme,
+            place,
+            bot.running() || bot.compacting || bot.summarizing,
+        )))
 }
 
 /// A quiet summary line for a model switch (`MigrationBanner.tsx`).
@@ -289,6 +294,15 @@ pub(super) fn jump_to_bottom(s: &State, session_id: &str, theme: &Theme) -> Opti
         })
 }
 
+/// On a phone, what a swipe to the right may start on; elsewhere the element as it is.
+pub(super) fn swipe_zone(narrow: bool, el: El) -> El {
+    if narrow {
+        frame::drawer::swipe_zone(el)
+    } else {
+        el
+    }
+}
+
 pub(super) fn drop_target(el: El) -> El {
     el.accepts_drag(|s: &State, _| s.can_attach())
         .drop_feedback(|_: &State, _| rune::DropFeedback::copy())
@@ -304,23 +318,26 @@ pub fn view(
     place: overview::Place,
     reduced_motion: bool,
 ) -> El {
-    let transcript = col()
-        .key("chat-body")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(body(
-            s,
-            Target {
-                session_id: &bot.session_id,
-                private: bot.private,
-                name: &bot.name,
-            },
-            theme,
-            narrow,
-            reduced_motion,
-        ))
-        .children(jump_to_bottom(s, &bot.session_id, theme));
+    let transcript = swipe_zone(
+        narrow,
+        col()
+            .key("chat-body")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(body(
+                s,
+                Target {
+                    session_id: &bot.session_id,
+                    private: bot.private,
+                    name: &bot.name,
+                },
+                theme,
+                narrow,
+                reduced_motion,
+            ))
+            .children(jump_to_bottom(s, &bot.session_id, theme)),
+    );
     // Only the chat below its header keeps clear of the floating overview card.
     let inset = s.overview.inset(place);
     let under = col()
@@ -357,7 +374,10 @@ pub fn view(
             .min_h(0.0)
             .fill(rune::Color::TRANSPARENT),
     )
-    .child(header(s, bot, theme, narrow, place).key("chat-head"))
+    .child(swipe_zone(
+        narrow,
+        header(s, bot, theme, narrow, place).key("chat-head"),
+    ))
     .child(under)
 }
 

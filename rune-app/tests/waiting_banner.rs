@@ -39,11 +39,11 @@ fn open_with_sessions(name: &str, bot_status: &str, sessions: Value) -> Runtime<
     state.select("b1");
     loader::serve_pending(&mut state, &requests, &source);
     overview::serve_pending(&mut state, &commands, &source);
-    let mut spec = AppSpec::without_init("waiting_banner", (1400.0, 900.0), ui::view);
+    let mut spec = AppSpec::without_init("waiting_banner", (1500.0, 900.0), ui::view);
     spec.poll = Some(ui::poll);
     let mut rt = App::new(spec)
         .init(move || state)
-        .headless_runtime((1400.0, 900.0), Env::new(true, 1.0));
+        .headless_runtime((1500.0, 900.0), Env::new(true, 1.0));
     rt.frame(1.0 / 60.0);
     overview::serve_pending(&mut rt.state, &commands, &source);
     rt.frame(1.0 / 60.0);
@@ -267,11 +267,11 @@ fn the_chat_stays_at_its_end_when_the_banner_appears() {
     state.select("b1");
     loader::serve_pending(&mut state, &requests, &source);
     overview::serve_pending(&mut state, &commands, &source);
-    let mut spec = AppSpec::without_init("waiting_scroll", (1200.0, 800.0), ui::view);
+    let mut spec = AppSpec::without_init("waiting_scroll", (1500.0, 800.0), ui::view);
     spec.poll = Some(ui::poll);
     let mut rt = App::new(spec)
         .init(move || state)
-        .headless_runtime((1200.0, 800.0), Env::new(true, 1.0));
+        .headless_runtime((1500.0, 800.0), Env::new(true, 1.0));
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
     assert!(rect(&rt, "waiting-banner").is_none());

@@ -222,6 +222,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
         now_ms: now_ms(),
         theme,
         touch,
+        narrow,
         flat: s.sidebar.tab == Tab::Bots,
         reduced_motion,
     };
@@ -356,7 +357,8 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
 
     let pane = pane.child(col().w_full().min_w(0.0).grow(1.0).min_h(0.0).child(body));
     if narrow {
-        pane.w_full()
+        // The drawer's foot: the rail's tiles, which a phone has no room for.
+        pane.w_full().child(super::frame::footer::view(s, theme))
     } else {
         pane.w(WIDTH)
             .border_sides([0.0, 1.0, 0.0, 0.0], theme.hairline)

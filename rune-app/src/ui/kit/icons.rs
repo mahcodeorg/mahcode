@@ -49,6 +49,9 @@ icons! {
     SLIDERS_HORIZONTAL = r#"<path d="M14 2.670H9.330M6.670 2.670H2M14 8H8M5.330 8H2M14 13.330h-3.330M8 13.330H2M9.330 1.330v2.670M5.330 6.670v2.670M10.670 12v2.670"/>"#;
     REFRESH = r#"<path d="M13 8a5 5 0 11-1.5-3.6M13 2.5V5H10.500"/>"#;
     PANEL = r#"<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3V13"/>"#;
+    PANEL_LEFT = r#"<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3V13"/>"#;
+    LAYOUT_LIST = r#"<rect x="2.500" y="3" width="3.500" height="3.500" rx="0.8"/><rect x="2.500" y="9.500" width="3.500" height="3.500" rx="0.8"/><path d="M8.500 4.800H13.500M8.500 11.300H13.500"/>"#;
+    MENU = r#"<path d="M2.500 4.500H13.500M2.500 8H13.500M2.500 11.500H13.500"/>"#;
     SEARCH = r#"<circle cx="7" cy="7" r="4.200"/><path d="M10.200 10.200L13.500 13.500"/>"#;
     CLOSE = r#"<path d="M4 4L12 12M12 4L4 12"/>"#;
     STOP = r#"<rect x="4.500" y="4.500" width="7" height="7" rx="1.500" fill="currentColor"/>"#;

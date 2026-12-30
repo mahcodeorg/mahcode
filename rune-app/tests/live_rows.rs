@@ -13,7 +13,7 @@ use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Runtime};
 use serde_json::{Value, json};
 
-const WIDE: (f32, f32) = (1440.0, 900.0);
+const WIDE: (f32, f32) = (1500.0, 900.0);
 
 fn write_json(dir: &Path, file: &str, body: Value) {
     std::fs::write(dir.join(file), body.to_string()).unwrap();

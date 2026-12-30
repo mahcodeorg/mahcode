@@ -1,0 +1,18 @@
+[
+ {
+  "id": "w-idle",
+  "owner_session_id": "s-cards",
+  "title": "Tidy the notes",
+  "status": "idle",
+  "updated_at": "2026-12-30T09:00:00Z",
+  "created_at": "2026-12-30T08:00:00Z"
+ },
+ {
+  "id": "w-run",
+  "owner_session_id": "s-cards",
+  "title": "Sort the invoices",
+  "status": "running",
+  "updated_at": "2026-12-30T09:30:00Z",
+  "created_at": "2026-12-30T08:30:00Z"
+ }
+]

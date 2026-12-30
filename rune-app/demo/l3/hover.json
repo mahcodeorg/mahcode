@@ -1,0 +1,1 @@
+[{"type":"click","key":"status-bar-usage-strip","wait_s":3},{"type":"move","t":1.5,"key":"usage-popover-row-claude","wait_s":3}]

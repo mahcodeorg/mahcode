@@ -31,6 +31,7 @@ fn parse_in(text: &str, range: &std::ops::RangeInclusive<u32>) -> Option<u32> {
 impl State {
     /// Opens the full-pane Memories page and loads reflection settings, runs, and memories.
     pub fn open_memories_page(&mut self) {
+        self.reset_drawer();
         self.active_page = ActivePage::Memories;
         self.app_settings.open = false;
         self.overview.list_open = false;
@@ -106,20 +107,38 @@ impl State {
         false
     }
 
+    /// The settings form takes no edit, Save or Run until the server's settings are here: the
+    /// draft would be the defaults, and saving them would overwrite the real ones.
+    pub fn reflection_locked(&self) -> bool {
+        self.memories.reflection_loading || !self.memories.reflection_loaded
+    }
+
     pub fn set_reflection_enabled(&mut self, enabled: bool) {
+        if self.reflection_locked() {
+            return;
+        }
         self.memories.draft.enabled = enabled;
     }
 
     pub fn set_reflection_expose_to_agents(&mut self, expose: bool) {
+        if self.reflection_locked() {
+            return;
+        }
         self.memories.draft.expose_to_agents = expose;
     }
 
     pub fn set_reflection_model(&mut self, model: Option<String>) {
-        self.memories.draft.model = model;
         self.memories.model_picker.open = false;
+        if self.reflection_locked() {
+            return;
+        }
+        self.memories.draft.model = model;
     }
 
     pub fn clear_reflection_model(&mut self) {
+        if self.reflection_locked() {
+            return;
+        }
         self.memories.draft.model = None;
     }
 
@@ -151,6 +170,9 @@ impl State {
     }
 
     pub fn open_reflection_model_picker(&mut self, tx: &mut Tx) {
+        if self.reflection_locked() {
+            return;
+        }
         self.memories.open_dropdown = None;
         let mut choices: Vec<Model> = self
             .choices
@@ -184,9 +206,11 @@ impl State {
     }
 
     pub fn save_memory_settings(&mut self) {
+        if self.reflection_locked() {
+            return;
+        }
         self.sync_reflection_text_fields();
         if self.memories.saving
-            || self.memories.reflection_loading
             || self.min_idle_invalid()
             || self.max_sessions_invalid()
             || !is_settings_dirty(&self.memories.saved, &self.memories.draft)
@@ -200,7 +224,7 @@ impl State {
     }
 
     pub fn trigger_memory_reflection(&mut self) {
-        if self.memories.reflection_loading
+        if self.reflection_locked()
             || self.memories.triggering
             || run_now_disabled_reason(
                 &self.memories.draft,

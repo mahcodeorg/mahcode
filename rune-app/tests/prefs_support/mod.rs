@@ -13,7 +13,7 @@ use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Runtime};
 use serde_json::{Value, json};
 
-pub const WIDE: (f32, f32) = (1440.0, 900.0);
+pub const WIDE: (f32, f32) = (1500.0, 900.0);
 pub const PHONE: (f32, f32) = (360.0, 800.0);
 
 pub fn fixtures(name: &str, bots: Value) -> Source {
@@ -90,7 +90,8 @@ impl Harness {
         if personal {
             state.set_sidebar_tab(mahcode_app::ui::sidebar::Tab::Personal);
         }
-        let spec = AppSpec::without_init("test", size, ui::view);
+        let mut spec = AppSpec::without_init("test", size, ui::view);
+        spec.poll = Some(ui::poll);
         let rt = App::new(spec)
             .init(move || state)
             .headless_runtime(size, Env::new(true, 1.0));
@@ -103,6 +104,10 @@ impl Harness {
             pref_cmds: Vec::new(),
         };
         h.serve();
+        if size.0 < 900.0 {
+            // On a phone the bots are in the menu drawer.
+            h.click("menu");
+        }
         h.click(select);
         h
     }

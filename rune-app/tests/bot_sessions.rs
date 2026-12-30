@@ -75,7 +75,8 @@ impl Harness {
             OvWant::Sessions,
             Ok(OvData::Sessions(sessions)),
         ));
-        let spec = AppSpec::without_init("bot-sessions", size, ui::view);
+        let mut spec = AppSpec::without_init("bot-sessions", size, ui::view);
+        spec.poll = Some(ui::poll);
         let mut rt = App::new(spec)
             .init(move || state)
             .headless_runtime(size, Env::new(true, 1.0));
@@ -173,7 +174,7 @@ fn bot_without_sessions_has_no_list_or_toggle() {
 
 #[test]
 fn reduced_motion_does_not_animate_running_session_and_narrow_menu_does_not_overflow() {
-    let h = Harness::new(
+    let mut h = Harness::new(
         NARROW_MENU,
         vec![bot("b1", "Gardener with a very long name", 1)],
         vec![
@@ -187,6 +188,8 @@ fn reduced_motion_does_not_animate_running_session_and_narrow_menu_does_not_over
         ],
         true,
     );
+    h.rt.click("menu");
+    h.settle();
     assert!(
         !h.rt.animating(),
         "reduced motion must not animate; reasons={:?}",
@@ -194,7 +197,7 @@ fn reduced_motion_does_not_animate_running_session_and_narrow_menu_does_not_over
     );
     let row = h.rect("bot-sess-s-run").expect("running row rect");
     assert!(
-        row[0] + row[2] <= NARROW_MENU.0 + 0.5,
+        row[0] + row[2] <= NARROW_MENU.0 * 0.9 + 0.5,
         "session row overflowed narrow menu: {row:?}"
     );
 }
@@ -230,7 +233,7 @@ fn drag_starting_on_session_row_moves_nothing() {
 
 #[test]
 fn working_session_title_is_vertically_centred_and_truncates_before_right_edge() {
-    let h = Harness::new(
+    let mut h = Harness::new(
         NARROW_MENU,
         vec![bot("b1", "Gardener", 1)],
         vec![session(
@@ -242,6 +245,8 @@ fn working_session_title_is_vertically_centred_and_truncates_before_right_edge()
         false,
     );
 
+    h.rt.click("menu");
+    h.settle();
     let row = h.rect("bot-sess-s-run").expect("running session row");
     let title = h.rect("bot-sess-s-run-title").expect("shimmering title");
     let row_cy = row[1] + row[3] * 0.5;

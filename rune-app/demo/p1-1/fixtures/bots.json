@@ -1,0 +1,12 @@
+[
+ {
+  "id": "cards",
+  "session_id": "s-cards",
+  "name": "Cards",
+  "icon": "avatar:201",
+  "status": "idle",
+  "kind": "personal",
+  "belongs_to": "",
+  "description": "Every kind of card"
+ }
+]

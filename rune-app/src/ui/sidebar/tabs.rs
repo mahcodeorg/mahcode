@@ -1,10 +1,10 @@
 //! The left menu's Projects / Bots / Personal tabs, following `WorkspaceSidebar.tsx`.
 
-use rune::{Color, El, Key, Tx, el, row, text};
+use rune::{Color, El, Key, Tx, row, text};
 
 use super::super::State;
 use super::Tab;
-use super::kit::{self, Theme, focusable, icon_button, icons, radius, size};
+use super::kit::{self, Theme, focusable, radius, size};
 use super::projects::SidebarMaps;
 
 const KEYS: [&str; 3] = [
@@ -111,12 +111,4 @@ pub fn tabs(s: &State, theme: &Theme, maps: &SidebarMaps<'_>) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
         .child(track)
-        .child(el().grow(1.0))
-        .child(icon_button(
-            theme,
-            "sidebar-settings",
-            &icons::SETTINGS,
-            "Settings",
-            |st: &mut State| st.open_app_settings(None),
-        ))
 }

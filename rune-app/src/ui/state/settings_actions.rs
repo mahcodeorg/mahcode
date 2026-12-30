@@ -6,6 +6,7 @@ impl State {
     /// Opens the global Settings window/overlay, optionally jumping to `section`.
     pub fn open_app_settings(&mut self, section: Option<SettingsSection>) {
         self.app_settings.open = true;
+        self.reset_drawer();
         if let Some(sec) = section {
             self.app_settings.section = sec;
         }

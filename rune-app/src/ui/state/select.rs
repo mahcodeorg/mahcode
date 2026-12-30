@@ -19,6 +19,9 @@ impl State {
         };
         let (session_id, private) = (bot.session_id.clone(), bot.private);
         let opened = self.selected.as_deref() != Some(bot_id);
+        // Picking a chat is the user's word: no reconnect may pull them out of it afterwards.
+        self.reopen_managed = None;
+        self.reset_drawer();
         let was_covered = self.close_pages();
         let was_managed = self.managed.is_some() || was_covered;
         if self.chat_id().as_deref() != Some(&session_id) {
@@ -92,6 +95,8 @@ impl State {
     }
 
     fn open_managed_as(&mut self, session_id: &str, private: bool) {
+        self.reopen_managed = None;
+        self.reset_drawer();
         self.close_pages();
         let switching = self.chat_id().as_deref() != Some(session_id);
         if switching {
@@ -167,6 +172,7 @@ impl State {
             self.swap_draft(back_to.as_deref());
         }
         self.managed = None;
+        self.reopen_managed = None;
         self.picker.open = false;
         self.composer_dragging = false;
         self.rail.reset();
@@ -218,6 +224,8 @@ impl State {
 
     /// Back to the list, in the one-column layout.
     pub fn deselect(&mut self) {
+        // Back to the list is the user's word too: a reconnect must not reopen a session.
+        self.reopen_managed = None;
         self.close_compaction_live();
         self.close_process_log();
         self.picker.open = false;

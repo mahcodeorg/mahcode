@@ -84,8 +84,15 @@ pub fn panel<S: 'static>(
         .pb(space::XS)
         .gap(space::XS)
         .center_y()
-        .children(leading)
-        .child(row().grow(1.0))
+        // What the toolbar says gives way, so the button at the right never leaves the box.
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(space::XS)
+                .center_y()
+                .children(leading),
+        )
         .child(action);
     let mut panel = col()
         .w_full()
@@ -211,7 +218,8 @@ pub fn model_label<M>(
             text(name.to_owned())
                 .font(theme.text(size::UI, 500.0))
                 .color(theme.fg)
-                .truncate(),
+                .truncate()
+                .min_w(0.0),
         );
     if let Some(effort) = effort {
         chip = chip.child(

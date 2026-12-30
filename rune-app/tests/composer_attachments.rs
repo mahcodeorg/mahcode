@@ -515,11 +515,11 @@ fn click_key(rt: &mut rune::Runtime<State>, key: &str) {
 #[test]
 fn headless_drop_plus_button_paste_and_no_layers_or_frames_at_rest() {
     let (state, _cmd_rx, dir) = open_state_with_bots("headless_ui", None);
-    let mut spec = AppSpec::without_init("test", (1200.0, 900.0), ui::view);
+    let mut spec = AppSpec::without_init("test", (1500.0, 900.0), ui::view);
     spec.poll = Some(ui::poll);
     let mut rt = App::new(spec)
         .init(move || state)
-        .headless_runtime((1200.0, 900.0), Env::new(true, 1.0));
+        .headless_runtime((1500.0, 900.0), Env::new(true, 1.0));
     rt.set_paint_keep_copies(true);
     rt.frame(1.0 / 60.0);
     assert!(
@@ -637,11 +637,11 @@ fn rect_eq(a: [f32; 4], b: [f32; 4]) -> bool {
 #[test]
 fn headless_progress_bar_inset_rounded_and_error_centered() {
     let (state, _cmd_rx, dir) = open_state_with_bots("headless_polish", None);
-    let mut spec = AppSpec::without_init("test", (1200.0, 900.0), ui::view);
+    let mut spec = AppSpec::without_init("test", (1500.0, 900.0), ui::view);
     spec.poll = Some(ui::poll);
     let mut rt = App::new(spec)
         .init(move || state)
-        .headless_runtime((1200.0, 900.0), Env::new(true, 1.0));
+        .headless_runtime((1500.0, 900.0), Env::new(true, 1.0));
     rt.set_paint_keep_copies(true);
 
     let pic = dir.join("snap.png");

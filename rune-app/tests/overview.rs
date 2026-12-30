@@ -12,7 +12,7 @@ use mahcode_app::ui::{self, Request, State, overview};
 use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
-const WIDE: (f32, f32) = (1440.0, 900.0);
+const WIDE: (f32, f32) = (1500.0, 900.0);
 const MEDIUM: (f32, f32) = (1000.0, 800.0);
 const PHONE: (f32, f32) = (390.0, 760.0);
 
@@ -84,7 +84,8 @@ impl Harness {
             .apply(&Want::Sessions, api::fetch(&source, &Want::Sessions));
         state.retry();
         loader::serve_pending(&mut state, &requests, &source);
-        let spec = AppSpec::without_init("test", size, ui::view);
+        let mut spec = AppSpec::without_init("test", size, ui::view);
+        spec.poll = Some(ui::poll);
         let rt = App::new(spec)
             .init(move || state)
             .headless_runtime(size, Env::new(true, 1.0));
@@ -97,6 +98,10 @@ impl Harness {
             watched: None,
         };
         harness.serve();
+        if size.0 < 900.0 {
+            // On a phone the bots are in the menu drawer.
+            harness.click("menu");
+        }
         harness.click("bot-b1");
         harness
     }
@@ -304,14 +309,14 @@ fn delete_asks_first_keeps_a_refusal_and_leaves_on_success() {
 
 #[test]
 fn the_floating_card_sits_at_the_top_right() {
-    let h = Harness::new("o-float", (1400.0, 900.0));
+    let h = Harness::new("o-float", (1500.0, 900.0));
     let card = h.rect("overview-b1").expect("open from the start");
     assert!((card[2] - 340.0).abs() < 0.5, "{card:?}");
     assert!(
-        (card[0] + card[2] - (1400.0 - 16.0)).abs() < 0.5,
+        (card[0] + card[2] - (1500.0 - 16.0)).abs() < 0.5,
         "{card:?}"
     );
-    let strip_h = h.rect("titlebar-strip").map_or(0.0, |r| r[3]);
+    let strip_h = h.rect("header-bar").map_or(0.0, |r| r[3]);
     assert!(
         (card[1] - (strip_h + overview::HEADER + overview::MARGIN)).abs() < 0.5,
         "{card:?}"
@@ -323,22 +328,37 @@ fn the_floating_card_sits_at_the_top_right() {
 
 #[test]
 fn the_floating_card_is_as_high_as_its_content_on_a_tall_window() {
-    let h = Harness::new("o-tall", (1400.0, 2400.0));
+    let h = Harness::new("o-tall", (1500.0, 2400.0));
     let card = h.rect("overview-b1").expect("open from the start");
     assert!(card[3] < 2400.0 - 88.0, "{card:?}");
 }
 
 #[test]
 fn the_floating_card_stops_at_the_room_a_low_window_has() {
-    let h = Harness::new("o-low", (1400.0, 500.0));
+    let h = Harness::new("o-low", (1500.0, 500.0));
     let card = h.rect("overview-b1").expect("open from the start");
     assert!(card[3] <= 412.0 + 0.5, "{card:?}");
     assert!(card[1] + card[3] <= 500.0 + 0.5, "{card:?}");
 }
 
 #[test]
+fn the_floating_card_ends_above_the_status_bar() {
+    let h = Harness::new("o-bar", (1500.0, 500.0));
+    let card = h.rect("overview-b1").expect("open from the start");
+    let bar = h
+        .rect("status-bar")
+        .expect("the bar is shown at this width");
+    assert!(
+        card[1] + card[3] <= bar[1] + 0.5,
+        "the card ends at {} and the bar starts at {}",
+        card[1] + card[3],
+        bar[1]
+    );
+}
+
+#[test]
 fn the_composer_clears_the_card_and_recentres_when_it_closes() {
-    let mut h = Harness::new("o-inset", (1400.0, 900.0));
+    let mut h = Harness::new("o-inset", (1500.0, 900.0));
     let card = h.rect("overview-b1").expect("open from the start");
     let composer = h.rect("composer-box").expect("the message box");
     assert!(
@@ -348,14 +368,14 @@ fn the_composer_clears_the_card_and_recentres_when_it_closes() {
     h.click("overview-toggle");
     assert!(h.rect("overview-b1").is_none());
     let composer = h.rect("composer-box").expect("the message box");
-    let centre = (340.0 + 1400.0) / 2.0;
+    let centre = (49.0 + 340.0 + 1500.0) / 2.0;
     let middle = composer[0] + composer[2] / 2.0;
     assert!((middle - centre).abs() < 1.0, "{composer:?}");
 }
 
 #[test]
 fn a_press_on_the_composer_works_with_the_card_open() {
-    let mut h = Harness::new("o-hit", (1400.0, 900.0));
+    let mut h = Harness::new("o-hit", (1500.0, 900.0));
     h.rt.click("draft");
     h.rt.ime(Ime::Commit("Still mine".into()));
     h.settle();
