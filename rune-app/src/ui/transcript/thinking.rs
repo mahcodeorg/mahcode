@@ -74,7 +74,7 @@ pub fn view(
             .shrink_by(0.0)
     };
     let brain = if active { theme.accent } else { theme.muted };
-    let line = (!open && active).then(|| preview(body)).unwrap_or("");
+    let line = if !open && active { preview(body) } else { "" };
     let spoken = if line.is_empty() {
         label
     } else {
