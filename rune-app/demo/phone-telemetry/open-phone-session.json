@@ -1,0 +1,4 @@
+[
+  { "type": "click", "key": "menu", "t": 0.3 },
+  { "type": "click", "key": "sess-s-demo", "t": 0.7 }
+]

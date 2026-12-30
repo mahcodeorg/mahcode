@@ -43,6 +43,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   };
   const clickSel = (sel, txt) =>
     ev(`(()=>{const e=[...document.querySelectorAll('${sel}')].find(b=>${txt ? `b.textContent.trim()==='${txt}'` : 'true'});if(e){e.click();return true}return false})()`);
+  const clickText = (txt) =>
+    ev(`(()=>{const e=[...document.querySelectorAll('*')].filter(e=>e.children.length===0&&e.textContent.trim()==='${txt}'&&e.getClientRects().length).pop();if(e){e.click();return true}return false})()`);
   const tok = fs.readFileSync(path.join(TOK, 'web-token.txt'), 'utf8').trim();
 
   for (const theme of ['dark', 'light']) {
@@ -60,7 +62,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     await clickSel('[aria-label="Open menu"]');
     await sleep(800);
-    await ev(`(()=>{const e=[...document.querySelectorAll('*')].filter(e=>e.children.length===0&&e.textContent.trim()==='Gardener'&&e.getClientRects().length).pop();if(e){e.click();return true}return false})()`);
+    await clickText('Gardener');
     await sleep(1500);
     await snap(`web-phone-bot-${theme}.png`);
 
@@ -78,18 +80,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     await clickSel('[aria-label="Open menu"]');
     await sleep(800);
-    await ev(`(()=>{const e=[...document.querySelectorAll('*')].filter(e=>e.children.length===0&&e.textContent.trim()==='Demo Session'&&e.getClientRects().length).pop();if(e){e.click();return true}return false})()`);
+    await clickText('Demo Session');
     await sleep(1500);
     await snap(`web-phone-session-${theme}.png`);
 
-    // Desktop 1280x800
+    // Desktop 1280x800: bot chat + telemetry panel open via Cmd/Ctrl+I, then normal session + telemetry panel open
     await cmd('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false });
     await cmd('Emulation.setTouchEmulationEnabled', { enabled: false });
     await cmd('Page.navigate', { url: URL });
     await sleep(2500);
-    await ev(`(()=>{const e=[...document.querySelectorAll('button')].find(b=>(b.getAttribute('aria-label')||'').startsWith('Session telemetry'));if(e){e.click();return true}return false})()`);
+    await clickText('Gardener');
+    await sleep(1200);
+    await ev(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'i',ctrlKey:true,bubbles:true}))`);
     await sleep(600);
     await snap(`web-desktop-telemetry-${theme}.png`);
+    await ev(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'i',ctrlKey:true,bubbles:true}))`);
+    await sleep(300);
+
+    await clickText('Demo Session');
+    await sleep(1200);
+    await ev(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'i',ctrlKey:true,bubbles:true}))`);
+    await sleep(600);
+    await snap(`web-desktop-session-telemetry-${theme}.png`);
   }
 
   c.kill();
