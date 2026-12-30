@@ -24,6 +24,7 @@ mod settings_actions;
 mod switch;
 mod tabs;
 pub mod workspace_actions;
+mod workspace_removal;
 
 pub use pairing::{PairStep, PairingFlow, default_device_name, pairing_platform};
 pub use servers::{

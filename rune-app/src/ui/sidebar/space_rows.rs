@@ -73,23 +73,20 @@ fn follow(wrap: El, id: &str) -> El {
 /// A workspace's row with its menu.
 pub(super) fn worktree(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
     let id = node.workspace.id.clone();
-    let visible = shown(s, &id, cx.touch);
     let row_key = format!("wt-{id}");
     let (pressed, held) = (Target::Workspace(id.clone()), Target::Workspace(id.clone()));
     let (pressed_key, held_key) = (row_key.clone(), row_key);
-    let mut more = button(
-        cx,
-        format!("space-menu-{id}"),
-        format!("Actions for {}", node.label),
-        &icons::MORE_HORIZONTAL,
-        Target::Workspace(id.clone()),
-    )
-    .pin(None, Some(6.0), Some(5.0), None)
-    .opacity(if visible { 1.0 } else { 0.0 });
-    // What cannot be seen takes no press; the row under it does.
-    if !visible {
-        more = more.inert();
-    }
+    // Built only while shown: a long list pays nothing for buttons nobody sees.
+    let more = shown(s, &id, cx.touch).then(|| {
+        button(
+            cx,
+            format!("space-menu-{id}"),
+            format!("Actions for {}", node.label),
+            &icons::MORE_HORIZONTAL,
+            Target::Workspace(id.clone()),
+        )
+        .pin(None, Some(6.0), Some(5.0), None)
+    });
     let wrap = el()
         .key(format!("wt-wrap-{id}"))
         .w_full()
@@ -110,45 +107,45 @@ pub(super) fn worktree(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
             st.open_space_menu(held.clone(), MenuAnchor::Point([p.x, p.y]), Some(ret));
         })
         .child(worktree_row_el(s, node, cx))
-        .child(more);
+        .children(more);
     follow(wrap, &id)
 }
 
 /// A project card's own buttons: the menu of its checkout and of the project.
 pub(super) struct HeaderTools {
     project_id: String,
-    buttons: El,
+    /// `None` while they do not show.
+    buttons: Option<El>,
 }
 
 pub(super) fn header_tools(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> Option<HeaderTools> {
     let project = group.project.as_ref()?;
-    let mut buttons = row().gap(2.0).shrink_by(0.0);
     let primary = group
         .workspaces
         .iter()
         .find(|n| n.workspace.kind == WorkspaceKind::Primary);
-    if let Some(node) = primary {
-        let id = node.workspace.id.clone();
-        buttons = buttons.child(button(
-            cx,
-            format!("space-menu-{id}"),
-            format!("Actions for {}", node.label),
-            &icons::GIT_BRANCH,
-            Target::Workspace(id),
-        ));
-    }
-    buttons = buttons.child(button(
-        cx,
-        format!("project-menu-{}", project.id),
-        format!("{} actions", project.name),
-        &icons::MORE_HORIZONTAL,
-        Target::Project(project.id.clone()),
-    ));
     let visible = shown(s, &project.id, cx.touch)
         || primary.is_some_and(|n| shown(s, &n.workspace.id, false));
-    if !visible {
-        buttons = buttons.opacity(0.0).inert();
-    }
+    let buttons = visible.then(|| {
+        let mut buttons = row().gap(2.0).shrink_by(0.0);
+        if let Some(node) = primary {
+            let id = node.workspace.id.clone();
+            buttons = buttons.child(button(
+                cx,
+                format!("space-menu-{id}"),
+                format!("Actions for {}", node.label),
+                &icons::GIT_BRANCH,
+                Target::Workspace(id),
+            ));
+        }
+        buttons.child(button(
+            cx,
+            format!("project-menu-{}", project.id),
+            format!("{} actions", project.name),
+            &icons::MORE_HORIZONTAL,
+            Target::Project(project.id.clone()),
+        ))
+    });
     Some(HeaderTools {
         project_id: project.id.clone(),
         buttons,
@@ -159,13 +156,17 @@ impl HeaderTools {
     /// Beside the "+" on touch, where nothing hovers; else over the end of the header.
     pub(super) fn around(self, header: El, add: El, touch: bool) -> El {
         if touch {
-            return kit::heading_with_add(header, row().gap(2.0).child(self.buttons).child(add));
+            let buttons = row().gap(2.0).children(self.buttons).child(add);
+            return kit::heading_with_add(header, buttons);
         }
         let wrap = el()
             .w_full()
             .min_w(0.0)
             .child(kit::heading_with_add(header, add))
-            .child(self.buttons.pin(None, Some(26.0), Some(6.0), None));
+            .children(
+                self.buttons
+                    .map(|b| b.pin(None, Some(26.0), Some(6.0), None)),
+            );
         follow(wrap, &self.project_id)
     }
 }
