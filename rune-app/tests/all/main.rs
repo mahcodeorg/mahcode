@@ -49,6 +49,12 @@ mod frame_phone_more;
 mod frame_wide;
 #[path = "../headless.rs"]
 mod headless;
+#[path = "../layout_ops.rs"]
+mod layout_ops;
+#[path = "../layout_sync.rs"]
+mod layout_sync;
+#[path = "../layout_sync_fixes.rs"]
+mod layout_sync_fixes;
 #[path = "../left_menu_l2.rs"]
 mod left_menu_l2;
 #[path = "../left_menu_l2_resize.rs"]
@@ -165,6 +171,8 @@ mod step2c_activity_and_compaction;
 mod step3_compaction_fixes;
 #[path = "../step3_compaction_live.rs"]
 mod step3_compaction_live;
+#[path = "../tab_strip.rs"]
+mod tab_strip;
 #[path = "../text_selection.rs"]
 mod text_selection;
 #[path = "../tool_groups.rs"]

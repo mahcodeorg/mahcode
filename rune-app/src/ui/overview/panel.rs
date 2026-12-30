@@ -316,7 +316,11 @@ pub fn view(
         .child(header)
         .child(scroll);
     pane = match place {
-        Place::Page => pane.w_full().h_full().pt(theme.insets.strip_top),
+        Place::Page => pane
+            .w_full()
+            .h_full()
+            .pt(theme.insets.strip_top)
+            .pb(theme.insets.keyboard),
         _ => pane
             .w(WIDTH)
             .max_h(max_h)

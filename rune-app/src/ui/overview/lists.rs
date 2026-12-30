@@ -93,7 +93,7 @@ pub(super) fn session_entry(
         title_color,
         detail: (!compact).then_some(detail_text.clone()),
         trailing: Some(trailing),
-        selected: s.managed.as_deref() == Some(session.id.as_str()),
+        selected: s.managed_session_id() == Some(session.id.as_str()),
         live: kit::EntryLive {
             dot: is_live && attention.is_none(),
             title: is_live,

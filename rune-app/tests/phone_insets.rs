@@ -2,8 +2,10 @@
 
 mod frame_support;
 
-use frame_support::Harness;
+use mahcode_app::model::context;
 use mahcode_app::model::source::Source;
+
+use frame_support::Harness;
 use mahcode_app::ui::{self, State};
 use rune::{App, AppSpec, Runtime};
 use std::sync::mpsc;
@@ -345,5 +347,151 @@ fn desktop_layout_unchanged_with_zero_insets() {
     assert_eq!(h.rect("server-bar"), [57.0, 48.0, 320.0, 32.0]);
     assert_eq!(h.rect("composer-box"), [546.5, 768.0, 732.0, 96.0]);
     assert_eq!(h.rect("status-bar"), [0.0, 876.0, 1440.0, 24.0]);
-    assert_eq!(h.rect("header-bar"), [385.0, 0.0, 1055.0, 40.0]);
+    assert_eq!(h.rect("tab-strip"), [385.0, 0.0, 1055.0, 40.0]);
+}
+
+#[test]
+fn wide_bottom_and_side_insets_and_picker_width_in_landscape() {
+    // Landscape phone/tablet (932x430, safe: 0/59/21/59): status bar clears bottom 21 and side 59,
+    // and model picker stays inside chat column without overlapping the left menu.
+    let mut h = Harness::new("pi_wide_land", (932.0, 430.0));
+    h.rt.set_safe_area([0.0, 59.0, 21.0, 59.0]);
+    h.tap("bot-b1");
+    h.serve();
+
+    let bar = h.rect("status-bar");
+    assert!((bar[1] + bar[3] - (430.0 - 21.0)).abs() < 0.5, "{bar:?}");
+    let host = h.rect("status-bar-host");
+    assert!(
+        host[0] >= 59.0,
+        "status bar left content clears notch: {host:?}"
+    );
+    h.rt.update(|s, _| {
+        s.health = Some(mahcode_app::model::app_prefs::HealthInfo {
+            version: "1.2.3".into(),
+            ..Default::default()
+        });
+    });
+    h.settle();
+    let ver_btn = h.rect("status-bar-version");
+    assert!(
+        ver_btn[0] + ver_btn[2] <= 932.0 - 59.0 + 0.5,
+        "status bar right edge clears right safe area: {ver_btn:?}"
+    );
+    let footer = h.rect("sidebar-options-btn");
+    assert!(
+        footer[1] + footer[3] <= 430.0 - 21.0 + 0.5,
+        "wide left menu footer clears bottom inset 21: {footer:?}"
+    );
+    let comp = h.rect("composer-box");
+    assert!(
+        comp[1] + comp[3] <= bar[1] + 0.5,
+        "composer above status bar: {comp:?} {bar:?}"
+    );
+
+    h.rt.update(|s, tx| s.open_picker(tx));
+    h.settle();
+    let picker = h.rect("picker");
+    let sidebar = h.rect("sidebar-scroll");
+    assert!(
+        picker[0] >= sidebar[0] + sidebar[2] - 0.5,
+        "picker must not cover left menu: picker={picker:?} sidebar={sidebar:?}"
+    );
+    assert!(
+        picker[0] + picker[2] <= 932.0 - 59.0 + 0.5,
+        "picker width must clear right safe area: picker={picker:?}"
+    );
+
+    // iPad-like (1024x768, safe: 24/0/20/0): no double bottom inset on composer, and rail clears 20pt when bar hidden.
+    let mut ipad = Harness::new("pi_ipad", (1024.0, 768.0));
+    ipad.rt.set_safe_area([24.0, 0.0, 20.0, 0.0]);
+    ipad.tap("bot-b1");
+    ipad.serve();
+    let ipad_bar = ipad.rect("status-bar");
+    assert!(
+        (ipad_bar[1] + ipad_bar[3] - 748.0).abs() < 0.5,
+        "{ipad_bar:?}"
+    );
+    let ipad_comp = ipad.rect("composer-box");
+    // Composer bottom should be ~12pt (space::M) above status bar top (724), not 20pt extra.
+    let gap = ipad_bar[1] - (ipad_comp[1] + ipad_comp[3]);
+    assert!(
+        (gap - 12.0).abs() < 1.0,
+        "no double bottom inset on wide composer (expected ~12pt, got {gap}): comp={ipad_comp:?} bar={ipad_bar:?}"
+    );
+    // iPad with keyboard open hides status bar and keeps composer above keyboard.
+    ipad.rt.set_keyboard_inset(KB);
+    ipad.settle();
+    assert!(!ipad.shows("status-bar"));
+    let ipad_comp_kb = ipad.rect("composer-box");
+    assert!(
+        ipad_comp_kb[1] + ipad_comp_kb[3] <= 768.0 - KB + 0.5,
+        "iPad composer must sit above keyboard: {ipad_comp_kb:?}"
+    );
+    ipad.rt.set_keyboard_inset(0.0);
+    ipad.settle();
+
+    ipad.rt.update(|s, _| s.set_status_bar_visible(false));
+    ipad.settle();
+    let rail = ipad.rect("rail");
+    assert!(
+        (rail[1] + rail[3] - 748.0).abs() < 0.5,
+        "rail clears bottom inset when bar hidden: {rail:?}"
+    );
+}
+
+#[test]
+fn overview_page_on_phone_shrinks_for_keyboard() {
+    let mut h = Harness::new("pi_overview_kb", PHONE);
+    h.rt.set_safe_area(IPHONE_SAFE);
+    h.tap("menu");
+    h.tap("bot-b1");
+    h.serve();
+    h.tap("overview-toggle");
+    h.rt.set_keyboard_inset(KB);
+    h.settle();
+
+    let scroll = h.rect("overview-scroll");
+    assert!(
+        scroll[1] + scroll[3] <= PHONE.1 - KB + 0.5,
+        "overview-scroll must shrink above keyboard (<= 544): {scroll:?}"
+    );
+}
+
+#[test]
+fn context_editor_clears_keyboard_on_phone() {
+    let mut h = open_chat("pi_ctx_kb", IPHONE_SAFE);
+    // The context dialog has its own worker: answer it from a fixture of its own.
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("pi_ctx_kb_context");
+    std::fs::create_dir_all(&dir).unwrap();
+    let context = serde_json::json!({
+        "enabled": true, "bot_id": "b1", "items": [],
+        "pending_messages": 0, "updating": false
+    });
+    std::fs::write(dir.join("context_b1.json"), context.to_string()).unwrap();
+    let source = Source::Fixtures(dir);
+    let (tx, commands) = std::sync::mpsc::channel();
+    h.rt.state.overview.connect_context(tx);
+    h.rt.update(|s, _| s.open_bot_context("b1"));
+    while let Ok(stamped) = commands.try_recv() {
+        let reply = context::execute(&source, stamped.command);
+        h.rt.update(|s, _| s.apply_context_reply(stamped.generation, reply));
+    }
+    h.settle();
+    h.tap("ctx-add-item");
+    h.settle();
+    assert!(h.shows("ctx-editor"));
+    h.rt.set_keyboard_inset(KB);
+    h.settle();
+    // The dialog ends above the keyboard; the editor scrolls inside it, its text field in view.
+    let dialog = h.rect("bot-context-dialog");
+    assert!(
+        dialog[1] >= IPHONE_SAFE[0] - 0.5 && dialog[1] + dialog[3] <= PHONE.1 - KB + 0.5,
+        "bot context dialog must sit between safe area and keyboard: {dialog:?}"
+    );
+    let field = h.rect("ctx-editor-text");
+    assert!(
+        field[1] + field[3] <= dialog[1] + dialog[3] + 0.5,
+        "editor text field must be visible: {field:?} in {dialog:?}"
+    );
 }

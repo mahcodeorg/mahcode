@@ -111,6 +111,51 @@ impl Source {
         }
     }
 
+    pub fn workspace_layout(
+        &self,
+        workspace_id: &str,
+    ) -> Result<super::layout::LayoutDocument, String> {
+        match self {
+            Source::Daemon(client) => {
+                super::layout::sync::get_workspace_layout(client, workspace_id)
+            }
+            Source::Fixtures(dir) => {
+                let specific = dir.join(format!("layout_{workspace_id}.json"));
+                let path = if specific.exists() {
+                    specific
+                } else {
+                    dir.join("layout.json")
+                };
+                match std::fs::read_to_string(&path) {
+                    Ok(body) => serde_json::from_str(&body)
+                        .map_err(|e| format!("unexpected workspace layout response: {e}")),
+                    Err(_) => Ok(super::layout::LayoutDocument {
+                        workspace_id: workspace_id.to_owned(),
+                        revision: 0,
+                        layout: None,
+                    }),
+                }
+            }
+        }
+    }
+
+    pub fn put_workspace_layout(
+        &self,
+        workspace_id: &str,
+        req: &super::layout::PutLayoutRequest,
+    ) -> Result<Result<super::layout::LayoutDocument, super::layout::LayoutDocument>, String> {
+        match self {
+            Source::Daemon(client) => {
+                super::layout::sync::put_workspace_layout(client, workspace_id, req)
+            }
+            Source::Fixtures(_) => Ok(Ok(super::layout::LayoutDocument {
+                workspace_id: workspace_id.to_owned(),
+                revision: req.base_revision + 1,
+                layout: Some(req.layout.clone()),
+            })),
+        }
+    }
+
     pub fn bot_order(&self) -> Result<Vec<String>, String> {
         match self {
             Source::Daemon(client) => client.bot_order(),

@@ -213,23 +213,23 @@ fn the_keyboard_folds_and_selects_too() {
     assert!(!h.rt.state.sidebar.collapsed.contains("project:p1"));
     h.tab_to("bot-b1");
     h.press(Key::Enter);
-    assert_eq!(h.rt.state.selected.as_deref(), Some("b1"));
+    assert_eq!(h.rt.state.selected_bot_id(), Some("b1"));
     h.tab_to("sess-a");
     h.press(Key::Enter);
-    assert_eq!(h.rt.state.managed.as_deref(), Some("a"));
+    assert_eq!(h.rt.state.managed_session_id(), Some("a"));
 }
 
 #[test]
 fn clicks_open_bots_sessions_and_worktrees() {
     let mut h = Harness::new("sidebar-open", WIDE);
     h.click("bot-b1");
-    assert_eq!(h.rt.state.selected.as_deref(), Some("b1"));
+    assert_eq!(h.rt.state.selected_bot_id(), Some("b1"));
     assert!(h.shows("bot-chat"));
     assert_eq!(h.serve(), ["bs1"]);
 
     // A session the bot does not run leaves the bot.
     h.click("sess-a");
-    assert_eq!(h.rt.state.selected, None);
+    assert_eq!(h.rt.state.selected_bot_id(), None);
     assert_eq!(h.rt.state.chat_id().as_deref(), Some("a"));
     assert!(h.shows("session-head"));
     assert!(!h.shows("bot-chat"));
@@ -238,7 +238,7 @@ fn clicks_open_bots_sessions_and_worktrees() {
 
     // A worktree opens its session; a private one is never asked for.
     h.click("wt-w2");
-    assert_eq!(h.rt.state.managed.as_deref(), Some("secret"));
+    assert_eq!(h.rt.state.managed_session_id(), Some("secret"));
     assert!(h.shows("session-head"));
     assert!(h.serve().is_empty());
     assert_eq!(h.rt.state.own_session_id(), None);
@@ -254,7 +254,7 @@ fn a_phone_opens_a_session_and_comes_back() {
     h.click("menu");
     assert!(h.shows("project:p1"));
     assert_eq!(
-        h.rt.state.managed.as_deref(),
+        h.rt.state.managed_session_id(),
         Some("a"),
         "the chat stays under the menu"
     );
@@ -282,7 +282,7 @@ fn the_list_follows_the_web() {
     h.click("bots:p1-head");
     assert!(h.height("bot-b1") < row);
     h.click("bot-b1");
-    assert_eq!(h.rt.state.selected.as_deref(), Some("b1"));
+    assert_eq!(h.rt.state.selected_bot_id(), Some("b1"));
 }
 
 #[test]

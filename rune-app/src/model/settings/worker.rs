@@ -133,7 +133,11 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
         Command::PutUiState {
             base_revision,
             patch,
-        } => Reply::UiStateSaved(api::put_ui_state(source, base_revision, &patch)),
+            origin,
+        } => Reply::UiStateSaved {
+            origin,
+            result: api::put_ui_state(source, base_revision, &patch),
+        },
         Command::LoadUsageOverview { seq } => Reply::UsageOverviewLoaded {
             seq,
             result: api::load_usage_overview(source),

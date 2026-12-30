@@ -3,17 +3,23 @@
 
 mod frame_support;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 use frame_support::Harness;
 use mahcode_app::ui::{self, State};
 use rune::{Cx, El};
 
-static VIEWS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    static VIEWS: Cell<usize> = const { Cell::new(0) };
+}
 
 fn counted(s: &State, cx: &mut Cx<State>) -> El {
-    VIEWS.fetch_add(1, Ordering::SeqCst);
+    VIEWS.with(|v| v.set(v.get() + 1));
     ui::view(s, cx)
+}
+
+fn view_count() -> usize {
+    VIEWS.with(Cell::get)
 }
 
 const PHONE: (f32, f32) = (390.0, 760.0);
@@ -55,20 +61,21 @@ fn a_dragged_drawer_runs_no_view() {
         h.tap("menu");
         h.tap("bot-b1");
         h.serve();
+        assert!(view_count() > 0, "counted view must run on the test thread");
         h.rt.set_paint_keep_copies(true);
         // What the chat builds on its own over as many frames as the drag takes.
-        let before = VIEWS.load(Ordering::SeqCst);
+        let before = view_count();
         for _ in 0..22 {
             h.rt.frame(1.0 / 60.0);
         }
-        let own = VIEWS.load(Ordering::SeqCst) - before;
+        let own = view_count() - before;
         // Held by a finger: from the first move on, only live values change.
         let t0 = h.clock;
         h.rt.touch(1, rune::TouchPhase::Started, 40.0, 300.0, t0);
         h.rt.touch(1, rune::TouchPhase::Moved, 52.0, 300.0, t0 + 0.02);
         h.rt.frame(1.0 / 60.0);
         h.rt.frame(1.0 / 60.0);
-        let views = VIEWS.load(Ordering::SeqCst);
+        let views = view_count();
         for i in 1..=20 {
             let x = 52.0 + 8.0 * i as f32;
             h.rt.touch(
@@ -81,7 +88,7 @@ fn a_dragged_drawer_runs_no_view() {
             h.rt.frame(1.0 / 60.0);
             cheap(&h, &format!("move {i}"));
         }
-        let built = VIEWS.load(Ordering::SeqCst) - views;
+        let built = view_count() - views;
         // Not one build per move: a few at most (the chat's own clock and the one that mounts the
         // drawer), far fewer than the 20 moves; the finger itself builds none.
         assert!(

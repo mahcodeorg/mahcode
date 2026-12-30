@@ -276,7 +276,7 @@ impl State {
     }
 
     pub(super) fn mark_read_if_unread(&mut self) {
-        if self.managed.is_none()
+        if self.managed_session_id().is_none()
             && let Some(bot) = self.bot()
             && bot.unread
             && !bot.private

@@ -221,7 +221,7 @@ fn open_from_reply_and_sent_thumbnail_with_a11y_and_focus_return() {
     rt.frame(1.0 / 60.0);
     assert!(rt.state.viewer.is_none());
     assert!(
-        rt.state.selected.is_some(),
+        rt.state.selected_bot_id().is_some(),
         "Escape must close viewer, not chat"
     );
     assert_eq!(
