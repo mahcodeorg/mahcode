@@ -322,3 +322,50 @@ async fn a_bot_can_compact_again_after_a_failed_compaction() {
     let outcome = compact_bot_session(&fx.state, &bot.id).await.unwrap();
     assert!(!outcome.noop);
 }
+
+#[tokio::test]
+async fn auto_compact_waits_for_finishing_turn_lock_instead_of_dropping_event() {
+    let fx = fixture();
+    let bot = fx.bot("turn-lock-race", false);
+    let sid = bot.session_id;
+    fx.state
+        .db
+        .update_bot(
+            &bot.id,
+            &BotPatch {
+                auto_compact_tokens: Some(Some(500)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    seed_large_history(&fx, sid, 4, 2_000);
+
+    let listener = spawn_bot_auto_compact(fx.state.clone());
+
+    // Simulate a finishing turn that publishes Idle while still holding turn_lock.
+    let lock = fx.state.db.turn_lock(sid);
+    let guard = lock.lock().await;
+    fx.state
+        .event_bus
+        .publish(SystemEvent::SessionStatusChanged {
+            session_id: sid,
+            status: SessionStatus::Idle,
+        })
+        .unwrap();
+
+    // Must NOT compact while turn_lock is still held.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!is_compacting(&sid));
+    assert_eq!(summary_requests(&fx), 0);
+
+    // Once the finishing turn drops turn_lock, the deferred event must compact.
+    drop(guard);
+    until("auto-compaction completed after lock release", || {
+        fx.state.db.latest_bot_checkpoint(&sid).unwrap().is_some()
+    })
+    .await;
+    assert!(summary_requests(&fx) >= 1);
+    until("compacting cleared", || !is_compacting(&sid)).await;
+
+    listener.abort();
+}
