@@ -129,6 +129,7 @@ impl State {
     pub(in crate::ui) fn open_managed_as_preview(&mut self, session_id: &str, private: bool) {
         let prev_sid = self.chat_id();
         if prev_sid.as_deref() != Some(session_id) {
+            self.composer_menu.close_for_chat_switch();
             self.close_status_bar_overlays();
         }
         let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;

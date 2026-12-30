@@ -3,7 +3,7 @@
 use rune::{El, col, row};
 
 use super::kit::{self, space};
-use super::{State, Theme, chat, composer_attachments};
+use super::{State, Theme, chat, composer_attachments, composer_menu};
 use crate::model::model_label;
 use crate::model::overview::types::Session;
 use crate::model::types::Bot;
@@ -76,10 +76,14 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
             placeholder: &placeholder,
             edit: |s: &mut State| &mut s.draft,
             submit: |s: &mut State, tx| s.send_and_follow(tx),
-            changed: |s: &mut State, _| s.save(),
+            changed: |s: &mut State, _| {
+                s.composer_menu.on_draft_changed(&s.draft.text);
+                s.save();
+            },
         },
     )
     .return_inserts_newline(!s.app_prefs.send_on_enter)
+    .on_input_key(composer_menu::on_composer_key)
     .on_input_paste(|s: &mut State, content, tx| s.paste_attachments(content, tx));
     let strip = composer_attachments::strip_view(s, target.session_id, theme);
     let body = match strip {

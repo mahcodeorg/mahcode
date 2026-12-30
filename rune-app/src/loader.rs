@@ -65,6 +65,12 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             ticket,
         },
         Request::Models => Reply::Models(source.models()),
+        Request::RefreshModels => {
+            let res = crate::model::onboarding::api::refresh_models(source)
+                .map_err(|r| r.message)
+                .and_then(|()| source.models());
+            Reply::ModelsRefreshed(res)
+        }
         Request::CreateProject { token, path, name } => Reply::ProjectCreated {
             result: crate::model::create::api::create_project(source, &path, &name).map(Box::new),
             token,

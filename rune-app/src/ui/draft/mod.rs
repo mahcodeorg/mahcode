@@ -154,6 +154,7 @@ impl State {
 
     /// Shows the draft over the chat, which keeps its place underneath.
     fn open_draft(&mut self, target: Target, model: Option<String>) {
+        self.composer_menu.close_for_chat_switch();
         self.reopen_managed = None;
         self.reset_drawer();
         self.app_settings.open = false;

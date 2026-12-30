@@ -45,6 +45,7 @@ impl State {
 
     /// Parks the open chat's draft and takes up `session_id`'s.
     pub(in crate::ui) fn swap_draft(&mut self, session_id: Option<&str>) {
+        self.composer_menu.close_for_chat_switch();
         if let Some(open) = self.chat_id() {
             self.drafts.insert(open, self.draft.text.clone());
         }

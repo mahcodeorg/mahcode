@@ -91,6 +91,7 @@ pub enum Request {
         ticket: u64,
     },
     Models,
+    RefreshModels,
     Favorites,
     Engines,
     SetFavorites {
@@ -207,6 +208,7 @@ pub enum Request {
 pub enum Reply {
     Bots(Result<Vec<Bot>, String>),
     BotsFetched(std::time::Instant, Result<Vec<Bot>, String>),
+    ModelsRefreshed(Result<Vec<Model>, String>),
     Health(Result<Option<HealthInfo>, String>),
     UtilityModels(Result<UtilityModels, String>),
     UtilityModelsSaved {
@@ -470,6 +472,7 @@ pub struct State {
     /// The open chat's unsent text.
     pub draft: TextEdit,
     pub composer_focused: bool,
+    pub composer_menu: super::composer_menu::ComposerMenuState,
     /// Unsent text of the other chats, by session id.
     pub drafts: HashMap<String, String>,
     pub outbox: Outbox,
@@ -598,6 +601,7 @@ impl State {
             upload_tx: None,
             draft: TextEdit::default(),
             composer_focused: false,
+            composer_menu: super::composer_menu::ComposerMenuState::default(),
             drafts: HashMap::new(),
             outbox: Outbox::default(),
             new_sessions: Default::default(),

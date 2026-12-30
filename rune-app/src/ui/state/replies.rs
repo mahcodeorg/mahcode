@@ -320,6 +320,23 @@ impl State {
                     self.models = models;
                 }
             }
+            Reply::ModelsRefreshed(result) => match result {
+                Ok(models) => {
+                    let count = models.len();
+                    self.choices = picker::deduplicate(&models);
+                    self.models = models;
+                    self.show_toast(
+                        format!("Model providers refreshed ({count} models)."),
+                        crate::ui::kit::ToastTone::Info,
+                    );
+                }
+                Err(err) => {
+                    self.show_toast(
+                        format!("Model refresh failed: {err}"),
+                        crate::ui::kit::ToastTone::Error,
+                    );
+                }
+            }
             Reply::Favorites(list) => self.favorites = list.ok().or(self.favorites.take()),
             Reply::Engines(list) => {
                 if let Ok(list) = list {

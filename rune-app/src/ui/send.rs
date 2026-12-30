@@ -73,6 +73,19 @@ impl State {
 
     /// Sends the draft and shows the end of the chat, where it lands.
     pub fn send_and_follow(&mut self, tx: &mut rune::Tx) {
+        if let Some(session_id) = self.chat_id() {
+            let trimmed = self.draft.text.trim().to_owned();
+            let has_attachments = !self.attachments_of(&session_id).is_empty();
+            let asking = self.chat().is_some_and(|c| c.switch.is_some());
+            if !has_attachments
+                && !self.session_private(&session_id)
+                && !self.input_blocked(&session_id)
+                && !asking
+                && super::composer_menu::commands::handle_submit(self, &trimmed, tx)
+            {
+                return;
+            }
+        }
         let had_pending = self
             .chat_id()
             .is_some_and(|sid| self.has_pending_send(&sid));

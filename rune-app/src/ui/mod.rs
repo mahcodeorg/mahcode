@@ -6,6 +6,7 @@ pub mod automations;
 mod chat;
 mod composer;
 pub mod composer_attachments;
+pub mod composer_menu;
 mod copy;
 pub mod draft;
 pub mod frame;
@@ -608,6 +609,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }));
     }
     // What the picker chooses for: the shown draft, else the open chat.
+    let mut chat_width = (width - theme.insets.left - theme.insets.right).max(0.0);
+    if !narrow {
+        chat_width -= rail_w + app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar_w);
+        if s.bot().is_some() && s.active_page == ActivePage::Chat {
+            chat_width -= s.overview.inset(place);
+        }
+    }
+    let margin = if narrow {
+        kit::space::M
+    } else {
+        kit::space::XL
+    };
+    let composer_box_width = chat_width.min(chat::COLUMN) - 2.0 * margin;
+    if let Some(menu) = composer_menu::view(s, &theme, composer_box_width, height, narrow) {
+        root = root.child(menu);
+    }
     let picked = if s.new_session_target().is_some() {
         Some(s.draft_model())
     } else {
@@ -619,19 +636,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         && let Some(value) = picked
     {
         // The picker is as wide as the message box it hangs from.
-        let mut chat_width = (width - theme.insets.left - theme.insets.right).max(0.0);
-        if !narrow {
-            chat_width -=
-                rail_w + app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar_w);
-            if s.bot().is_some() && s.active_page == ActivePage::Chat {
-                chat_width -= s.overview.inset(place);
-            }
-        }
-        let margin = if narrow {
-            kit::space::M
-        } else {
-            kit::space::XL
-        };
         root = root.child(kit::picker::view(
             &theme,
             &s.picker,
@@ -639,7 +643,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             models::picker_host(),
             kit::picker::Frame {
                 anchor: composer::BOX,
-                width: chat_width.min(chat::COLUMN) - 2.0 * margin,
+                width: composer_box_width,
                 window_height: height,
                 sheet: narrow,
             },
