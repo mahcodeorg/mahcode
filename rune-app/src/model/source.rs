@@ -26,7 +26,13 @@ impl Source {
     pub fn name(&self) -> String {
         match self {
             Source::Daemon(client) => client.base().to_owned(),
-            Source::Fixtures(dir) => dir.display().to_string(),
+            // A fixture folder may name itself (`name.txt`), so a picture shows an invented
+            // server name and not the path it was made from.
+            Source::Fixtures(dir) => std::fs::read_to_string(dir.join("name.txt"))
+                .ok()
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| dir.display().to_string()),
         }
     }
 

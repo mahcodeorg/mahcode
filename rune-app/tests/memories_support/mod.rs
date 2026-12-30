@@ -30,6 +30,7 @@ pub struct ServerState {
     pub memories: Vec<MemoryRecord>,
     pub fail_settings_get: Option<String>,
     pub fail_settings_put: Option<String>,
+    pub fail_runs_get: Option<String>,
     pub fail_memories_get: Option<String>,
     pub next_id: u64,
     pub requests: Vec<(String, String)>,
@@ -223,7 +224,12 @@ pub fn handle_request(
             );
             (202, json!({ "started": true }).to_string())
         }
-        ("GET", "/api/memory/runs") => (200, json!({ "runs": st.runs }).to_string()),
+        ("GET", "/api/memory/runs") => {
+            if let Some(msg) = &st.fail_runs_get {
+                return (500, json!({ "detail": msg }).to_string());
+            }
+            (200, json!({ "runs": st.runs }).to_string())
+        }
         ("GET", "/api/memories") => {
             if let Some(msg) = &st.fail_memories_get {
                 return (500, json!({ "detail": msg }).to_string());

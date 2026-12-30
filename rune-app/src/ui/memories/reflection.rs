@@ -187,7 +187,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El 
     let run_disabled = run_now_disabled_reason(&mem.draft, &mem.saved, mem.running);
 
     let run_label = if mem.running { "Running…" } else { "Run now" };
-    let run_btn = if run_disabled.is_some() || mem.reflection_loading || mem.triggering {
+    let run_btn = if run_disabled.is_some() || s.reflection_locked() || mem.triggering {
         disabled_button(theme, "memories-reflection-run-btn", run_label)
     } else {
         kit::small_button(
@@ -210,7 +210,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El 
             save_label,
             reduced_motion,
         )
-    } else if !dirty || invalid || mem.reflection_loading {
+    } else if !dirty || invalid || s.reflection_locked() {
         disabled_button(theme, "memories-reflection-save-btn", save_label)
     } else {
         kit::small_button(
@@ -266,14 +266,39 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El 
             err.to_owned(),
         ));
     }
+    // Nothing of the server's settings is known: no form to edit, only a way to ask again.
+    if !mem.reflection_loaded && !mem.reflection_loading {
+        section = section.child(
+            kit::small_button(
+                theme,
+                "memories-reflection-retry",
+                Some(&icons::REFRESH),
+                "Try again",
+                Look::Quiet,
+                State::load_memory_reflection,
+            )
+            .h(32.0)
+            .px(space::M),
+        );
+    }
 
-    section = section
-        .child(reflection_card::card(s, theme, narrow))
-        .child(mcp_help_box(
-            theme,
-            mem.draft.expose_to_agents,
-            mem.mcp_help_open,
-        ));
+    // Until the server's settings are known the form is not shown at all: the defaults it would
+    // hold (off, 03:00) look like what the server has.
+    if mem.reflection_loaded {
+        section = section.child(reflection_card::card(s, theme, narrow));
+    } else if mem.reflection_loading {
+        section = section.child(
+            text("Loading settings…")
+                .key("memories-reflection-loading")
+                .font(theme.text(size::SMALL, 400.0))
+                .color(theme.faint),
+        );
+    }
+    section = section.child(mcp_help_box(
+        theme,
+        mem.draft.expose_to_agents,
+        mem.mcp_help_open,
+    ));
 
     if let Some(runs) = reflection_runs::runs_section(s, theme) {
         section = section.child(runs);

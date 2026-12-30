@@ -264,6 +264,20 @@ impl State {
         if before.is_some() && now.is_some() && before != now {
             self.read_chat(&id);
             self.rebuild(&id);
+        } else if before.is_none() && now.is_some() {
+            // Opened before the list knew it: now it does, so what a listed session loads
+            // loads here, unless the session is private. The draft stays as it is.
+            let private = self.overview.store.session(&id).is_some_and(|s| s.private);
+            if !private {
+                let chat = self.chats.entry(id.clone()).or_default();
+                chat.at_bottom = true;
+                chat.unseen = false;
+                self.ask(crate::ui::Request::Branch {
+                    session_id: id.clone(),
+                });
+                self.read_chat(&id);
+                self.load_processes(&id);
+            }
         }
     }
 

@@ -212,7 +212,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return root;
     }
     let place = overview::place(width, narrow);
-    let content_h = height - strip_h;
+    // The status bar floats over the room [`status_bar::slot`] keeps at the bottom: nothing the
+    // window lays out may reach into it.
+    let status_h = if status_bar::slot(s, width).is_some() {
+        status_bar::HEIGHT
+    } else {
+        0.0
+    };
+    let content_h = height - strip_h - status_h;
     let body = if narrow {
         let inner = if s.active_page == ActivePage::Automations {
             automations::view(s, &theme, width, true)

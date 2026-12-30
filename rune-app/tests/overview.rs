@@ -337,6 +337,21 @@ fn the_floating_card_stops_at_the_room_a_low_window_has() {
 }
 
 #[test]
+fn the_floating_card_ends_above_the_status_bar() {
+    let h = Harness::new("o-bar", (1400.0, 500.0));
+    let card = h.rect("overview-b1").expect("open from the start");
+    let bar = h
+        .rect("status-bar")
+        .expect("the bar is shown at this width");
+    assert!(
+        card[1] + card[3] <= bar[1] + 0.5,
+        "the card ends at {} and the bar starts at {}",
+        card[1] + card[3],
+        bar[1]
+    );
+}
+
+#[test]
 fn the_composer_clears_the_card_and_recentres_when_it_closes() {
     let mut h = Harness::new("o-inset", (1400.0, 900.0));
     let card = h.rect("overview-b1").expect("open from the start");

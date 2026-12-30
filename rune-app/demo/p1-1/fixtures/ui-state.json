@@ -1,0 +1,11 @@
+{
+ "revision": 1,
+ "bot_order": [
+  "cards"
+ ],
+ "prefs": {
+  "sidebar": {
+   "view": null
+  }
+ }
+}
