@@ -127,15 +127,13 @@ impl State {
                 output,
                 ..
             } => {
-                let mut removed = false;
                 for chat in self.chats.values_mut() {
                     let before = chat.permissions.len();
                     chat.permissions
                         .retain(|p| !(p.session_id == session_id && p.call_id == call_id));
-                    removed |= chat.permissions.len() != before;
-                }
-                if removed {
-                    self.arm_prompt_guard();
+                    if chat.permissions.len() != before {
+                        chat.prompt_changed(true);
+                    }
                 }
                 let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
@@ -156,8 +154,7 @@ impl State {
                             Some(crate::model::activity::StreamPhase::Model { since_ms: now_ms });
                     }
                     if chat.question.as_ref().is_some_and(|q| q.call_id == call_id) {
-                        chat.question = None;
-                        chat.question_draft = None;
+                        chat.clear_question();
                     }
                     if chat
                         .transcript

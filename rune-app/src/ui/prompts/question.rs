@@ -140,28 +140,7 @@ pub(super) fn card(
         .max_h(100.0)
         .return_inserts_newline(true)
         .indent_with_tab(false)
-        .on_edit(move |s: &mut State| {
-            let chat = s.chats.entry(sid_edit.clone()).or_default();
-            if chat
-                .question
-                .as_ref()
-                .is_none_or(|cur| cur.call_id != call_id_edit)
-            {
-                return &mut chat.stale_question_edit;
-            }
-            let draft = chat.question_draft.get_or_insert_with(|| {
-                let selected = chat
-                    .question
-                    .as_ref()
-                    .map_or_else(Vec::new, |cur| initial_selected(&cur.options, cur.multi));
-                QuestionDraft {
-                    call_id: call_id_edit.clone(),
-                    selected,
-                    free_text: TextEdit::default(),
-                }
-            });
-            &mut draft.free_text
-        });
+        .on_edit(move |s: &mut State| s.question_edit(&sid_edit, &call_id_edit));
     if narrow {
         input = input.on_focus_within_change(move |_: &mut State, focused, tx: &mut Tx| {
             if focused {

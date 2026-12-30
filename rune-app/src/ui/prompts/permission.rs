@@ -6,7 +6,20 @@ use crate::model::wire::{PermissionCapability, PermissionDecision};
 use crate::ui::kit::{self, Theme, Tone, icons, radius, size, space};
 use crate::ui::state::{PendingPermission, State};
 
-pub(super) fn card(prompt: &PendingPermission, theme: &Theme, narrow: bool) -> El {
+pub(super) fn card(
+    session_id: &str,
+    prompt: &PendingPermission,
+    theme: &Theme,
+    narrow: bool,
+    stacked: bool,
+) -> El {
+    let detail_limit = |height: f32| {
+        if narrow && stacked {
+            height.min(60.0)
+        } else {
+            height
+        }
+    };
     let shades = theme.shades(Tone::Warn);
     let pad = if narrow { space::M } else { space::L };
     let allow_directory = matches!(
@@ -38,18 +51,30 @@ pub(super) fn card(prompt: &PendingPermission, theme: &Theme, narrow: bool) -> E
                 .min_w(0.0)
                 .gap(space::S)
                 .child(heading_text(theme, heading))
-                .child(mono_scroll_box(theme, content, 180.0))
+                .child(mono_scroll_box(theme, content, detail_limit(180.0)))
         }
         PermissionCapability::Shell => {
-            let command = detail_str.unwrap_or(&prompt.canonical_target);
+            let command = prompt
+                .detail
+                .as_deref()
+                .filter(|command| !command.is_empty())
+                .unwrap_or("Command was not sent.");
             let mut col_el = col()
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(space::S)
-                .child(tool_heading(theme, &prompt.tool_name, "wants to run a command"))
-                .child(mono_scroll_box(theme, command, 180.0));
-            if !prompt.canonical_target.is_empty() && prompt.canonical_target != command {
-                col_el = col_el.child(target_text(theme, &prompt.canonical_target));
+                .child(tool_heading(
+                    theme,
+                    &prompt.tool_name,
+                    "wants to run a command",
+                ))
+                .child(mono_scroll_box(theme, command, detail_limit(180.0)));
+            if !prompt.canonical_target.is_empty() {
+                col_el = col_el.child(target_scroll(
+                    theme,
+                    &prompt.canonical_target,
+                    detail_limit(120.0),
+                ));
             }
             col_el
         }
@@ -64,16 +89,24 @@ pub(super) fn card(prompt: &PendingPermission, theme: &Theme, narrow: bool) -> E
                     &prompt.tool_name,
                     &format!("wants {cap} access outside the workspace"),
                 ))
-                .child(target_scroll(theme, &prompt.canonical_target));
+                .child(target_scroll(
+                    theme,
+                    &prompt.canonical_target,
+                    detail_limit(120.0),
+                ));
             if let Some(detail) = detail_str
                 && detail != prompt.canonical_target
             {
-                col_el = col_el.child(mono_scroll_box(theme, detail, 140.0));
+                col_el = col_el.child(mono_scroll_box(theme, detail, detail_limit(140.0)));
             }
             col_el
         }
         PermissionCapability::Other(raw) => {
-            let cap = if raw.is_empty() { "access" } else { raw.as_str() };
+            let cap = if raw.is_empty() {
+                "access"
+            } else {
+                raw.as_str()
+            };
             let mut col_el = col()
                 .grow(1.0)
                 .min_w(0.0)
@@ -84,10 +117,16 @@ pub(super) fn card(prompt: &PendingPermission, theme: &Theme, narrow: bool) -> E
                     &format!("wants {cap} access"),
                 ));
             if let Some(detail) = detail_str {
-                col_el = col_el.child(mono_scroll_box(theme, detail, 160.0));
+                col_el = col_el.child(mono_scroll_box(theme, detail, detail_limit(160.0)));
             }
-            if !prompt.canonical_target.is_empty() && detail_str != Some(prompt.canonical_target.as_str()) {
-                col_el = col_el.child(target_scroll(theme, &prompt.canonical_target));
+            if !prompt.canonical_target.is_empty()
+                && detail_str != Some(prompt.canonical_target.as_str())
+            {
+                col_el = col_el.child(target_scroll(
+                    theme,
+                    &prompt.canonical_target,
+                    detail_limit(120.0),
+                ));
             }
             col_el
         }
@@ -124,12 +163,13 @@ pub(super) fn card(prompt: &PendingPermission, theme: &Theme, narrow: bool) -> E
         );
     }
 
+    let sid_deny = session_id.to_owned();
     let rid_deny = prompt.request_id.clone();
     let deny_btn = ghost_button(
         theme,
         format!("prompt-p-deny-{}", prompt.request_id),
         "Deny",
-        move |s: &mut State| s.answer_permission(&rid_deny, PermissionDecision::Deny),
+        move |s: &mut State| s.answer_permission(&sid_deny, &rid_deny, PermissionDecision::Deny),
     );
 
     let mut actions = row()
@@ -141,21 +181,27 @@ pub(super) fn card(prompt: &PendingPermission, theme: &Theme, narrow: bool) -> E
         .child(deny_btn);
 
     if allow_directory {
+        let sid_dir = session_id.to_owned();
         let rid_dir = prompt.request_id.clone();
         actions = actions.child(kit::button(
             theme,
             &format!("prompt-p-allow-dir-{}", prompt.request_id),
             "Allow directory",
-            move |s: &mut State| s.answer_permission(&rid_dir, PermissionDecision::AllowDirectory),
+            move |s: &mut State| {
+                s.answer_permission(&sid_dir, &rid_dir, PermissionDecision::AllowDirectory)
+            },
         ));
     }
 
+    let sid_once = session_id.to_owned();
     let rid_once = prompt.request_id.clone();
     actions = actions.child(primary_button(
         theme,
         format!("prompt-p-allow-once-{}", prompt.request_id),
         approve_label,
-        move |s: &mut State| s.answer_permission(&rid_once, PermissionDecision::AllowOnce),
+        move |s: &mut State| {
+            s.answer_permission(&sid_once, &rid_once, PermissionDecision::AllowOnce)
+        },
     ));
 
     card.child(actions)
@@ -208,10 +254,10 @@ fn mono_scroll_box(theme: &Theme, content: &str, max_h: f32) -> El {
         )
 }
 
-fn target_scroll(theme: &Theme, target: &str) -> El {
+fn target_scroll(theme: &Theme, target: &str, max_h: f32) -> El {
     col()
         .w_full()
-        .max_h(120.0)
+        .max_h(max_h)
         .scroll(ScrollSpec::default())
         .child(target_text(theme, target))
 }

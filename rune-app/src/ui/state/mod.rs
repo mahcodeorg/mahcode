@@ -181,6 +181,7 @@ pub enum Request {
 #[derive(Debug)]
 pub enum Reply {
     Bots(Result<Vec<Bot>, String>),
+    BotsFetched(std::time::Instant, Result<Vec<Bot>, String>),
     Health(Result<Option<HealthInfo>, String>),
     UtilityModels(Result<UtilityModels, String>),
     UtilityModelsSaved {
@@ -377,10 +378,7 @@ pub struct State {
     pub(super) pruned_workspaces: HashSet<String>,
     pub(super) layout_seq: u64,
     pub(super) clock_now: f64,
-    /// Earliest `clock_now` when an approval or question submit may fire after a card appears or moves.
-    pub(crate) prompt_guard_until: f64,
-    /// Earliest `clock_now` when a second Deny may fire after another prompt was just resolved.
-    pub(crate) prompt_deny_guard_until: f64,
+    pub(super) stale_question_edit: rune::TextEdit,
     pub overview: overview::Overview,
     pub telemetry: crate::ui::telemetry::Telemetry,
     pub preferences: preferences::Preferences,
@@ -518,8 +516,7 @@ impl State {
             pruned_workspaces: HashSet::new(),
             layout_seq: 0,
             clock_now: 0.0,
-            prompt_guard_until: 0.0,
-            prompt_deny_guard_until: 0.0,
+            stale_question_edit: rune::TextEdit::default(),
             overview: overview::Overview::default(),
             telemetry: Default::default(),
             preferences: preferences::Preferences::default(),

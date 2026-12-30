@@ -155,18 +155,20 @@ fn make_state(scene: &str) -> State {
             }]));
         }
         "shell" => {
-            state.live(Incoming::Messages(vec![ServerMessage::PermissionRequested {
-                request_id: "r3".into(),
-                session_id: "s1".into(),
-                prompt_session_id: "s1".into(),
-                message_id: "m2".into(),
-                call_id: "c3".into(),
-                tool_name: "shell".into(),
-                canonical_target: "/home/demo/greenhouse".into(),
-                suggested_directory: "/home/demo/greenhouse".into(),
-                capability: PermissionCapability::Shell,
-                detail: Some("python3 scripts/calibrate_sensors.py --bed all --dry-run".into()),
-            }]));
+            state.live(Incoming::Messages(vec![
+                ServerMessage::PermissionRequested {
+                    request_id: "r3".into(),
+                    session_id: "s1".into(),
+                    prompt_session_id: "s1".into(),
+                    message_id: "m2".into(),
+                    call_id: "c3".into(),
+                    tool_name: "shell".into(),
+                    canonical_target: "/home/demo/greenhouse".into(),
+                    suggested_directory: "/home/demo/greenhouse".into(),
+                    capability: PermissionCapability::Shell,
+                    detail: Some("python3 scripts/calibrate_sensors.py --bed all --dry-run".into()),
+                },
+            ]));
         }
         "two" => {
             state.live(Incoming::Messages(vec![
@@ -227,7 +229,10 @@ fn main() {
     } else {
         (1200.0, 800.0)
     };
-    let state = make_state(&scene);
+    let mut state = make_state(&scene);
+    if std::env::var("SNAP_TEXT").as_deref() == Ok("large") {
+        state.app_prefs.font_size = mahcode_app::model::app_prefs::FontSizePref::Large;
+    }
     let mut spec = AppSpec::without_init("prompts", size, ui::view);
     spec.poll = Some(ui::poll);
     App::new(spec)

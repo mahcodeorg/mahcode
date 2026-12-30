@@ -3,22 +3,25 @@
 mod permission;
 mod question;
 
-use rune::El;
+use rune::{El, ScrollSpec, col};
 
-use super::Theme;
 use super::state::State;
+use super::{Theme, kit::space};
 use crate::model::answer::{compose_answer, initial_selected, toggle_option};
 use crate::model::wire::{Command, PermissionDecision};
 
-const GUARD_SECS: f64 = 0.5;
-
-pub(super) fn cards(s: &State, session_id: &str, theme: &Theme, narrow: bool) -> Vec<El> {
-    let Some(chat) = s.chats.get(session_id) else {
-        return Vec::new();
-    };
-    let mut out = Vec::with_capacity(chat.permissions.len() + usize::from(chat.question.is_some()));
+pub(super) fn cards(s: &State, session_id: &str, theme: &Theme, narrow: bool) -> Option<El> {
+    let chat = s.chats.get(session_id)?;
+    let count = chat.permissions.len() + usize::from(chat.question.is_some());
+    let mut out = Vec::with_capacity(count);
     for prompt in &chat.permissions {
-        out.push(permission::card(prompt, theme, narrow));
+        out.push(permission::card(
+            session_id,
+            prompt,
+            theme,
+            narrow,
+            count > 1,
+        ));
     }
     if let Some(q) = &chat.question {
         out.push(question::card(
@@ -31,19 +34,60 @@ pub(super) fn cards(s: &State, session_id: &str, theme: &Theme, narrow: bool) ->
             narrow,
         ));
     }
-    out
+    match out.len() {
+        0 => None,
+        1 => out.pop(),
+        _ => {
+            let max_h = if narrow {
+                if theme.insets.keyboard > 0.0 {
+                    220.0
+                } else {
+                    380.0
+                }
+            } else {
+                460.0
+            };
+            Some(
+                col()
+                    .key("prompt-stack")
+                    .w_full()
+                    .max_h(max_h)
+                    .scroll(ScrollSpec::default())
+                    .gap(space::S)
+                    .children(out),
+            )
+        }
+    }
 }
 
 impl State {
-    /// Prevents accidental approval or submit right after a prompt appears or shifts under the pointer.
-    pub(crate) fn arm_prompt_guard(&mut self) {
-        self.prompt_guard_until = self.clock_now + GUARD_SECS;
+    pub(in crate::ui) fn observe_session_attention(
+        &mut self,
+        sessions: &[crate::model::overview::types::Session],
+        started: std::time::Instant,
+    ) {
+        for session in sessions {
+            if !self.known_bot_sessions.contains(&session.id)
+                && let Some(chat) = self.chats.get_mut(&session.id)
+            {
+                chat.observe_attention(started, session.attention().is_some());
+            }
+        }
     }
 
-    /// Prevents a double-click on a removed prompt from hitting the next prompt that slides up.
-    fn arm_prompt_removal_guard(&mut self) {
-        self.prompt_guard_until = self.clock_now + GUARD_SECS;
-        self.prompt_deny_guard_until = self.clock_now + GUARD_SECS;
+    /// Routes a text edit to its original draft, even if an old field still has focus.
+    #[doc(hidden)]
+    pub fn question_edit(&mut self, session_id: &str, call_id: &str) -> &mut rune::TextEdit {
+        if let Some(chat) = self.chats.get_mut(session_id)
+            && chat.question.as_ref().is_some_and(|q| q.call_id == call_id)
+            && let Some(draft) = chat
+                .question_draft
+                .as_mut()
+                .filter(|d| d.call_id == call_id)
+        {
+            return &mut draft.free_text;
+        }
+        &mut self.stale_question_edit
     }
 
     /// Toggles an option in the current question draft for `session_id` if `call_id` still matches.
@@ -76,12 +120,12 @@ impl State {
     /// Sends the composed answer for `session_id`'s pending question if `call_id` matches.
     /// Keeps the card and draft if offline; clears them only when sent.
     pub fn answer_question(&mut self, session_id: &str, call_id: &str) {
-        if self.clock_now < self.prompt_guard_until {
-            return;
-        }
         let Some(chat) = self.chats.get_mut(session_id) else {
             return;
         };
+        if chat.prompt_blocked(false) {
+            return;
+        }
         let Some(q) = chat.question.as_mut() else {
             return;
         };
@@ -104,7 +148,8 @@ impl State {
         let call_id = q.call_id.clone();
         chat.question = None;
         chat.question_draft = None;
-        chat.attention_answered = true;
+        chat.suppress_attention();
+        chat.prompt_changed(true);
         chat.awaiting_status = Some(None);
         if let Some(link) = &self.link {
             link(Command::AnswerQuestion {
@@ -114,30 +159,27 @@ impl State {
                 answer,
             });
         }
-        self.arm_prompt_removal_guard();
     }
 
     /// Sends a decision for `request_id` using the request's own `session_id`.
     /// Keeps the card if offline; removes it from all chats only when sent.
-    pub fn answer_permission(&mut self, request_id: &str, decision: PermissionDecision) {
-        let blocked = match decision {
-            PermissionDecision::Deny => self.clock_now < self.prompt_deny_guard_until,
-            PermissionDecision::AllowOnce | PermissionDecision::AllowDirectory => {
-                self.clock_now < self.prompt_guard_until
-            }
+    pub fn answer_permission(
+        &mut self,
+        session_id: &str,
+        request_id: &str,
+        decision: PermissionDecision,
+    ) {
+        let Some(chat) = self.chats.get(session_id) else {
+            return;
         };
-        if blocked {
+        if chat.prompt_blocked(decision == PermissionDecision::Deny) {
             return;
         }
-        let prompt = self
-            .chats
-            .values()
-            .flat_map(|c| &c.permissions)
-            .find(|p| p.request_id == request_id)
-            .cloned();
+        let prompt = chat.permissions.iter().find(|p| p.request_id == request_id);
         let Some(prompt) = prompt else {
             return;
         };
+        let owner_session = prompt.session_id.clone();
         if !self.online || self.link.is_none() {
             for chat in self.chats.values_mut() {
                 for p in &mut chat.permissions {
@@ -152,16 +194,16 @@ impl State {
             let before = chat.permissions.len();
             chat.permissions.retain(|p| p.request_id != request_id);
             if chat.permissions.len() != before {
-                chat.attention_answered = true;
+                chat.suppress_attention();
+                chat.prompt_changed(true);
             }
         }
         if let Some(link) = &self.link {
             link(Command::AnswerPermission {
-                session_id: prompt.session_id,
-                request_id: prompt.request_id,
+                session_id: owner_session,
+                request_id: request_id.to_owned(),
                 decision,
             });
         }
-        self.arm_prompt_removal_guard();
     }
 }

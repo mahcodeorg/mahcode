@@ -1,6 +1,7 @@
 //! Per-chat loaded state, row building, and running-state helpers.
 
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use super::{PendingPermission, PendingQuestion, QuestionDraft, Switch};
 use crate::model::outbox::{Outbox, Outgoing, SendState};
@@ -32,11 +33,12 @@ pub struct Chat {
     pub waiting: Vec<WaitingMessage>,
     pub question: Option<PendingQuestion>,
     pub question_draft: Option<QuestionDraft>,
-    /// Sink for `on_edit` closures from a superseded question so they never touch the new draft.
-    pub stale_question_edit: rune::TextEdit,
     pub permissions: Vec<PendingPermission>,
-    /// True after a prompt was answered locally until `Reply::Bots` brings fresh attention state.
-    pub attention_answered: bool,
+    /// Suppress fallback attention until a list read started after this answer.
+    attention_answered: Option<Instant>,
+    attention_observed: Option<(Instant, bool)>,
+    prompt_changed: Option<Instant>,
+    prompt_removed: Option<Instant>,
     /// What a failed model request says while it waits to be repeated.
     pub retrying: Option<String>,
     /// The last error the turn ended with.
@@ -119,9 +121,11 @@ impl Default for Chat {
             waiting: Vec::new(),
             question: None,
             question_draft: None,
-            stale_question_edit: rune::TextEdit::default(),
             permissions: Vec::new(),
-            attention_answered: false,
+            attention_answered: None,
+            attention_observed: None,
+            prompt_changed: None,
+            prompt_removed: None,
             retrying: None,
             failure: None,
             summary_words: 0,
@@ -158,6 +162,55 @@ impl Default for Chat {
 }
 
 impl Chat {
+    pub(in crate::ui) fn prompt_changed(&mut self, removed: bool) {
+        let now = Instant::now();
+        self.prompt_changed = Some(now);
+        if removed {
+            self.prompt_removed = Some(now);
+        }
+    }
+
+    pub(in crate::ui) fn clear_question(&mut self) {
+        if self.question.take().is_some() {
+            self.prompt_changed(true);
+        }
+        self.question_draft = None;
+    }
+
+    pub(in crate::ui) fn prompt_blocked(&self, deny: bool) -> bool {
+        let since = if deny {
+            self.prompt_removed
+        } else {
+            self.prompt_changed
+        };
+        since.is_some_and(|at| at.elapsed() < Duration::from_millis(500))
+    }
+
+    pub(in crate::ui) fn suppress_attention(&mut self) {
+        self.attention_answered = Some(Instant::now());
+        self.attention_observed = None;
+    }
+
+    pub(in crate::ui) fn observe_attention(&mut self, started: Instant, has_attention: bool) {
+        if self
+            .attention_answered
+            .is_some_and(|answered| started > answered)
+            && self
+                .attention_observed
+                .is_none_or(|(seen, _)| started > seen)
+        {
+            self.attention_observed = Some((started, has_attention));
+        }
+    }
+
+    pub(in crate::ui) fn fallback_attention(&self, listed: bool) -> bool {
+        if self.attention_answered.is_none() {
+            return listed;
+        }
+        self.attention_observed
+            .is_some_and(|(_, has_attention)| has_attention)
+    }
+
     /// Marks a row key to play the one-shot entrance animation when next rendered.
     /// Ignored before the chat's initial history has loaded or if already animating.
     pub fn mark_entering(&mut self, key: &str) {

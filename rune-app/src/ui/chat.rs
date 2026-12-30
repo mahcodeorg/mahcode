@@ -353,10 +353,11 @@ pub(super) fn session_notices(
         reduced_motion,
     ));
     cards.extend(prompts::cards(s, target.session_id, theme, narrow));
-    if chat.is_none_or(|c| {
-        c.question.is_none() && c.permissions.is_empty() && !c.attention_answered
-    }) && target.has_attention
-    {
+    if chat.map_or(target.has_attention, |c| {
+        c.question.is_none()
+            && c.permissions.is_empty()
+            && c.fallback_attention(target.has_attention)
+    }) {
         cards.push(kit::ask_card(
             theme,
             "Waiting for you",

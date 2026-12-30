@@ -311,19 +311,14 @@ impl State {
                     detail,
                     offline_error: false,
                 };
-                let mut added = false;
                 for target_id in [&prompt_session_id, &session_id] {
                     if let Some(chat) = self.chats.get_mut(target_id.as_str()) {
                         chat.awaiting_status = None;
-                        chat.attention_answered = false;
                         if !chat.permissions.iter().any(|p| p.request_id == request_id) {
                             chat.permissions.push(prompt.clone());
-                            added = true;
+                            chat.prompt_changed(false);
                         }
                     }
-                }
-                if added {
-                    self.arm_prompt_guard();
                 }
             }
             ServerMessage::Event(event) => self.event(event, after),
@@ -378,11 +373,9 @@ impl State {
                 options,
                 multi,
             } => {
-                let mut replaced = false;
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.awaiting_status = None;
-                    chat.attention_answered = false;
-                    replaced = chat
+                    let replaced = chat
                         .question
                         .as_ref()
                         .is_none_or(|prev| prev.call_id != call_id);
@@ -406,9 +399,9 @@ impl State {
                         multi,
                         offline_error: false,
                     });
-                }
-                if replaced {
-                    self.arm_prompt_guard();
+                    if replaced {
+                        chat.prompt_changed(false);
+                    }
                 }
                 after.bots |= self.bot_of(&session_id).is_some();
             }
@@ -430,8 +423,7 @@ impl State {
                     chat.activity_retry = None;
                     if running {
                         chat.failure = None;
-                        chat.question = None;
-                        chat.question_draft = None;
+                        chat.clear_question();
                         if !was_running {
                             chat.turn_started_at_ms = Some(now_ms);
                             chat.last_event_at_ms = Some(now_ms);
@@ -486,16 +478,15 @@ impl State {
                 self.forward_compaction_event(&Event::SessionStatusChanged { session_id, status });
             }
             Event::TurnCompleted { session_id } => {
-                let mut removed = false;
                 for chat in self.chats.values_mut() {
                     let before = chat.permissions.len();
                     chat.permissions.retain(|p| p.session_id != session_id);
-                    removed |= chat.permissions.len() != before;
-                }
-                if removed {
-                    self.arm_prompt_guard();
+                    if chat.permissions.len() != before {
+                        chat.prompt_changed(true);
+                    }
                 }
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.clear_question();
                     chat.streaming_message_id = None;
                     chat.streaming_thinking_len = 0;
                     chat.streaming_content_len = 0;

@@ -211,8 +211,6 @@ impl State {
         self.known_bot_sessions.clear();
         self.pruned_workspaces.clear();
         self.layout_seq = 0;
-        self.prompt_guard_until = 0.0;
-        self.prompt_deny_guard_until = 0.0;
         self.overview = overview::Overview::default();
         self.telemetry = Default::default();
         self.preferences = preferences::Preferences::default();
@@ -227,6 +225,7 @@ impl State {
         self.health = None;
         self.sidebar = sidebar::SidebarUi::default();
         self.chats.clear();
+        self.stale_question_edit.clear();
         self.expanded.clear();
         self.diff_ui.clear();
         self.rail.reset();

@@ -150,6 +150,16 @@ impl State {
 
     pub fn apply(&mut self, reply: Reply) {
         match reply {
+            Reply::BotsFetched(started, result) => {
+                if let Ok(bots) = &result {
+                    for bot in bots {
+                        if let Some(chat) = self.chats.get_mut(&bot.session_id) {
+                            chat.observe_attention(started, bot.attention.is_some());
+                        }
+                    }
+                }
+                self.apply(Reply::Bots(result));
+            }
             Reply::Bots(Ok(bots)) => {
                 self.setup_connected();
                 if self.bots_loaded {
@@ -170,11 +180,6 @@ impl State {
                 }
                 self.known_bot_sessions = bots.iter().map(|b| b.session_id.clone()).collect();
                 self.bots = bots;
-                for bot in &self.bots {
-                    if let Some(chat) = self.chats.get_mut(&bot.session_id) {
-                        chat.attention_answered = false;
-                    }
-                }
                 self.hydrate_summary_progress();
                 self.sort_bots();
                 self.forget_gone_bot_menu();

@@ -450,7 +450,11 @@ pub fn start_with_updater(
             move |message| {
                 sidebar_updater.update(move |state: &mut State, _| {
                     if state.generation == generation {
-                        state.apply_sidebar(&message.want, message.result);
+                        state.apply_sidebar_observed(
+                            &message.want,
+                            message.result,
+                            message.started,
+                        );
                     }
                 });
             },

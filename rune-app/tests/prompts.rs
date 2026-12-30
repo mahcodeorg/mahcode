@@ -36,8 +36,8 @@ impl FixtureWs {
             })
             .unwrap(),
         );
-        let (stream, _) = server.accept().unwrap();
-        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        server.set_nonblocking(true).unwrap();
+        let stream = accept_fixture(&server);
         let peer = tungstenite::accept(stream).unwrap();
         assert_eq!(heard.recv_timeout(PATIENCE).unwrap(), Incoming::Up);
         Self {
@@ -90,14 +90,30 @@ impl FixtureWs {
         self.peer.close(None).unwrap();
         assert_eq!(self.heard.recv_timeout(PATIENCE).unwrap(), Incoming::Down);
         state.live(Incoming::Down);
-        let (stream, _) = self.server.accept().unwrap();
-        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        let stream = accept_fixture(&self.server);
         self.peer = tungstenite::accept(stream).unwrap();
         assert_eq!(self.heard.recv_timeout(PATIENCE).unwrap(), Incoming::Up);
         state.live(Incoming::Up);
         let watch = self.read_command();
         assert_eq!(watch["command"], "watch");
     }
+}
+
+fn accept_fixture(server: &TcpListener) -> TcpStream {
+    let start = std::time::Instant::now();
+    let stream = loop {
+        match server.accept() {
+            Ok((stream, _)) => break stream,
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(start.elapsed() < PATIENCE, "fixture socket did not connect");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(err) => panic!("fixture socket accept failed: {err}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    stream.set_read_timeout(Some(PATIENCE)).unwrap();
+    stream
 }
 
 fn open_chat(name: &str, size: (f32, f32)) -> Harness {
@@ -111,6 +127,7 @@ fn open_chat(name: &str, size: (f32, f32)) -> Harness {
 }
 
 fn pass_guard(h: &mut Harness) {
+    std::thread::sleep(Duration::from_millis(550));
     h.clock += 0.6;
     h.rt.frame(0.6);
 }
@@ -304,7 +321,7 @@ fn subagent_permission_sends_child_session_id_and_double_press_sends_once() {
 
     h.tap("prompt-p-allow-dir-req-1");
     h.rt.update(|s, _| {
-        s.answer_permission("req-1", PermissionDecision::AllowDirectory);
+        s.answer_permission("s1", "req-1", PermissionDecision::AllowDirectory);
     });
     assert_eq!(
         fx.read_command(),
