@@ -14,6 +14,7 @@ pub(in crate::ui) mod quota;
 mod server;
 mod speech;
 mod telegram;
+mod telegram_personal;
 mod utility;
 
 use std::cell::RefCell;

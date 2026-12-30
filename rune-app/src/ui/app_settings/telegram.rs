@@ -10,12 +10,11 @@ use crate::model::app_prefs::SettingsSection;
 use crate::model::settings::telegram::{
     TelegramAccount, TelegramBotInfo, TelegramPersonalAction, TelegramStatus, TelegramSystemAction,
 };
-use crate::model::settings::types::{
-    Command, InviteInfo, PersonalTelegramBot, PersonalTelegramStatus, TelegramError,
-};
+use crate::model::settings::types::{Command, InviteInfo, PersonalTelegramStatus, TelegramError};
 use crate::ui::State;
-use crate::ui::kit::avatar as kit_avatar;
-use crate::ui::kit::{self, Confirm, Look, Theme, Tone, focusable, icons, radius, size, space};
+use crate::ui::kit::{self, Confirm, Look, Theme, Tone, icons, radius, size, space};
+
+use super::telegram_personal::{personal_bot_list, qr_code, voice_messages_line};
 
 const POLL_FAST_SECS: f64 = 2.0;
 const POLL_SLOW_SECS: f64 = 10.0;
@@ -290,32 +289,6 @@ fn clock_of_seconds(seconds: i64) -> Option<String> {
         .map(|t| t.with_timezone(&Local).format("%H:%M").to_string())
 }
 
-fn qr_code(key: &str, rows: &[String]) -> El {
-    let side = rows.len().max(1);
-    let cell = (160.0 / side as f32).clamp(2.0, 6.0);
-    let mut grid = col()
-        .key(key.to_owned())
-        .padding(8.0)
-        .radius(radius::L)
-        .fill(rune::Color::WHITE)
-        .shrink_by(0.0)
-        .role("img")
-        .label("QR code that opens the bot in Telegram");
-    for line in rows {
-        let mut r = row();
-        for ch in line.chars() {
-            let dark = matches!(ch, '1' | '#' | 'X' | 'x');
-            r = r.child(el().size(cell, cell).fill(if dark {
-                rune::Color::BLACK
-            } else {
-                rune::Color::WHITE
-            }));
-        }
-        grid = grid.child(r);
-    }
-    grid
-}
-
 fn part_header(theme: &Theme, variant: Variant) -> El {
     col()
         .w_full()
@@ -498,17 +471,28 @@ fn link_group(theme: &Theme, prefix: &str, phone: bool, status: &ViewData<'_>, b
     kit::settings_group(theme, "Link your account", None, vec![body])
 }
 
-fn telegram_view(
-    theme: &Theme,
+struct TelegramViewProps<'a> {
     variant: Variant,
     phone: bool,
-    status: Option<&ViewData<'_>>,
+    status: Option<&'a ViewData<'a>>,
     busy: bool,
-    failure: Option<&str>,
-    notice: Option<&str>,
-    token: &TextEdit,
+    failure: Option<&'a str>,
+    notice: Option<&'a str>,
+    token: &'a TextEdit,
     children: Option<El>,
-) -> El {
+}
+
+fn telegram_view(theme: &Theme, props: TelegramViewProps<'_>) -> El {
+    let TelegramViewProps {
+        variant,
+        phone,
+        status,
+        busy,
+        failure,
+        notice,
+        token,
+        children,
+    } = props;
     let prefix = variant.key_prefix();
     let mut section = col()
         .key(format!("{prefix}-section"))
@@ -813,312 +797,6 @@ fn telegram_view(
     section
 }
 
-fn personal_bot_row(
-    theme: &Theme,
-    bot: &PersonalTelegramBot,
-    ready: bool,
-    busy: bool,
-    copied: bool,
-    phone: bool,
-) -> El {
-    let avatar = kit_avatar::view(
-        kit_avatar::Face {
-            name: &bot.name,
-            icon: &bot.icon,
-            color: &bot.color,
-            lively: false,
-            mood: kit_avatar::Mood::Idle,
-        },
-        24.0,
-        theme,
-    );
-    let header = row().w_full().gap(space::S).center_y().child(avatar).child(
-        text(bot.name.clone())
-            .font(theme.text(size::CARD, 550.0))
-            .color(theme.fg)
-            .truncate()
-            .grow(1.0)
-            .min_w(0.0),
-    );
-
-    let mut card = col()
-        .key(format!("app-settings-tg-bot-{}", bot.bot_id))
-        .w_full()
-        .px(space::L)
-        .py(space::M + 2.0)
-        .gap(space::M)
-        .child(header);
-
-    if let Some(paired) = &bot.paired {
-        let label = match &paired.username {
-            Some(u) if !u.is_empty() => format!("Paired with {} (@{u})", paired.name),
-            _ => format!("Paired with {}", paired.name),
-        };
-        let bot_id = bot.bot_id.clone();
-        let bot_name = bot.name.clone();
-        let paired_name = paired.name.clone();
-        let unpair_btn = if busy {
-            super::disabled_small_button(
-                theme,
-                &format!("app-settings-tg-unpair-{}", bot.bot_id),
-                None,
-                "Unpair",
-            )
-        } else {
-            kit::button(
-                theme,
-                &format!("app-settings-tg-unpair-{}", bot.bot_id),
-                "Unpair",
-                move |s: &mut State| {
-                    s.app_settings.telegram.confirm = Some(TelegramConfirm::UnpairPersonal {
-                        bot_id: bot_id.clone(),
-                        bot_name: bot_name.clone(),
-                        paired_name: paired_name.clone(),
-                    });
-                },
-            )
-        };
-        return card.child(
-            row()
-                .w_full()
-                .gap(space::M)
-                .center_y()
-                .flex_wrap()
-                .child(
-                    text(label)
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(theme.muted)
-                        .grow(1.0)
-                        .min_w(0.0),
-                )
-                .child(unpair_btn),
-        );
-    }
-
-    if let Some(invite) = &bot.invite {
-        let url_copy = invite.url.clone();
-        let url_open = invite.url.clone();
-        let bot_id_copy = bot.bot_id.clone();
-        let copy_btn = kit::small_button(
-            theme,
-            &format!("app-settings-tg-copy-{}", bot.bot_id),
-            Some(if copied { &icons::CHECK } else { &icons::COPY }),
-            if copied { "Copied" } else { "Copy" },
-            Look::Quiet,
-            move |s: &mut State, tx: &mut Tx| {
-                tx.copy(url_copy.clone());
-                s.app_settings.telegram.copied_bot_id = Some(bot_id_copy.clone());
-            },
-        );
-        let open_btn = kit::small_button(
-            theme,
-            &format!("app-settings-tg-open-invite-{}", bot.bot_id),
-            Some(&icons::EXTERNAL),
-            "Open in Telegram",
-            Look::Quiet,
-            move |_: &mut State, tx: &mut Tx| {
-                let _ = tx.open_url(&url_open);
-            },
-        );
-        let mut info = col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(space::S)
-            .child(
-                text("Send this link to the person, or have them scan the code. They press Start in Telegram. To use it yourself, open it on your phone.")
-                    .font(theme.text(size::SMALL, 400.0))
-                    .color(theme.muted)
-                    .wrap()
-                    .w_full(),
-            )
-            .child(
-                el()
-                    .w_full()
-                    .px(space::M)
-                    .py(space::XS + 2.0)
-                    .radius(radius::M)
-                    .fill(theme.fg.alpha(0.05))
-                    .child(
-                        text(invite.url.clone())
-                            .font(theme.mono(size::TINY))
-                            .color(theme.fg)
-                            .wrap()
-                            .w_full(),
-                    ),
-            )
-            .child(row().w_full().gap(space::S).flex_wrap().child(copy_btn).child(open_btn));
-        if let Some(until) = crate::ui::time::day_of_seconds(invite.expires_at) {
-            info = info.child(
-                text(format!("Works once, until {until}."))
-                    .font(theme.text(size::TINY, 400.0))
-                    .color(theme.faint),
-            );
-        }
-        let mut invite_box = if phone {
-            col().w_full().gap(space::M).items_center()
-        } else {
-            row().w_full().gap(space::M).items_start()
-        };
-        if !invite.qr.is_empty() {
-            invite_box = invite_box.child(qr_code(
-                &format!("app-settings-tg-invite-qr-{}", bot.bot_id),
-                &invite.qr,
-            ));
-        }
-        card = card.child(invite_box.child(info));
-    }
-
-    let status_text = if bot.invite.is_some() {
-        "Waiting for them to press Start."
-    } else if ready {
-        "Nobody is paired yet."
-    } else {
-        "Connect and switch on the personal bots’ Telegram bot to invite."
-    };
-
-    let mut actions = row().gap(space::S).shrink_by(0.0);
-    if bot.invite.is_some() {
-        let bot_id = bot.bot_id.clone();
-        let cancel = if busy {
-            super::disabled_small_button(
-                theme,
-                &format!("app-settings-tg-cancel-{}", bot.bot_id),
-                None,
-                "Cancel link",
-            )
-        } else {
-            kit::button(
-                theme,
-                &format!("app-settings-tg-cancel-{}", bot.bot_id),
-                "Cancel link",
-                move |s: &mut State| {
-                    s.run_telegram_personal(TelegramPersonalAction::CancelInvite(bot_id.clone()));
-                },
-            )
-        };
-        actions = actions.child(cancel);
-    }
-    let bot_id = bot.bot_id.clone();
-    let invite_label = if bot.invite.is_some() {
-        "New link"
-    } else {
-        "Invite"
-    };
-    let invite_look = if bot.invite.is_some() {
-        Look::Quiet
-    } else {
-        Look::Accent
-    };
-    let invite_btn = if busy || !ready {
-        super::disabled_small_button(
-            theme,
-            &format!("app-settings-tg-invite-{}", bot.bot_id),
-            None,
-            invite_label,
-        )
-    } else {
-        kit::small_button(
-            theme,
-            &format!("app-settings-tg-invite-{}", bot.bot_id),
-            None,
-            invite_label,
-            invite_look,
-            move |s: &mut State| {
-                s.run_telegram_personal(TelegramPersonalAction::Invite(bot_id.clone()));
-            },
-        )
-    };
-    actions = actions.child(invite_btn);
-
-    card.child(
-        row()
-            .w_full()
-            .gap(space::M)
-            .center_y()
-            .flex_wrap()
-            .child(
-                text(status_text)
-                    .font(theme.text(size::SMALL, 400.0))
-                    .color(theme.muted)
-                    .grow(1.0)
-                    .min_w(0.0),
-            )
-            .child(actions),
-    )
-}
-
-fn personal_bot_list(
-    theme: &Theme,
-    status: &PersonalTelegramStatus,
-    busy: bool,
-    copied_bot_id: Option<&str>,
-    phone: bool,
-) -> El {
-    let ready = status.state != "not_connected" && status.enabled;
-    let items: Vec<El> = if status.bots.is_empty() {
-        vec![
-            text("No personal bots yet. Create one in the Personal tab.")
-                .font(theme.text(size::SMALL, 400.0))
-                .color(theme.muted)
-                .wrap()
-                .w_full()
-                .px(space::L)
-                .py(space::M + 2.0),
-        ]
-    } else {
-        status
-            .bots
-            .iter()
-            .map(|bot| {
-                let copied = copied_bot_id == Some(bot.bot_id.as_str());
-                personal_bot_row(theme, bot, ready, busy, copied, phone)
-            })
-            .collect()
-    };
-    kit::settings_group(theme, "Who can chat", None, items)
-}
-
-fn voice_messages_line(theme: &Theme, state: &str) -> El {
-    let works = state == "ready";
-    let control = if works {
-        text("On")
-            .font(theme.text(size::SMALL, 400.0))
-            .color(theme.muted)
-    } else {
-        focusable(row(), theme)
-            .key("app-settings-tg-voice-setup")
-            .px(space::XS)
-            .py(space::XS)
-            .radius(radius::S)
-            .role("button")
-            .label("Set up speech recognition")
-            .hover(theme.accent.alpha(0.08))
-            .on_press(|s: &mut State| {
-                s.select_app_settings_section(SettingsSection::Speech);
-            })
-            .child(
-                text("Set up speech recognition")
-                    .font(theme.text(size::SMALL, 500.0))
-                    .color(theme.accent),
-            )
-    };
-    kit::settings_group(
-        theme,
-        "Voice messages",
-        None,
-        vec![kit::setting_row(
-            theme,
-            "Telegram bots",
-            Some(if works {
-                "Bots understand them."
-            } else {
-                "Not working: speech recognition is not set up."
-            }),
-            Some(control),
-        )],
-    )
-}
-
 pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
     let tg = &s.app_settings.telegram;
     let sys_data = tg.system_status.as_ref().map(|st| ViewData {
@@ -1132,14 +810,16 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
     });
     let sys_view = telegram_view(
         theme,
-        Variant::System,
-        phone,
-        sys_data.as_ref(),
-        tg.system_busy,
-        tg.system_failure.as_deref(),
-        tg.system_notice.as_deref(),
-        &tg.system_token,
-        None,
+        TelegramViewProps {
+            variant: Variant::System,
+            phone,
+            status: sys_data.as_ref(),
+            busy: tg.system_busy,
+            failure: tg.system_failure.as_deref(),
+            notice: tg.system_notice.as_deref(),
+            token: &tg.system_token,
+            children: None,
+        },
     );
 
     let per_data = tg.personal_status.as_ref().map(|st| ViewData {
@@ -1167,14 +847,16 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
         .child(el().w_full().h(1.0).fill(theme.hairline))
         .child(col().w_full().pt(space::XL).child(telegram_view(
             theme,
-            Variant::Personal,
-            phone,
-            per_data.as_ref(),
-            tg.personal_busy,
-            tg.personal_failure.as_deref(),
-            None,
-            &tg.personal_token,
-            per_list,
+            TelegramViewProps {
+                variant: Variant::Personal,
+                phone,
+                status: per_data.as_ref(),
+                busy: tg.personal_busy,
+                failure: tg.personal_failure.as_deref(),
+                notice: None,
+                token: &tg.personal_token,
+                children: per_list,
+            },
         )));
 
     let mut page = col()

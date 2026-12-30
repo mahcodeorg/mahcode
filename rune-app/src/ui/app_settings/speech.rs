@@ -172,26 +172,28 @@ fn submit_server(s: &mut State) {
     }
 }
 
-fn input_box(
-    theme: &Theme,
-    key: &str,
-    label: &str,
-    placeholder: &str,
-    value: &TextEdit,
+struct InputBox<'a> {
+    key: &'a str,
+    label: &'a str,
+    placeholder: &'a str,
+    value: &'a TextEdit,
     disabled: bool,
-    edit: impl Fn(&mut State) -> &mut TextEdit + 'static,
-    submit: impl Fn(&mut State) + Clone + 'static,
-) -> El {
-    let mut input = text_input(value, theme.text(size::UI, 400.0))
-        .key(key.to_owned())
-        .placeholder(placeholder, theme.faint)
-        .color(if disabled { theme.muted } else { theme.fg })
-        .label(label.to_owned())
+    edit: fn(&mut State) -> &mut TextEdit,
+    submit: fn(&mut State),
+}
+
+fn input_box(theme: &Theme, spec: InputBox<'_>) -> El {
+    let mut input = text_input(spec.value, theme.text(size::UI, 400.0))
+        .key(spec.key.to_owned())
+        .placeholder(spec.placeholder, theme.faint)
+        .color(if spec.disabled { theme.muted } else { theme.fg })
+        .label(spec.label.to_owned())
         .grow(1.0)
         .min_w(0.0);
-    if !disabled {
+    if !spec.disabled {
+        let submit = spec.submit;
         input = input
-            .on_edit(edit)
+            .on_edit(spec.edit)
             .on_submit(move |s: &mut State, _: &mut Tx| submit(s));
     }
     row()
@@ -203,7 +205,7 @@ fn input_box(
         .fill(theme.canvas)
         .border(
             1.0,
-            if value.focused && !disabled {
+            if spec.value.focused && !spec.disabled {
                 theme.accent
             } else {
                 theme.border
@@ -560,13 +562,15 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
             let empty = sp.path_input.text.trim().is_empty();
             let field = input_box(
                 theme,
-                "app-settings-speech-path-input",
-                "Path of a model file",
-                "Full path to a model file",
-                &sp.path_input,
-                false,
-                |s: &mut State| &mut s.app_settings.speech.path_input,
-                submit_path,
+                InputBox {
+                    key: "app-settings-speech-path-input",
+                    label: "Path of a model file",
+                    placeholder: "Full path to a model file",
+                    value: &sp.path_input,
+                    disabled: false,
+                    edit: |s: &mut State| &mut s.app_settings.speech.path_input,
+                    submit: submit_path,
+                },
             );
             let use_btn = if sp.busy || empty {
                 super::disabled_small_button(
@@ -625,23 +629,27 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
             )
             .child(input_box(
                 theme,
-                "app-settings-speech-server-url",
-                "Server address",
-                "http://127.0.0.1:8000",
-                &sp.server_url_input,
-                !manage,
-                |s: &mut State| &mut s.app_settings.speech.server_url_input,
-                submit_server,
+                InputBox {
+                    key: "app-settings-speech-server-url",
+                    label: "Server address",
+                    placeholder: "http://127.0.0.1:8000",
+                    value: &sp.server_url_input,
+                    disabled: !manage,
+                    edit: |s: &mut State| &mut s.app_settings.speech.server_url_input,
+                    submit: submit_server,
+                },
             ))
             .child(input_box(
                 theme,
-                "app-settings-speech-server-model",
-                "Model name",
-                "Model name",
-                &sp.server_model_input,
-                !manage,
-                |s: &mut State| &mut s.app_settings.speech.server_model_input,
-                submit_server,
+                InputBox {
+                    key: "app-settings-speech-server-model",
+                    label: "Model name",
+                    placeholder: "Model name",
+                    value: &sp.server_model_input,
+                    disabled: !manage,
+                    edit: |s: &mut State| &mut s.app_settings.speech.server_model_input,
+                    submit: submit_server,
+                },
             ));
         if manage {
             let save_btn = if sp.busy {
