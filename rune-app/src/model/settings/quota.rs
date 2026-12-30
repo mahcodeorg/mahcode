@@ -88,6 +88,7 @@ pub fn resolve_settings_providers(
                     id,
                     label,
                     status: "not_configured".to_owned(),
+                    ..Default::default()
                 }
             }
         })

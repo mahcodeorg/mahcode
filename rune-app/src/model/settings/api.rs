@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::types::{
     AutomationInput, AutomationPatch, BotAccess, FullAutomationInput, MailboxInput,
     ModelCatalogItem, PermissionInfo, PersonalTelegramStatus, QuotaWarmupSettings, Refusal,
-    SchedulePreview, UsageOverview,
+    RelayStatus, SchedulePreview, UsageHistory, UsageOverview, UsageProviderItem,
 };
 use crate::model::api::{self, Client};
 use crate::model::overview::types::{Automation, MailboxInfo, McpServer, ProjectRecord, Run};
@@ -559,6 +559,94 @@ pub fn load_usage_overview(source: &Source) -> Result<UsageOverview, Refusal> {
     match source {
         Source::Fixtures(dir) => fixture_read(dir, "usage", r#"{"providers":[]}"#),
         Source::Daemon(client) => call_json(client, "GET", "/api/usage", None, 10, "usage"),
+    }
+}
+
+pub fn refresh_usage_all(source: &Source) -> Result<UsageOverview, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, "usage", r#"{"providers":[]}"#),
+        Source::Daemon(client) => {
+            call_json(client, "POST", "/api/usage/refresh", None, 30, "usage")
+        }
+    }
+}
+
+pub fn refresh_usage_provider(
+    source: &Source,
+    provider: &str,
+) -> Result<UsageProviderItem, Refusal> {
+    match source {
+        Source::Fixtures(dir) => {
+            let overview = load_usage_overview(source)?;
+            overview
+                .providers
+                .into_iter()
+                .find(|p| p.id == provider)
+                .ok_or_else(|| {
+                    Refusal::unreached(format!(
+                        "provider '{provider}' missing in {}",
+                        dir.display()
+                    ))
+                })
+        }
+        Source::Daemon(client) => {
+            let path = format!("/api/usage/{}/refresh", encode(provider));
+            call_json(client, "POST", &path, None, 30, "usage")
+        }
+    }
+}
+
+pub fn load_usage_history(
+    source: &Source,
+    provider: &str,
+    window: &str,
+    since: Option<&str>,
+) -> Result<UsageHistory, Refusal> {
+    match source {
+        Source::Fixtures(dir) => {
+            let scoped = format!("usage-history_{provider}_{window}");
+            if dir.join(format!("{scoped}.json")).exists()
+                || dir.join(format!("{scoped}.error")).exists()
+            {
+                fixture_read(dir, &scoped, r#"{"points":[]}"#)
+            } else {
+                fixture_read(dir, "usage-history", r#"{"points":[]}"#)
+            }
+        }
+        Source::Daemon(client) => {
+            let mut path = format!(
+                "/api/usage/history?provider={}&window={}",
+                encode(provider),
+                encode(window)
+            );
+            if let Some(since) = since {
+                path.push_str("&since=");
+                path.push_str(&encode(since));
+            }
+            let (status, text) = request_json(client, "GET", &path, None, 10)?;
+            if status == 404 {
+                return Ok(UsageHistory::default());
+            }
+            if !(200..300).contains(&status) {
+                return Err(parse_refusal(status, &text));
+            }
+            serde_json::from_str(&text)
+                .map_err(|e| Refusal::unreached(format!("unexpected usage history response: {e}")))
+        }
+    }
+}
+
+pub fn load_relay_status(source: &Source) -> Result<RelayStatus, Refusal> {
+    match source {
+        Source::Fixtures(dir) => fixture_read(dir, "relay-status", r#"{"state":"disabled"}"#),
+        Source::Daemon(client) => call_json(
+            client,
+            "GET",
+            "/api/v1/relay/status",
+            None,
+            10,
+            "relay status",
+        ),
     }
 }
 

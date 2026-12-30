@@ -9,7 +9,7 @@ mod mcp;
 mod models;
 pub mod panels;
 mod permissions;
-mod quota;
+pub(in crate::ui) mod quota;
 mod utility;
 
 use std::cell::RefCell;
@@ -199,7 +199,7 @@ impl State {
         }
     }
 
-    fn put_ui_state(&mut self, patch: Value) {
+    pub(in crate::ui) fn put_ui_state(&mut self, patch: Value) {
         self.app_settings.ui_state_saving = true;
         self.app_settings.ui_state_error = None;
         self.preferences.send_global(Command::PutUiState {
@@ -281,12 +281,31 @@ impl State {
         self.set_overview_open(overview::Place::Beside, !self.app_prefs.right_panel_open);
     }
 
+    pub fn set_status_bar_visible(&mut self, visible: bool) {
+        self.sidebar.store.ui_state.prefs.panels.status_bar_visible = visible;
+        if visible {
+            self.preferences.send_global(Command::LoadRelayStatus);
+        } else {
+            self.close_status_bar_overlays();
+        }
+        self.put_ui_state(json!({ "prefs": { "panels": { "status_bar_visible": visible } } }));
+    }
+
+    pub fn toggle_status_bar_visible(&mut self) {
+        let next = !self.sidebar.store.ui_state.prefs.panels.status_bar_visible;
+        self.set_status_bar_visible(next);
+    }
+
+    pub fn toggle_status_bar_item(&mut self, id: &str) {
+        self.toggle_status_bar_item_from_menu(id);
+    }
+
     pub fn load_quota_settings(&mut self) {
         self.app_settings.usage_loading = true;
         self.app_settings.usage_error = None;
         self.app_settings.warmup_loading = true;
         self.app_settings.warmup_error = None;
-        self.preferences.send_global(Command::LoadUsageOverview);
+        self.load_usage_overview();
         self.preferences.send_global(Command::LoadQuotaWarmup);
         if !self.sidebar.store.ui_state_loaded && !self.app_settings.ui_state_loading {
             self.app_settings.ui_state_loading = true;

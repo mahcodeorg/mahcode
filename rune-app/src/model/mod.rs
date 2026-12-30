@@ -46,6 +46,7 @@ pub mod settings;
 pub mod sidebar;
 pub mod socket;
 pub mod source;
+pub mod status_bar;
 pub mod store;
 pub mod tool_label;
 #[cfg(test)]

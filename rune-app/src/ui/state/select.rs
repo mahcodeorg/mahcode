@@ -25,6 +25,9 @@ impl State {
             self.swap_draft(Some(&session_id));
         }
         self.managed = None;
+        if opened || was_managed {
+            self.close_status_bar_overlays();
+        }
         if opened {
             self.overview.list_open = false;
             self.overview.deleting = None;
@@ -99,6 +102,9 @@ impl State {
         // A panel over the chat would hide what was asked for.
         self.overview.set_open(overview::Place::Over, false);
         self.managed = Some(session_id.to_owned());
+        if switching {
+            self.close_status_bar_overlays();
+        }
         self.rail.reset();
         self.picker.open = false;
         self.composer_dragging = false;

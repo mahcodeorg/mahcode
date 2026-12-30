@@ -19,6 +19,7 @@ pub mod servers;
 pub mod sidebar;
 mod state;
 pub(crate) use state::Role;
+pub mod status_bar;
 pub mod time;
 pub mod transcript;
 pub mod viewer;
@@ -296,17 +297,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     )),
             );
         }
-        col().w_full().h_full().children(make_strip()).child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .children(sidebar_view)
-                .child(centre),
-        )
+        col()
+            .w_full()
+            .h_full()
+            .children(make_strip())
+            .child(
+                row()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .children(sidebar_view)
+                    .child(centre),
+            )
+            .children(status_bar::slot(s, width))
     };
     let mut root = root
         .child(body)
+        .children(status_bar::view(s, &theme, width))
         .children(overview::dialogs(s, &theme, width, height, reduced_motion))
         .children(preferences::view(s, &theme, width, height))
         .children(preferences::overlays(s, &theme, width, height))
@@ -370,6 +377,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(overlay) = viewer::view(s, &theme, width, height, cx.safe_area(), reduced_motion) {
         root = root.child(overlay);
     }
+    root = root.children(status_bar::overlays(s, &theme, width, height, narrow));
     root
 }
 

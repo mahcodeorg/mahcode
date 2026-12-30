@@ -45,6 +45,8 @@ pub fn view(icon_of: &'static Icon, size: f32, color: Color) -> El {
 }
 
 icons! {
+    REFRESH_CW = r#"<path d="M2 8a6 6 0 016-6 6.500 6.500 0 014.500 1.830L14 5.330M14 2v3.330h-3.330M14 8a6 6 0 01-6 6 6.500 6.500 0 01-4.500-1.830L2 10.670M5.330 10.670H2V14"/>"#;
+    SLIDERS_HORIZONTAL = r#"<path d="M14 2.670H9.330M6.670 2.670H2M14 8H8M5.330 8H2M14 13.330h-3.330M8 13.330H2M9.330 1.330v2.670M5.330 6.670v2.670M10.670 12v2.670"/>"#;
     REFRESH = r#"<path d="M13 8a5 5 0 11-1.5-3.6M13 2.5V5H10.500"/>"#;
     PANEL = r#"<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3V13"/>"#;
     SEARCH = r#"<circle cx="7" cy="7" r="4.200"/><path d="M10.200 10.200L13.500 13.500"/>"#;

@@ -265,17 +265,22 @@ impl State {
                     }
                 }
             }
-            Reply::UsageOverviewLoaded(result) => {
-                self.app_settings.usage_loading = false;
-                match result {
-                    Ok(overview) => {
-                        self.app_settings.usage_overview = Some(overview);
-                        self.app_settings.usage_error = None;
-                    }
-                    Err(err) => {
-                        self.app_settings.usage_error = Some(err.message);
-                    }
-                }
+            Reply::UsageOverviewLoaded { seq, result } => self.usage_overview_loaded(seq, result),
+            Reply::UsageRefreshedAll { seq, result } => self.usage_refreshed_all(seq, result),
+            Reply::UsageProviderRefreshed {
+                provider,
+                seq,
+                result,
+            } => self.usage_provider_refreshed(provider, seq, result),
+            Reply::UsageHistoryLoaded {
+                provider,
+                window,
+                days,
+                result,
+            } => self.usage_history_loaded(&provider, &window, days, result),
+            Reply::RelayStatusLoaded(result) => self.relay_status_loaded(result),
+            Reply::SessionProcessesLoaded { session_id, result } => {
+                self.session_processes_loaded(session_id, result)
             }
             Reply::QuotaWarmupLoaded(result) => {
                 self.app_settings.warmup_loading = false;
@@ -633,7 +638,12 @@ impl State {
                     | Reply::PrivateSet { .. }
                     | Reply::UiStateLoaded(_)
                     | Reply::UiStateSaved(_)
-                    | Reply::UsageOverviewLoaded(_)
+                    | Reply::UsageOverviewLoaded { .. }
+                    | Reply::UsageRefreshedAll { .. }
+                    | Reply::UsageProviderRefreshed { .. }
+                    | Reply::UsageHistoryLoaded { .. }
+                    | Reply::RelayStatusLoaded(_)
+                    | Reply::SessionProcessesLoaded { .. }
                     | Reply::QuotaWarmupLoaded(_)
                     | Reply::QuotaWarmupSaved(_)
                     | Reply::ModelsCatalogLoaded(_)

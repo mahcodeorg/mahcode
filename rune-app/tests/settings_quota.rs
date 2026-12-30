@@ -186,6 +186,7 @@ fn quota_helpers_match_web_behavior() {
             id: "claude".into(),
             label: "Claude".into(),
             status: "ok".into(),
+            ..Default::default()
         }],
     );
     assert_eq!(resolved.len(), 4);

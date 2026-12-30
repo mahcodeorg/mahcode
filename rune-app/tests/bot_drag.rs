@@ -241,7 +241,8 @@ fn a_long_list_scrolls_and_the_row_stays_under_the_pointer() {
     let (x, y1) = h.middle(2);
     let grab = y1 - h.row(2)[1];
     h.press(x, y1);
-    let low = SIZE.1 - 6.0;
+    // The status bar (24 px) now owns the bottom edge of the window; the list ends above it.
+    let low = SIZE.1 - 6.0 - 24.0;
     h.move_from(x, y1, low);
     let mut scrolled = 0.0;
     for _ in 0..90 {
@@ -272,6 +273,35 @@ fn a_long_list_scrolls_and_the_row_stays_under_the_pointer() {
         h.row(2)
     );
     assert!(h.order()[10..].contains(&2), "{:?}", h.order());
+}
+
+#[test]
+fn a_drag_with_the_pointer_over_the_status_bar_still_scrolls_and_goes_under_it() {
+    let mut h = harness(24);
+    let top_before = h.row(2)[1];
+    let (x, y1) = h.middle(2);
+    h.press(x, y1);
+    // The window's last 6 px are the status bar's now.
+    let low = SIZE.1 - 6.0;
+    h.move_from(x, y1, low);
+    let bar_top = SIZE.1 - 24.0;
+    let mut scrolled = 0.0;
+    for _ in 0..90 {
+        h.run(1);
+        scrolled = top_before - h.row(3)[1];
+        let lifted = h.row(2);
+        // The row follows the pointer into the bar's strip, but only under it: the bar is
+        // drawn after the window's body and keeps its place.
+        assert!(
+            lifted[1] < bar_top,
+            "the row {lifted:?} is below the bar at {bar_top}"
+        );
+        assert_eq!(h.rect("status-bar")[1], bar_top);
+    }
+    assert!(scrolled > 300.0, "scrolled {scrolled}");
+    h.move_from(x, low, 300.0);
+    h.release(x, 300.0);
+    h.run(40);
 }
 
 #[test]

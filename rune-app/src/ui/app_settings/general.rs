@@ -1,15 +1,56 @@
 //! General settings page, matching `GeneralSection.tsx`.
 
-use rune::{El, col, text};
+use rune::{El, col, row, text};
 
+use crate::model::status_bar::{STATUS_BAR_ITEMS, is_item_visible};
 use crate::ui::State;
-use crate::ui::kit::{self, Segment, Theme, size, space};
+use crate::ui::kit::{self, Segment, Theme, Tone, size, space};
 
 fn mod_enter_label() -> &'static str {
     if cfg!(target_os = "macos") {
         "Cmd+Enter"
     } else {
         "Ctrl+Enter"
+    }
+}
+
+fn switch_row(
+    theme: &Theme,
+    phone: bool,
+    key: &str,
+    title: &str,
+    hint: Option<&str>,
+    checked: bool,
+    on_press: impl Fn(&mut State) + Clone + 'static,
+) -> El {
+    let toggle = kit::switch(theme, key, title, checked, false, on_press);
+    if phone {
+        let mut label_col = col().grow(1.0).min_w(0.0).gap(space::HAIR).child(
+            text(title.to_owned())
+                .font(theme.text(size::CARD, 500.0))
+                .color(theme.fg)
+                .wrap()
+                .w_full(),
+        );
+        if let Some(hint) = hint {
+            label_col = label_col.child(
+                text(hint.to_owned())
+                    .font(theme.text(size::SMALL, 400.0))
+                    .color(theme.muted)
+                    .wrap()
+                    .w_full(),
+            );
+        }
+        row()
+            .w_full()
+            .px(space::L)
+            .py(space::M + 2.0)
+            .gap(space::M)
+            .center_y()
+            .child(label_col)
+            .child(toggle)
+    } else {
+        kit::setting_row(theme, title, hint, Some(toggle))
     }
 }
 
@@ -63,8 +104,44 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
 
     let input_box = kit::settings_group(theme, "Input Box", None, vec![send_row]);
 
-    // First steps ("Set up mahcode") and Status bar toggles are left out until the setup wizard
-    // and bottom status bar exist in this app (no dead buttons).
+    let panels = &s.sidebar.store.ui_state.prefs.panels;
+    let mut status_rows = vec![switch_row(
+        theme,
+        phone,
+        "app-settings-status-bar-visible",
+        "Show status bar",
+        Some("The strip along the bottom with host, quota and git info."),
+        panels.status_bar_visible,
+        State::toggle_status_bar_visible,
+    )];
+    if panels.status_bar_visible {
+        for item in STATUS_BAR_ITEMS {
+            let id = item.id;
+            status_rows.push(switch_row(
+                theme,
+                phone,
+                &format!("app-settings-status-bar-item-{id}"),
+                item.label,
+                None,
+                is_item_visible(&panels.status_bar_hidden, id),
+                move |st: &mut State| st.toggle_status_bar_item(id),
+            ));
+        }
+    }
+    // Before the daemon's UI state has arrived a switch would write to a document that is not
+    // there, so, as in the web, there is only a notice.
+    let status_bar_group = if s.sidebar.store.ui_state_loaded {
+        kit::settings_group(theme, "Status bar", None, status_rows)
+    } else {
+        kit::notice(
+            theme,
+            "app-settings-status-bar-notice",
+            Tone::Accent,
+            "Status bar options are synced from the daemon and appear once connected.",
+        )
+    };
+
+    // First steps ("Set up mahcode") stays left out until the setup wizard exists (no dead button).
     col()
         .w_full()
         .gap(space::XL)
@@ -75,4 +152,5 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
             !phone,
         ))
         .child(input_box)
+        .child(status_bar_group)
 }

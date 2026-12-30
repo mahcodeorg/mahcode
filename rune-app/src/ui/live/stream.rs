@@ -213,6 +213,7 @@ impl State {
                 process,
             } => {
                 let pid = process.id.clone();
+                self.note_process(&session_id, &pid, process.status == "running");
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     if chat.loading_processes {
                         chat.processes_stale = true;
@@ -238,6 +239,7 @@ impl State {
                 process,
             } => {
                 let pid = process.id.clone();
+                self.note_process(&session_id, &pid, false);
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     if chat.loading_processes {
                         chat.processes_stale = true;

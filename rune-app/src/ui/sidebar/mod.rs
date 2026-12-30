@@ -174,6 +174,7 @@ impl State {
             _ => overview_api::Data::Sessions(Vec::new()),
         });
         self.apply_overview(Message::Fetched(overview_api::Want::Sessions, result));
+        self.seed_running_processes();
     }
 
     /// Opens what was pressed in the sidebar. A session the selected bot does not run has nothing

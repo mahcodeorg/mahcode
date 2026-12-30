@@ -263,24 +263,95 @@ pub struct PersonalTelegramStatus {
     pub bots: Vec<PersonalTelegramBot>,
 }
 
-/// One provider item from `GET /api/usage`.
+/// Single quota window (e.g. `5h`, `weekly`) within a provider group (`GET /api/usage`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct UsageWindow {
+    #[serde(deserialize_with = "nullable")]
+    pub id: String,
+    #[serde(deserialize_with = "nullable")]
+    pub label: String,
+    #[serde(deserialize_with = "nullable")]
+    pub used_fraction: f64,
+    pub resets_at: Option<String>,
+    pub multiplier: Option<String>,
+}
+
+/// Named group of quota windows for a provider (`GET /api/usage`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct UsageGroup {
+    #[serde(deserialize_with = "nullable")]
+    pub label: String,
+    #[serde(deserialize_with = "nullable")]
+    pub windows: Vec<UsageWindow>,
+}
+
+/// Headline window reference shown on the provider row/strip (`GET /api/usage`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct UsageHeadline {
+    #[serde(deserialize_with = "nullable")]
+    pub group: String,
+    #[serde(deserialize_with = "nullable")]
+    pub window_id: String,
+}
+
+/// One provider item from `GET /api/usage`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct UsageProviderItem {
     #[serde(deserialize_with = "nullable")]
     pub id: String,
     #[serde(deserialize_with = "nullable")]
     pub label: String,
+    pub plan: Option<String>,
     #[serde(deserialize_with = "nullable")]
     pub status: String,
+    pub message: Option<String>,
+    pub fetched_at: Option<String>,
+    #[serde(deserialize_with = "nullable")]
+    pub can_refresh: bool,
+    #[serde(deserialize_with = "nullable")]
+    pub groups: Vec<UsageGroup>,
+    pub headline: Option<UsageHeadline>,
 }
 
-/// Response of `GET /api/usage`.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+/// Response of `GET /api/usage` and `POST /api/usage/refresh`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct UsageOverview {
     #[serde(deserialize_with = "nullable")]
     pub providers: Vec<UsageProviderItem>,
+}
+
+/// Single time-series sample in `GET /api/usage/history`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct UsageHistoryPoint {
+    #[serde(deserialize_with = "nullable")]
+    pub t: String,
+    #[serde(deserialize_with = "nullable")]
+    pub used_fraction: f64,
+}
+
+/// Response of `GET /api/usage/history`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct UsageHistory {
+    #[serde(deserialize_with = "nullable")]
+    pub points: Vec<UsageHistoryPoint>,
+}
+
+/// Response of `GET /api/v1/relay/status`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct RelayStatus {
+    #[serde(deserialize_with = "nullable")]
+    pub state: String,
+    pub relay_url: Option<String>,
+    pub machine_name: Option<String>,
+    pub last_error: Option<String>,
 }
 
 /// `GET` / `PUT /api/antigravity/quota-warmup`.
@@ -404,7 +475,29 @@ pub enum Command {
         base_revision: u64,
         patch: Value,
     },
-    LoadUsageOverview,
+    /// `seq`, `days` and `epoch` come back unchanged in the reply: the status bar drops a reply
+    /// that no longer matches what it asked for last.
+    LoadUsageOverview {
+        seq: u64,
+    },
+    RefreshUsageAll {
+        seq: u64,
+    },
+    RefreshUsageProvider {
+        provider: String,
+        seq: u64,
+    },
+    LoadUsageHistory {
+        provider: String,
+        window: String,
+        days: u32,
+        since: Option<String>,
+    },
+    LoadRelayStatus,
+    /// Which background processes of one session are running, for the status bar count.
+    LoadSessionProcesses {
+        session_id: String,
+    },
     LoadQuotaWarmup,
     SaveQuotaWarmup(QuotaWarmupSettings),
     LoadModelsCatalog,
@@ -542,7 +635,31 @@ pub enum Reply {
     },
     UiStateLoaded(Result<UiState, Refusal>),
     UiStateSaved(Result<UiState, Refusal>),
-    UsageOverviewLoaded(Result<UsageOverview, Refusal>),
+    UsageOverviewLoaded {
+        seq: u64,
+        result: Result<UsageOverview, Refusal>,
+    },
+    UsageRefreshedAll {
+        seq: u64,
+        result: Result<UsageOverview, Refusal>,
+    },
+    UsageProviderRefreshed {
+        provider: String,
+        seq: u64,
+        result: Result<UsageProviderItem, Refusal>,
+    },
+    UsageHistoryLoaded {
+        provider: String,
+        window: String,
+        days: u32,
+        result: Result<UsageHistory, Refusal>,
+    },
+    RelayStatusLoaded(Result<RelayStatus, Refusal>),
+    SessionProcessesLoaded {
+        session_id: String,
+        /// The ids of the processes that are running.
+        result: Result<Vec<String>, String>,
+    },
     QuotaWarmupLoaded(Result<QuotaWarmupSettings, Refusal>),
     QuotaWarmupSaved(Result<QuotaWarmupSettings, Refusal>),
     ModelsCatalogLoaded(Result<Vec<ModelCatalogItem>, Refusal>),

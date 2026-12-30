@@ -79,7 +79,7 @@ fn antigravity_pixels() -> Option<&'static Pixels> {
         .as_ref()
 }
 
-fn provider_mark(theme: &Theme, id: &str, label: &str) -> El {
+pub(in crate::ui) fn provider_mark(theme: &Theme, id: &str, label: &str) -> El {
     let boxed = row()
         .key(format!("app-settings-usage-mark-{id}"))
         .size(16.0, 16.0)

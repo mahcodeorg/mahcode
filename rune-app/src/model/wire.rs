@@ -372,6 +372,11 @@ pub enum Event {
     ReflectionStarted {},
     /// A long-term memory reflection run ended; its runs and memories are read again.
     ReflectionFinished {},
+    /// A provider's usage snapshot was refreshed.
+    UsageUpdated {
+        #[serde(default)]
+        provider: String,
+    },
     #[serde(other)]
     Other,
 }

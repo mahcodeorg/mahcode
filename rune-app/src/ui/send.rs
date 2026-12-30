@@ -297,6 +297,7 @@ impl State {
         }
         if focused {
             self.mark_read_if_unread();
+            self.status_bar_refocused();
         }
     }
 

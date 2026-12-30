@@ -98,6 +98,38 @@ pub fn status_text_for(status: RowStatus, auth: AuthState, relay: bool) -> &'sta
     }
 }
 
+/// How many servers there are and how many of them are connected, without building the rows
+/// (the status bar asks on every frame).
+pub fn server_counts(state: &State) -> (usize, usize) {
+    let mut reachable = 0;
+    let mut total = 0;
+    if state.active_server_id.is_none() && !state.source_name.is_empty() {
+        total += 1;
+        reachable += usize::from(
+            row_status(true, state.auth, state.online, None, false) == RowStatus::Connected,
+        );
+    }
+    for server in &state.servers.servers {
+        let active = state.active_server_id.as_deref() == Some(server.id.as_str());
+        let auth = if active { state.auth } else { AuthState::Ok };
+        let missing_credentials = server.has_token
+            && !server.remember_token
+            && !state.session_tokens.contains_key(&server.id);
+        let relay = server.is_relay();
+        let probe = if active || relay {
+            None
+        } else {
+            state.probes.get(&server.id).copied()
+        };
+        total += 1;
+        reachable += usize::from(
+            row_status(active, auth, state.online, probe, missing_credentials)
+                == RowStatus::Connected,
+        );
+    }
+    (reachable, total)
+}
+
 /// Builds the ordered list of server rows from `state`.
 ///
 /// When running against an ephemeral `--url` / `MAHCODE_URL` (`active_server_id` is `None`),

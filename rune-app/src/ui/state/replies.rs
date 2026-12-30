@@ -268,6 +268,15 @@ impl State {
                 session_id,
                 processes,
             } => {
+                if let Ok(list) = &processes {
+                    self.note_process_snapshot(
+                        &session_id,
+                        list.iter()
+                            .filter(|p| p.status == "running")
+                            .map(|p| p.id.clone())
+                            .collect(),
+                    );
+                }
                 let refetch = if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.loading_processes = false;
                     let requested_at = chat.processes_requested_at_ms.take();

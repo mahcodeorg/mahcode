@@ -22,7 +22,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 
 - [ ] **L1. Frame:** item 7 (rail with Auto, Memory, Settings), the header bar (`HeaderBar`: title, buttons for the left menu and the right side) and the phone drawer (item 31). Settings can be reached with one click from every screen. Controls whose target does not exist yet stay out.
 - [ ] **L2. Left menu:** compare every row, header and space with `WorkspaceSidebarPane.tsx` and `sidebar/*`; footer (`SidebarFooter.tsx`), width by dragging (part of item 22), pinned strip (part of item 23).
-- [ ] **L3. Status bar** (item 17).
+- [x] **L3. Status bar** (item 17). Left out: "Manage accounts · coming soon" (a disabled entry in the web), and the per-provider quota chips the web shows for a daemon without `/api/usage` (the app shows no strip then). The bar floats pinned over a 24 px slot, so a change in it does not lay out the window again, by construction. That is not measured: Rune has no layout counter, and its paint damage is per draw batch (a bar change damages the lower half of the window, not the whole), so `tests/status_bar_live.rs` only checks that a bar change is no whole-window repaint and leaves the top alone. Counts of background processes of chats nobody watches are corrected on a session status event, on focus and on reconnect; a process that ends while its session stays idle and unwatched is only seen then.
 - [ ] **L4. Tabs and split view, right panel** (items 28 and 29): moved up from P4, a short plan first.
 
 ## P2: the left side and the daily tools
@@ -37,7 +37,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [ ] **14. Earlier messages with the arrow keys** in the message box. Web: `promptHistory.ts`.
 - [ ] **15. Permission mode** of a session in the message box. Web: `PermissionModePicker.tsx`.
 - [ ] **16. Settings:** Telegram, Speech recognition, Devices & relay, Server.
-- [ ] **17. Status bar** with its settings, usage strip and popover with history. Web: `layout/ShellStatusBar.tsx`, `shell/*`, `usage/*`.
+- [x] **17. Status bar** with its settings, usage strip and popover with history. Web: `layout/ShellStatusBar.tsx`, `shell/*`, `usage/*`.
 
 ## P3: sessions in depth
 
