@@ -15,6 +15,7 @@ use crate::model::picker::base_id;
 use crate::model::types::Model;
 
 const SLIDER_WIDTH: f32 = 240.0;
+const CARD_MIN: f32 = 224.0;
 const COMMANDS_NOTE: &str = "With commands allowed, the file limits cannot hold.";
 const LOCK_HELP: &str = "It reaches only its own folder and the ones you allow, whoever asks. Only you can change that.";
 const UNLOCK_WARNING: &str = "Unlocked, this bot can read and change any file you can. Anyone who can message it can ask it to.";
@@ -492,8 +493,9 @@ pub(super) fn utility(s: &State, theme: &Theme, form: &BotDialog) -> Option<El> 
         }
         let mut card = col()
             .grow(1.0)
+            // The web's 14rem: a narrower dialog stacks the two cards.
             .w(220.0)
-            .min_w(0.0)
+            .min_w(CARD_MIN)
             .radius(radius::L)
             .border(
                 1.0,

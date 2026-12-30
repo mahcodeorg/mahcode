@@ -8,14 +8,16 @@ use crate::model::sidebar::types::Project;
 
 const SELECT_KEY: &str = "bots-empty-project";
 const SELECT_WIDTH: f32 = 200.0;
+/// The web's `py-10`: the note sits near the top of the list.
+const TOP_PADDING: f32 = 40.0;
 
 fn frame(theme: &Theme, title: &str, hint: &str) -> El {
     col()
         .w_full()
-        .h_full()
-        .center()
+        .items_center()
         .gap(space::M)
         .px(space::L)
+        .py(TOP_PADDING)
         .child(
             row()
                 .size(36.0, 36.0)
