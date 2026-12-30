@@ -124,8 +124,11 @@ fn context(theme: &Theme, data: &Data) -> El {
                 .w_full()
                 .center_y()
                 .child(
-                    words(theme, format!("{used} / {window}"), theme.fg, size::UI)
-                        .key("telemetry-used"),
+                    row()
+                        .key("telemetry-used")
+                        .center_y()
+                        .child(words(theme, used, theme.fg, size::UI))
+                        .child(words(theme, format!(" / {window}"), theme.muted, size::UI)),
                 )
                 .child(el().grow(1.0))
                 .child(words(theme, share, theme.muted, size::SMALL).key("telemetry-share")),
@@ -207,16 +210,19 @@ fn compaction(s: &State, theme: &Theme, data: &Data, reduced_motion: bool) -> El
             body = body.child(fact(theme, "Configured", group_digits(set)));
         }
         let model = settings.and_then(|c| c.model.clone());
+        let model_value = match model {
+            Some(id) => text(id)
+                .font(theme.mono(size::SMALL))
+                .color(theme.fg)
+                .truncate(),
+            None => words(theme, "session model", theme.muted, size::SMALL).truncate(),
+        };
         body.child(fact(
             theme,
             "Model cap",
             t.model_cap.map_or("unavailable".to_owned(), group_digits),
         ))
-        .child(fact(
-            theme,
-            "Model",
-            model.unwrap_or_else(|| "session model".to_owned()),
-        ))
+        .child(line(theme, "Model", model_value))
         .child(fact(
             theme,
             "Instructions",
@@ -332,10 +338,13 @@ fn session(theme: &Theme, data: &Data) -> El {
     let mut body = col()
         .w_full()
         .child(line(theme, "Status", status))
-        .child(fact(
+        .child(line(
             theme,
             "Model",
-            data.model.clone().unwrap_or_else(|| "default".to_owned()),
+            text(data.model.clone().unwrap_or_else(|| "default".to_owned()))
+                .font(theme.mono(size::SMALL))
+                .color(theme.fg)
+                .truncate(),
         ));
     if !data.agent.is_empty() {
         body = body.child(fact(theme, "Agent", data.agent.clone()));
@@ -436,7 +445,13 @@ fn panel(s: &State, theme: &Theme, session_id: &str, reduced_motion: bool) -> El
 }
 
 /// The phone's bottom sheet, put after the chat.
-pub fn sheet(s: &State, theme: &Theme, window_height: f32, reduced_motion: bool) -> Option<El> {
+pub fn sheet(
+    s: &State,
+    theme: &Theme,
+    window_height: f32,
+    strip_h: f32,
+    reduced_motion: bool,
+) -> Option<El> {
     if !s.telemetry.sheet.is_mounted() {
         return None;
     }
@@ -448,6 +463,7 @@ pub fn sheet(s: &State, theme: &Theme, window_height: f32, reduced_motion: bool)
         theme,
         "telemetry-sheet",
         "Session telemetry",
+        strip_h,
         content,
         |s: &mut State| s.telemetry.close(),
         move |s: &mut State, drag, tx| s.telemetry.sheet.on_drag(drag, tx, reduced_motion),

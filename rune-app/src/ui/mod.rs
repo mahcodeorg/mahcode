@@ -325,6 +325,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     &theme,
                     "overview-sheet",
                     "Bot overview",
+                    strip_h,
                     panel,
                     |s: &mut State| s.overview.sheet.close_now(),
                     move |s: &mut State, drag, tx| {
@@ -333,7 +334,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 )
             });
         let telemetry_sheet = (s.active_page == ActivePage::Chat)
-            .then(|| telemetry::sheet(s, &theme, height, reduced_motion))
+            .then(|| telemetry::sheet(s, &theme, height, strip_h, reduced_motion))
             .flatten();
         let content = col()
             .w_full()
@@ -353,11 +354,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 } else {
                     chat
                 }
-            })
-            .children(overview_sheet)
-            .children(telemetry_sheet);
-        // The left menu, over the whole window while it is open or moving: from the top edge
-        // down, the Mac's strip included; its own content starts below the window buttons.
+            });
+        // The left menu and bottom sheets cover the whole window while open or moving: from the
+        // top edge down, the Mac's strip and horizontal safe-area insets included.
         let menu = s
             .drawer
             .is_mounted()
@@ -367,6 +366,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .h_full()
             .children(make_strip())
             .child(content)
+            .children(overview_sheet)
+            .children(telemetry_sheet)
             .children(menu.and_then(|menu| {
                 frame::drawer::layer(s, &theme, width, strip_h.max(safe_top), menu)
             }))

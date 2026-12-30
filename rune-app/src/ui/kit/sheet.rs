@@ -240,6 +240,7 @@ pub fn view<S: 'static>(
     theme: &Theme,
     key: &str,
     label: &str,
+    strip_h: f32,
     content: El,
     on_close: fn(&mut S),
     on_drag: impl Fn(&mut S, &mut Drag, &mut Tx) + 'static,
@@ -251,28 +252,37 @@ pub fn view<S: 'static>(
         (None, Some(s)) => Some(s),
         _ => None,
     };
-    let backdrop_el = el()
+    let mut backdrop_el = el()
         .key(format!("{key}-backdrop"))
         .absolute(0.0, 0.0)
         .w_full()
-        .h_full()
-        .on_press(on_close);
+        .h_full();
+    if strip_h <= 0.0 {
+        backdrop_el = backdrop_el.on_press(on_close);
+    }
     let backdrop_el = match settling {
         Some(s) => backdrop_el.live_fill(&s.dim),
         None => backdrop_el.live_fill(&state.dim),
     };
+    // Keep the Mac titlebar strip free of a press target so the window buttons stay usable.
+    let backdrop_hit = (strip_h > 0.0).then(|| {
+        el().key(format!("{key}-backdrop-hit"))
+            .pin(Some(0.0), Some(strip_h), Some(0.0), Some(0.0))
+            .on_press(on_close)
+    });
     let bottom_pad = if theme.insets.keyboard == 0.0 {
         theme.insets.bottom
     } else {
         0.0
     };
-    let sheet = col()
+    let mut sheet = col()
         .key(key.to_owned())
         .w_full()
         .min_h(0.0)
         .shrink_by(0.0)
+        .pl(theme.insets.left)
+        .pr(theme.insets.right)
         .pb(bottom_pad)
-        .radius(16.0)
         .fill(theme.panel)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.border.alpha(0.6))
         .role("dialog")
@@ -283,6 +293,7 @@ pub fn view<S: 'static>(
         .on_drag(on_drag)
         .child(grabber(theme, key))
         .child(content);
+    sheet.vis.set_radii([16.0, 16.0, 0.0, 0.0]);
     let sheet = match settling {
         Some(s) => sheet.live_offset(&s.offset),
         None => sheet.live_offset(&state.offset),
@@ -295,6 +306,7 @@ pub fn view<S: 'static>(
             .h_full()
             .pb(theme.insets.keyboard)
             .child(backdrop_el)
+            .children(backdrop_hit)
             .child(el().grow(1.0).min_h(0.0))
             .child(sheet),
     )

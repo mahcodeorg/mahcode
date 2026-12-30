@@ -160,7 +160,19 @@ fn a_phone_has_the_ring_at_the_far_right_and_opens_the_sheet() {
     let sheet = h.rect("telemetry-sheet");
     assert!(sheet[1] > 0.0 && sheet[2] == PHONE.0);
     assert!(h.rt.find("telemetry-popover").is_none());
-    assert_eq!(h.text("telemetry-used"), "42,000 / 200,000");
+    let used_text: String = {
+        let all = h.rt.elements();
+        let parent = all
+            .iter()
+            .find(|e| e.key.as_deref() == Some("telemetry-used"))
+            .expect("telemetry-used");
+        let prefix = format!("{}/", parent.path);
+        all.iter()
+            .filter(|e| e.path.starts_with(&prefix))
+            .filter_map(|e| e.text.as_deref())
+            .collect()
+    };
+    assert_eq!(used_text, "42,000 / 200,000");
     assert_eq!(h.text("telemetry-share"), "21.0%");
     assert_eq!(h.text("telemetry-input"), "42,000");
     assert_eq!(h.text("telemetry-output"), "1,200");
@@ -623,5 +635,71 @@ fn refresh_telemetry_quota_falls_back_to_default_model_and_loading_has_no_layers
     assert!(
         !h.rt.has_layer_effects_in_chunks(),
         "telemetry sheet has no layers while quota is loading"
+    );
+}
+
+#[test]
+fn telemetry_panel_text_details() {
+    let mut h = chat("tel_text_details", PHONE);
+    h.tap("telemetry-chip");
+    let theme = mahcode_app::ui::kit::Theme::new(true);
+    let all = h.rt.elements();
+
+    let used_el = all
+        .iter()
+        .find(|e| e.text.as_deref() == Some("42,000"))
+        .expect("used figure");
+    let window_el = all
+        .iter()
+        .find(|e| e.text.as_deref() == Some(" / 200,000"))
+        .expect("window figure");
+    assert_eq!(used_el.text_color, Some(theme.fg));
+    assert_eq!(window_el.text_color, Some(theme.muted));
+
+    let session_model = all
+        .iter()
+        .find(|e| e.text.as_deref() == Some("session model"))
+        .expect("session model placeholder");
+    assert_eq!(session_model.text_color, Some(theme.muted));
+
+    let regular_family = session_model
+        .text_style
+        .as_ref()
+        .and_then(|s| s.family.clone());
+    let session_id = all
+        .iter()
+        .filter(|e| e.key.as_deref() == Some("telemetry-model"))
+        .nth(1)
+        .expect("session model id");
+    let session_style = session_id.text_style.as_ref().expect("session model style");
+    assert_eq!(session_style.size, 12.0, "session model id must be 12px");
+    assert!(
+        session_style.family.is_some() && session_style.family != regular_family,
+        "session model id must be mono, got {:?}",
+        session_style.family
+    );
+
+    event(
+        &mut h,
+        r#"{"kind":"event","type":"project_compaction_settings","session_id":"s1",
+        "model":"anthropic/claude-haiku-4","context_limit":null,"session_model_context_window":200000,
+        "custom_prompt":false,"settings_valid":true}"#,
+    );
+    let compaction_id =
+        h.rt.elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some("anthropic/claude-haiku-4"))
+            .expect("compaction model id");
+    let compaction_style = compaction_id
+        .text_style
+        .as_ref()
+        .expect("compaction model style");
+    assert_eq!(
+        compaction_style.size, 12.0,
+        "compaction model id must be 12px"
+    );
+    assert_eq!(
+        compaction_style.family, session_style.family,
+        "compaction model id must be mono when set"
     );
 }

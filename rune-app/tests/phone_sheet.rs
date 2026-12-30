@@ -280,3 +280,154 @@ fn a_wide_window_has_no_sheet() {
     assert!(h.shows("overview-b1"), "the card, not a sheet");
     assert!(h.rt.find("overview-sheet").is_none());
 }
+
+#[test]
+fn sheet_backdrop_covers_mac_strip_and_phone_insets() {
+    // Mac strip (drag_regions: true) at phone width: backdrop starts at y = 0 and covers full width,
+    // while traffic lights stay free of drawn controls.
+    let source = frame_support::fixtures("ps_mac_strip", "avatar:201");
+    let (send, requests) = std::sync::mpsc::channel();
+    let mut state = mahcode_app::ui::State::new(source.name(), send);
+    state.retry();
+    mahcode_app::loader::serve_pending(&mut state, &requests, &source);
+    mahcode_app::model::sidebar::worker::fetch_all_sync(&source, |want, result| {
+        state.apply_sidebar(&want, result);
+    });
+    state.sidebar.seed_collapsed();
+    state.select("b1");
+    mahcode_app::loader::serve_pending(&mut state, &requests, &source);
+    let mut spec = rune::AppSpec::without_init("test", (390.0, 844.0), mahcode_app::ui::view);
+    spec.poll = Some(mahcode_app::ui::poll);
+    let mut rt = rune::App::new(spec)
+        .chrome(rune::Chrome {
+            drag_regions: true,
+            ..rune::Chrome::DEFAULT
+        })
+        .init(move || state)
+        .headless_runtime((390.0, 844.0), rune::Env::new(true, 1.0));
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
+    let lights = rt
+        .core()
+        .headless_chrome_current()
+        .traffic_light_rects_in(390.0, false)
+        .expect("headless macOS chrome models traffic lights");
+    let light_box = {
+        let m = 4.0;
+        let l = lights.iter().map(|r| r[0]).fold(f32::INFINITY, f32::min) - m;
+        let t = lights.iter().map(|r| r[1]).fold(f32::INFINITY, f32::min) - m;
+        let r = lights
+            .iter()
+            .map(|r| r[0] + r[2])
+            .fold(f32::NEG_INFINITY, f32::max)
+            + m;
+        let b = lights
+            .iter()
+            .map(|r| r[1] + r[3])
+            .fold(f32::NEG_INFINITY, f32::max)
+            + m;
+        [l, t, r, b]
+    };
+    for (open_fn, backdrop_key) in [
+        (
+            (|s: &mut mahcode_app::ui::State| s.overview.sheet.open())
+                as fn(&mut mahcode_app::ui::State),
+            "overview-sheet-backdrop",
+        ),
+        (
+            (|s: &mut mahcode_app::ui::State| s.toggle_telemetry())
+                as fn(&mut mahcode_app::ui::State),
+            "telemetry-sheet-backdrop",
+        ),
+    ] {
+        rt.update(|s, _| open_fn(s));
+        for _ in 0..90 {
+            rt.frame(1.0 / 60.0);
+        }
+        let bd = rt.presented(backdrop_key).expect(backdrop_key).0;
+        assert_eq!(bd, [0.0, 0.0, 390.0, 844.0], "{backdrop_key} on Mac strip");
+        let hits: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                let drawn = e.text.is_some() || matches!(e.role, "icon" | "button" | "textbox");
+                let v = e.visible;
+                drawn
+                    && e.opacity > 0.01
+                    && v[2] > 0.0
+                    && v[3] > 0.0
+                    && v[0] < light_box[2]
+                    && v[0] + v[2] > light_box[0]
+                    && v[1] < light_box[3]
+                    && v[1] + v[3] > light_box[1]
+            })
+            .map(|e| e.path)
+            .collect();
+        assert!(
+            hits.is_empty(),
+            "{backdrop_key}: traffic lights covered: {hits:?}"
+        );
+        rt.update(|s, _| {
+            s.overview.sheet.close_now();
+            s.telemetry.close();
+        });
+        for _ in 0..90 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    // Phone top inset (59) + left/right insets (20): backdrop covers full 0..390 x 0..844.
+    let mut h = open_chat("ps_phone_insets");
+    h.rt.set_safe_area([59.0, 20.0, 34.0, 20.0]);
+    h.rt.frame(0.0);
+    for (trigger, sheet_key, backdrop_key) in [
+        (
+            "overview-toggle",
+            "overview-sheet",
+            "overview-sheet-backdrop",
+        ),
+        (
+            "telemetry-chip",
+            "telemetry-sheet",
+            "telemetry-sheet-backdrop",
+        ),
+    ] {
+        h.tap(trigger);
+        let bd = h.rect(backdrop_key);
+        let sh = h.rect(sheet_key);
+        assert_eq!(bd, [0.0, 0.0, 390.0, 844.0], "{backdrop_key} phone insets");
+        assert_eq!(sh[0], 0.0, "{sheet_key} starts at x = 0");
+        assert_eq!(sh[2], 390.0, "{sheet_key} spans full width");
+        h.key(Key::Escape);
+    }
+}
+
+#[test]
+fn sheet_bottom_corners_are_square_at_bottom_and_on_keyboard() {
+    let mut h = open_chat("ps_square_bottom");
+    for (trigger, sheet_key) in [
+        ("overview-toggle", "overview-sheet"),
+        ("telemetry-chip", "telemetry-sheet"),
+    ] {
+        h.tap(trigger);
+        for kb in [0.0, 300.0] {
+            h.rt.set_keyboard_inset(kb);
+            h.rt.frame(0.016);
+            assert!(h.rt.layer_masks().is_empty(), "no layers on {sheet_key}");
+            let sh = h.rect(sheet_key);
+            let inst =
+                h.rt.instances()
+                    .into_iter()
+                    .find(|i| (0..4).all(|k| (i.rect[k] - sh[k]).abs() < 1.0))
+                    .unwrap_or_else(|| panic!("{sheet_key} instance missing for {sh:?}"));
+            assert_eq!(
+                inst.radii,
+                [16.0, 16.0, 0.0, 0.0],
+                "{sheet_key} at kb={kb} must round only top corners"
+            );
+        }
+        h.rt.set_keyboard_inset(0.0);
+        h.key(Key::Escape);
+    }
+}
