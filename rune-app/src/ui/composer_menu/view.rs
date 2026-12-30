@@ -26,9 +26,7 @@ pub fn view(
             (!narrow).then_some("↑↓ navigate · Tab complete · Enter run · Esc close"),
         )
     } else if mentions::is_open(s) {
-        let Some((_, _, mention)) = mentions::active_tokens(s) else {
-            return None;
-        };
+        let (_, _, mention) = mentions::active_tokens(s)?;
         let (matches, selected) = mentions::matches_and_selected(s);
         (
             "Skills, agents, and files",
