@@ -10,7 +10,7 @@
    "id": "pin:session:bs1",
    "kind": "session",
    "ref": "bs1",
-   "title": "Builder",
+   "title": "Gardener",
    "workspace_id": "w1",
    "project_id": "p1"
   },
@@ -21,6 +21,18 @@
    "title": "Watering schedule",
    "workspace_id": "w1",
    "project_id": "p1"
+  },
+  {
+   "id": "pin:memories:memories",
+   "kind": "memories",
+   "ref": "memories",
+   "title": "Memories"
+  },
+  {
+   "id": "pin:automations:automations",
+   "kind": "automations",
+   "ref": "automations",
+   "title": "Automations"
   }
  ],
  "prefs": {

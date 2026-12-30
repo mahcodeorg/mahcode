@@ -412,14 +412,29 @@ fn options_menu_disabled_before_ui_state_loaded_and_save_error_shows_toast() {
         Some("settings save failed")
     );
 
-    // Concurrent usage save + sidebar save: usage failure arriving first must not steal the sidebar toast.
+    // Concurrent usage save + sidebar save: verify origin in both commands, and usage failure
+    // arriving first must not steal the sidebar toast.
     rt.update(|s: &mut State, _| {
         s.dismiss_toast();
         s.set_sidebar_group_by("status");
-        s.set_status_bar_visible(false);
+        s.toggle_usage_mode_from_bar();
     });
-    let _cmd1 = pref_rx.try_recv().unwrap();
-    let _cmd2 = pref_rx.try_recv().unwrap();
+    let cmd1 = pref_rx.try_recv().unwrap();
+    let cmd2 = pref_rx.try_recv().unwrap();
+    assert!(matches!(
+        cmd1.command,
+        mahcode_app::model::settings::types::Command::PutUiState {
+            origin: mahcode_app::model::settings::types::UiStateSaveOrigin::Sidebar,
+            ..
+        }
+    ));
+    assert!(matches!(
+        cmd2.command,
+        mahcode_app::model::settings::types::Command::PutUiState {
+            origin: mahcode_app::model::settings::types::UiStateSaveOrigin::Usage,
+            ..
+        }
+    ));
     rt.update(|s: &mut State, _| {
         s.apply_preferences(mahcode_app::model::settings::types::StampedReply {
             generation: 0,

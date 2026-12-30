@@ -168,6 +168,16 @@ fn fresh_and_legacy_prefs_start_with_overview_open() {
     let migrated_closed: AppPrefs = serde_json::from_str(r#"{"right_panel_open":false}"#).unwrap();
     assert!(!migrated_closed.overview_open);
 
+    // Holding both overview_open and right_panel_open loads without error, preferring overview_open.
+    let both: AppPrefs =
+        serde_json::from_str(r#"{"overview_open":false,"right_panel_open":true}"#).unwrap();
+    assert!(!both.overview_open);
+
+    // Serialization writes only overview_open (never right_panel_open).
+    let serialized = serde_json::to_string(&both).unwrap();
+    assert!(serialized.contains("\"overview_open\":false"));
+    assert!(!serialized.contains("right_panel_open"));
+
     let (send, _rx) = mpsc::channel();
     let mut state = State::new("fresh_test".to_string(), send);
     assert!(state.overview.open_in(Place::Beside));

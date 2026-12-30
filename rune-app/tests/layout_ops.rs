@@ -10,8 +10,8 @@ use mahcode_app::model::layout::ops::{
     tab_count,
 };
 use mahcode_app::model::layout::{
-    BranchStep, LayoutNode, MAX_GROUPS, MAX_RATIO, MAX_TABS, MIN_RATIO, OpenTabInput, SplitDir,
-    SplitOpts, TabKind, WorkspaceLayout, activate_tab, close_tab, create_default_session_layout,
+    BranchStep, LayoutNode, MAX_GROUPS, MAX_RATIO, MIN_RATIO, OpenTabInput, SplitDir, SplitOpts,
+    TabKind, WorkspaceLayout, activate_tab, close_tab, create_default_session_layout,
     create_empty_layout, find_tab_by_ref, list_leaf_groups, move_tab, open_tab, set_split_ratio,
     split_group, top_corner_groups,
 };
@@ -78,12 +78,12 @@ fn splits_groups_moves_tabs_across_groups_clamps_ratios_and_collapses_empty_grou
     layout = set_split_ratio(layout, &[], 0.99);
     match &layout.root {
         LayoutNode::Split { ratio, .. } => assert!((*ratio - MAX_RATIO).abs() < f64::EPSILON),
-        LayoutNode::Leaf { .. } => panic!("expected split"),
+        _ => panic!("expected split"),
     }
     layout = set_split_ratio(layout, &[], 0.01);
     match &layout.root {
         LayoutNode::Split { ratio, .. } => assert!((*ratio - MIN_RATIO).abs() < f64::EPSILON),
-        LayoutNode::Leaf { .. } => panic!("expected split"),
+        _ => panic!("expected split"),
     }
 
     layout = move_tab(layout, "t2", "g2", None);
@@ -99,7 +99,8 @@ fn splits_groups_moves_tabs_across_groups_clamps_ratios_and_collapses_empty_grou
     assert_eq!(
         layout.root,
         LayoutNode::Leaf {
-            group_id: "g1".into()
+            group_id: "g1".into(),
+            extra: Default::default(),
         }
     );
     assert_eq!(layout.active_group_id, "g1");
@@ -118,6 +119,7 @@ fn reorders_tabs_within_the_same_group() {
 fn top_corner_groups_picks_leaf_and_nested_splits() {
     let leaf = LayoutNode::Leaf {
         group_id: "g1".into(),
+        extra: Default::default(),
     };
     assert_eq!(top_corner_groups(&leaf), ("g1", "g1"));
 
@@ -126,23 +128,28 @@ fn top_corner_groups_picks_leaf_and_nested_splits() {
         ratio: 0.5,
         a: Box::new(LayoutNode::Leaf {
             group_id: "left".into(),
+            extra: Default::default(),
         }),
         b: Box::new(LayoutNode::Split {
             dir: SplitDir::Column,
             ratio: 0.5,
             a: Box::new(LayoutNode::Leaf {
                 group_id: "top-right".into(),
+                extra: Default::default(),
             }),
             b: Box::new(LayoutNode::Leaf {
                 group_id: "bottom-right".into(),
+                extra: Default::default(),
             }),
+            extra: Default::default(),
         }),
+        extra: Default::default(),
     };
     assert_eq!(top_corner_groups(&nested), ("left", "top-right"));
 }
 
 #[test]
-fn enforces_group_and_tab_limits_and_nested_ratio_path() {
+fn enforces_group_limits_and_nested_ratio_path() {
     let mut layout = create_empty_layout("g0");
     for i in 1..MAX_GROUPS + 4 {
         let target = format!("g{}", i - 1);
@@ -156,17 +163,6 @@ fn enforces_group_and_tab_limits_and_nested_ratio_path() {
         );
     }
     assert_eq!(layout.groups.len(), MAX_GROUPS);
-
-    let mut tab_layout = create_empty_layout("g0");
-    for i in 0..MAX_TABS + 5 {
-        tab_layout = open_tab(
-            tab_layout,
-            OpenTabInput::session(format!("t{i}"), format!("s{i}")),
-            None,
-            1_000 + i as u64,
-        );
-    }
-    assert_eq!(tab_layout.tabs.len(), MAX_TABS);
 
     let nested = split_group(
         split_group(
@@ -185,9 +181,9 @@ fn enforces_group_and_tab_limits_and_nested_ratio_path() {
     match &updated.root {
         LayoutNode::Split { b, .. } => match b.as_ref() {
             LayoutNode::Split { ratio, .. } => assert!((*ratio - 0.75).abs() < f64::EPSILON),
-            LayoutNode::Leaf { .. } => panic!("expected nested split"),
+            _ => panic!("expected nested split"),
         },
-        LayoutNode::Leaf { .. } => panic!("expected root split"),
+        _ => panic!("expected root split"),
     }
 }
 
@@ -384,4 +380,40 @@ fn open_view_tab_and_open_terminal_reuse_existing() {
     assert_eq!(term.groups[&gid].tab_ids.len(), 2);
     let again = open_terminal_op(term, "term-1", next_ids(), None, None, 1_002);
     assert_eq!(again.tabs.len(), 2);
+}
+
+#[test]
+fn move_across_groups_to_index_close_inactive_and_preview_keeps_extra() {
+    let mut layout = open_tab(base(), OpenTabInput::session("t2", "s2"), None, 1_001);
+    layout = open_tab(layout, OpenTabInput::session("t3", "s3"), None, 1_002);
+    layout = split_group(layout, "g1", "g2", SplitDir::Row, SplitOpts::default());
+    layout = open_tab(layout, OpenTabInput::session("t4", "s4"), Some("g2"), 1_003);
+    // Move t2 from g1 into g2 at index 0 (before t4).
+    let moved = move_tab(layout, "t2", "g2", Some(0));
+    assert_eq!(moved.groups["g2"].tab_ids, vec!["t2", "t4"]);
+    assert_eq!(moved.groups["g1"].tab_ids, vec!["t1", "t3"]);
+    assert_eq!(moved.active_group_id, "g2");
+
+    // Closing an inactive tab in g1 leaves g1's active tab unchanged.
+    let g1_active_before = moved.groups["g1"].active_tab_id.clone();
+    assert_eq!(g1_active_before.as_deref(), Some("t3"));
+    let closed_inactive = close_tab(moved, "t1");
+    assert_eq!(
+        closed_inactive.groups["g1"].active_tab_id.as_deref(),
+        Some("t3")
+    );
+    assert_eq!(closed_inactive.groups["g1"].tab_ids, vec!["t3"]);
+
+    // replace_preview_session_op keeps layout-level extra fields intact.
+    let mut preview_layout = closed_inactive;
+    preview_layout
+        .extra
+        .insert("futureFlag".into(), serde_json::Value::Bool(true));
+    let replaced =
+        replace_preview_session_op(preview_layout, "s5", next_ids(), false, None, None, 1_004);
+    assert_eq!(
+        replaced.extra.get("futureFlag"),
+        Some(&serde_json::Value::Bool(true))
+    );
+    assert_eq!(focused_session_id(Some(&replaced)), Some("s5"));
 }

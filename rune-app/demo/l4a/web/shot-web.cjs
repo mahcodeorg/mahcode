@@ -1,5 +1,5 @@
 // usage: node shot-web.cjs <dir-with-web-token.txt> <out-dir>  (web UI on :5174 -> daemon :4141)
-// writes web-{wide,drawer}-{dark,light}.png and web-hover-dark.png into <out-dir>
+// writes web-wide-{dark,light}.png and web-menu-dark.png into <out-dir>
 const {spawn}=require('child_process'),fs=require('fs'),path=require('path');
 const CH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const URL='http://127.0.0.1:5174/', OUT=path.resolve(process.argv[3]||'.'), TOK=path.resolve(process.argv[2]||'.');
@@ -17,9 +17,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const ev=async x=>(await cmd('Runtime.evaluate',{expression:x,returnByValue:true,awaitPromise:true})).result?.value;
  const snap=async f=>{const r=await cmd('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(OUT,f),Buffer.from(r.data,'base64'))};
  const click=(sel,txt)=>ev(`(()=>{const e=[...document.querySelectorAll('${sel}')].find(b=>${txt?`b.textContent.trim()==='${txt}'`:'true'});if(e){e.click();return true}return false})()`);
- for(const theme of ['dark','light']) for(const [n,w,h,mob] of [['wide',1440,900,false],['drawer',390,844,true]]){
-  await cmd('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1.5,mobile:mob});
-  await cmd('Emulation.setTouchEmulationEnabled',{enabled:mob});
+ for(const theme of ['dark','light']){
+  await cmd('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1.5,mobile:false});
+  await cmd('Emulation.setTouchEmulationEnabled',{enabled:false});
   await cmd('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
   await cmd('Page.navigate',{url:URL});
   await sleep(3000);
@@ -29,22 +29,18 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   await cmd('Page.navigate',{url:URL});
   await sleep(3000);
   await click('button','Skip');
-  await sleep(1500);
-  const gard=`(()=>{const e=[...document.querySelectorAll('*')].filter(e=>e.children.length===0&&e.textContent.trim()==='Gardener'&&e.getClientRects().length).pop();if(e){e.click();return true}return false})()`;
-  if(mob){ await click('[aria-label="Open menu"]'); await sleep(1200);}
-  await ev(gard); await sleep(2000);
-  await ev(`document.querySelectorAll('*').forEach(e=>{if(e.scrollTop>0)e.scrollTop=0})`); await sleep(500);
-  if(n==='drawer'){ await click('[aria-label="Open menu"]'); await sleep(1200);}
-  await snap(`web-${n}-${theme}.png`);
-  if(n==='wide' && theme==='dark'){
-   const box=await ev(`(()=>{const e=[...document.querySelectorAll('[data-bot-id]')][0];if(!e)return null;const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+  await sleep(2000);
+  await snap(`web-wide-${theme}.png`);
+  if(theme==='dark'){
+   const box=await ev(`(()=>{const e=[...document.querySelectorAll('[role="tab"]')].find(el=>el.textContent.includes('Waterer'));if(!e)return null;const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
    if(box){
-    await cmd('Input.dispatchMouseEvent',{type:'mouseMoved',x:box.x,y:box.y});
+    await cmd('Input.dispatchMouseEvent',{type:'mousePressed',button:'right',x:box.x,y:box.y,clickCount:1});
+    await cmd('Input.dispatchMouseEvent',{type:'mouseReleased',button:'right',x:box.x,y:box.y,clickCount:1});
     await sleep(400);
-    await snap('web-hover-dark.png');
+    await snap('web-menu-dark.png');
    }
   }
-  console.log(n,theme);
+  console.log('wide',theme);
  }
  c.kill();await sleep(500);try{fs.rmSync(prof,{recursive:true,force:true,maxRetries:5})}catch{};process.exit(0);
 })();

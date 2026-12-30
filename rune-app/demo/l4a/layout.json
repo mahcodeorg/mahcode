@@ -9,14 +9,22 @@
     "ref": "bs2",
     "pinned": false,
     "created_at": 1700000000000
+   },
+   "t-unk": {
+    "id": "t-unk",
+    "kind": "diff",
+    "ref": "src/main.rs",
+    "title": "src/main.rs",
+    "pinned": false,
+    "created_at": 1700000000001
    }
   },
   "groups": {
    "group-1": {
     "id": "group-1",
-    "tab_ids": ["t-preview"],
+    "tab_ids": ["t-preview", "t-unk"],
     "active_tab_id": "t-preview",
-    "mru": ["t-preview"]
+    "mru": ["t-preview", "t-unk"]
    }
   },
   "root": {
