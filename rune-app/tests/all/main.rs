@@ -211,6 +211,8 @@ mod sidebar_tabs;
 mod socket;
 #[path = "../space_dialogs.rs"]
 mod space_dialogs;
+#[path = "../space_groups.rs"]
+mod space_groups;
 #[path = "../space_menu.rs"]
 mod space_menu;
 #[path = "../status_bar.rs"]
