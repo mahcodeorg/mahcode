@@ -162,7 +162,7 @@ fn titlebar_room(key: &'static str, height: f32, theme: &Theme) -> Option<El> {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
     let reduced_motion = cx.is_reduced_motion();
-    let mut theme = Theme::with_font_size(dark, s.app_prefs.font_size);
+    let mut theme = Theme::with_font_scale(dark, s.app_prefs.font_size, cx.system_text_scale());
     theme.avatar_motion = !reduced_motion && (cx.window_focused() || rune::is_headless());
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
@@ -247,10 +247,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .pl(theme.insets.left)
                     .pr(theme.insets.right)
                     .pb(theme.insets.bottom_or_keyboard())
-                    .child(match &s.bots_error {
-                        Some(error) => unreachable(&theme, &s.server_address(), error),
-                        None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
-                    }),
+                    .child(
+                        if crate::app_entry::should_open_pairing_on_start(
+                            cfg!(target_os = "android"),
+                            &s.servers,
+                        ) {
+                            pair_prompt(&theme)
+                        } else {
+                            match &s.bots_error {
+                                Some(error) => unreachable(&theme, &s.server_address(), error),
+                                None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
+                            }
+                        },
+                    ),
             )
             .children(servers::overlays(
                 s,
@@ -636,6 +645,44 @@ fn over_chat(panel: El) -> El {
         .child(panel.modal(true, |s: &mut State| {
             s.overview.set_open(overview::Place::Over, false);
         }))
+}
+
+/// Shown on Android before any remote server is paired, instead of a local connection error.
+fn pair_prompt(theme: &Theme) -> El {
+    let line = |s: &'static str, size: f32, color: Color| {
+        text(s)
+            .font(theme.text(size, 400.0))
+            .color(color)
+            .wrap()
+            .w_full()
+            .max_w(440.0)
+            .align(Align::Center)
+    };
+    col()
+        .key("pair-prompt")
+        .w_full()
+        .h_full()
+        .center()
+        .gap(kit::space::M)
+        .padding(kit::space::XL)
+        .child(kit::icons::view(&kit::icons::LINK, 24.0, theme.muted))
+        .child(
+            text("Connect to mahcode")
+                .font(theme.text(kit::size::TITLE, 600.0))
+                .color(theme.fg),
+        )
+        .child(line(
+            "Pair with a computer running mahcode to see your bots and chats.",
+            kit::size::CARD,
+            theme.muted,
+        ))
+        .child(el().h(kit::space::XS))
+        .child(kit::button(
+            theme,
+            "pair-prompt-open",
+            "Pair with a computer",
+            |st: &mut State| st.open_pairing(None),
+        ))
 }
 
 /// The daemon did not answer; the loader keeps trying.
