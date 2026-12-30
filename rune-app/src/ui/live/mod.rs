@@ -149,6 +149,11 @@ impl State {
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
         self.load_status_bar_data();
         self.reset_process_counts();
+        if self.app_settings.open
+            && self.app_settings.section == crate::model::app_prefs::SettingsSection::Telegram
+        {
+            self.load_telegram_settings();
+        }
     }
 
     fn disconnected(&mut self) {

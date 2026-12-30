@@ -19,6 +19,7 @@ impl State {
             SettingsSection::Quota => self.load_quota_settings(),
             SettingsSection::Models => self.load_models_catalog(),
             SettingsSection::Mcp => self.load_mcp_servers(false),
+            SettingsSection::Telegram => self.load_telegram_settings(),
             _ => {}
         }
     }
@@ -30,6 +31,7 @@ impl State {
         self.app_settings.utility_picker_section = None;
         self.app_settings.utility_limit_open = false;
         self.app_settings.warmup_picker.open = false;
+        self.invalidate_telegram_requests();
     }
 
     pub fn select_app_settings_section(&mut self, section: SettingsSection) {
@@ -39,11 +41,13 @@ impl State {
         self.app_settings.utility_picker_section = None;
         self.app_settings.utility_limit_open = false;
         self.app_settings.warmup_picker.open = false;
+        self.invalidate_telegram_requests();
         match section {
             SettingsSection::Utility => self.load_utility_settings(),
             SettingsSection::Quota => self.load_quota_settings(),
             SettingsSection::Models => self.load_models_catalog(),
             SettingsSection::Mcp => self.load_mcp_servers(false),
+            SettingsSection::Telegram => self.load_telegram_settings(),
             _ => {}
         }
     }

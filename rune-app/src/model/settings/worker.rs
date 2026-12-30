@@ -246,6 +246,30 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
             result: memory_api::delete_memory(source, &id),
             id,
         },
+        Command::LoadTelegramSystem { seq } => Reply::TelegramSystemLoaded {
+            seq,
+            result: super::telegram::system_status(source),
+        },
+        Command::RunTelegramSystem { seq, action } => {
+            let is_test = matches!(action, super::telegram::TelegramSystemAction::Test);
+            Reply::TelegramSystemActed {
+                seq,
+                is_test,
+                result: super::telegram::system_action(source, action),
+            }
+        }
+        Command::LoadTelegramPersonalGlobal { seq } => Reply::TelegramPersonalGlobalLoaded {
+            seq,
+            result: api::telegram_status(source),
+        },
+        Command::RunTelegramPersonalGlobal { seq, action } => Reply::TelegramPersonalGlobalActed {
+            seq,
+            result: super::telegram::personal_action(source, action),
+        },
+        Command::LoadVoiceMessagesState { seq } => Reply::VoiceMessagesStateLoaded {
+            seq,
+            result: super::telegram::voice_state(source),
+        },
     }
 }
 

@@ -349,6 +349,94 @@ impl State {
                     }
                 }
             }
+            Reply::TelegramSystemLoaded { seq, result } => {
+                let tg = &mut self.app_settings.telegram;
+                if seq != tg.system_seq || !self.app_settings.open {
+                    return;
+                }
+                tg.system_loading = false;
+                match result {
+                    Ok(status) => {
+                        tg.system_status = Some(status);
+                        tg.system_failure = None;
+                    }
+                    Err(err) => {
+                        tg.system_failure = Some(err.message);
+                    }
+                }
+            }
+            Reply::TelegramSystemActed {
+                seq,
+                is_test,
+                result,
+            } => {
+                let tg = &mut self.app_settings.telegram;
+                if seq != tg.system_seq {
+                    return;
+                }
+                tg.system_busy = false;
+                tg.system_seq = tg.system_seq.wrapping_add(1);
+                match result {
+                    Ok(status) => {
+                        tg.system_status = Some(status);
+                        tg.system_failure = None;
+                        if is_test {
+                            tg.system_notice = Some("Test message sent.".to_owned());
+                        }
+                    }
+                    Err(err) => {
+                        tg.system_failure = Some(err.message);
+                        let next_seq = tg.system_seq;
+                        self.preferences
+                            .send_global(Command::LoadTelegramSystem { seq: next_seq });
+                    }
+                }
+            }
+            Reply::TelegramPersonalGlobalLoaded { seq, result } => {
+                let tg = &mut self.app_settings.telegram;
+                if seq != tg.personal_seq || !self.app_settings.open {
+                    return;
+                }
+                tg.personal_loading = false;
+                match result {
+                    Ok(status) => {
+                        tg.personal_status = Some(status);
+                        tg.personal_failure = None;
+                    }
+                    Err(err) => {
+                        tg.personal_failure = Some(err.message);
+                    }
+                }
+            }
+            Reply::TelegramPersonalGlobalActed { seq, result } => {
+                let tg = &mut self.app_settings.telegram;
+                if seq != tg.personal_seq {
+                    return;
+                }
+                tg.personal_busy = false;
+                tg.personal_seq = tg.personal_seq.wrapping_add(1);
+                match result {
+                    Ok(status) => {
+                        tg.personal_status = Some(status);
+                        tg.personal_failure = None;
+                    }
+                    Err(err) => {
+                        tg.personal_failure = Some(err.message);
+                        let next_seq = tg.personal_seq;
+                        self.preferences
+                            .send_global(Command::LoadTelegramPersonalGlobal { seq: next_seq });
+                    }
+                }
+            }
+            Reply::VoiceMessagesStateLoaded { seq, result } => {
+                let tg = &mut self.app_settings.telegram;
+                if seq != tg.voice_seq || !self.app_settings.open {
+                    return;
+                }
+                if let Ok(state) = result {
+                    tg.voice_state = state;
+                }
+            }
             other @ (Reply::AutomationsLoaded(_)
             | Reply::ProjectsLoaded(_)
             | Reply::AutomationSaved { .. }
@@ -667,7 +755,12 @@ impl State {
                     | Reply::MemoriesLoaded { .. }
                     | Reply::MemoryCreated(_)
                     | Reply::MemoryUpdated { .. }
-                    | Reply::MemoryDeleted { .. } => unreachable!(),
+                    | Reply::MemoryDeleted { .. }
+                    | Reply::TelegramSystemLoaded { .. }
+                    | Reply::TelegramSystemActed { .. }
+                    | Reply::TelegramPersonalGlobalLoaded { .. }
+                    | Reply::TelegramPersonalGlobalActed { .. }
+                    | Reply::VoiceMessagesStateLoaded { .. } => unreachable!(),
                 }
             }
         }

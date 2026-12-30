@@ -164,7 +164,7 @@ pub(super) fn fixture_read<T: DeserializeOwned>(
     parse_json(&body, name)
 }
 
-fn daemon(source: &Source) -> Result<&Client, Refusal> {
+pub(super) fn daemon(source: &Source) -> Result<&Client, Refusal> {
     match source {
         Source::Daemon(client) => Ok(client),
         Source::Fixtures(_) => Err(read_only()),

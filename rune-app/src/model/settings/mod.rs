@@ -8,6 +8,7 @@ pub mod memory;
 pub mod memory_api;
 pub mod quota;
 pub mod schedule;
+pub mod telegram;
 pub mod types;
 pub mod worker;
 pub mod zoned;

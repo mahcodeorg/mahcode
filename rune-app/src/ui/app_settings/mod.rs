@@ -10,6 +10,7 @@ mod models;
 pub mod panels;
 mod permissions;
 pub(in crate::ui) mod quota;
+mod telegram;
 mod utility;
 
 use std::cell::RefCell;
@@ -111,6 +112,7 @@ pub struct AppSettingsState {
     pub mcp_loaded: bool,
     pub mcp_loading: bool,
     pub mcp_error: Option<String>,
+    pub telegram: telegram::TelegramSettingsState,
 }
 
 /// Renders a disabled compact button using 35%-contrast theme colours (no `.opacity()` layer).
@@ -533,6 +535,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         SettingsSection::Permissions => permissions::view(s, theme, phone),
         SettingsSection::Automations => automations::view(s, theme, phone),
         SettingsSection::Mcp => mcp::view(s, theme, phone),
+        SettingsSection::Telegram => telegram::view(s, theme, phone),
         SettingsSection::Quota => quota::view(s, theme, phone),
         SettingsSection::About => about::view(s, theme, phone),
         _ => placeholder(theme, meta, phone),
@@ -570,6 +573,8 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         layers.extend(utility::overlays(s, theme, width, height, phone));
     } else if active == SettingsSection::Quota {
         layers.extend(quota::overlays(s, theme, width, height, phone));
+    } else if active == SettingsSection::Telegram {
+        layers.extend(telegram::overlays(s, theme));
     }
     layers
 }
