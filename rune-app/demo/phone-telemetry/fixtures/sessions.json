@@ -11,6 +11,7 @@
   {
     "id": "s-demo",
     "project_id": "p-greenhouse",
+    "parent_session_id": "s-gardener",
     "title": "Demo Session",
     "agent": "claude",
     "status": "idle",
