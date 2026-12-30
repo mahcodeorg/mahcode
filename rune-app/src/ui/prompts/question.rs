@@ -182,6 +182,7 @@ pub(super) fn card(
     if q.offline_error {
         card = card.child(
             text("Offline — could not send. Try again when connected.")
+                .key("prompt-q-offline")
                 .font(theme.text(size::SMALL, 450.0))
                 .color(theme.danger)
                 .wrap()
@@ -224,7 +225,13 @@ pub(super) fn card(
             )
     };
 
-    card.child(row().w_full().justify_end().child(submit_btn))
+    card.child(
+        row()
+            .key("prompt-q-actions")
+            .w_full()
+            .justify_end()
+            .child(submit_btn),
+    )
 }
 
 fn option_indicator(theme: &Theme, multi: bool, on: bool) -> El {

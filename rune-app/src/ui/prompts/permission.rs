@@ -116,6 +116,7 @@ pub(super) fn card(prompt: &PendingPermission, theme: &Theme, narrow: bool) -> E
     if prompt.offline_error {
         card = card.child(
             text("Offline — could not send. Try again when connected.")
+                .key(format!("prompt-p-offline-{}", prompt.request_id))
                 .font(theme.text(size::SMALL, 450.0))
                 .color(theme.danger)
                 .wrap()
@@ -132,6 +133,7 @@ pub(super) fn card(prompt: &PendingPermission, theme: &Theme, narrow: bool) -> E
     );
 
     let mut actions = row()
+        .key(format!("prompt-p-actions-{}", prompt.request_id))
         .w_full()
         .justify_end()
         .gap(space::S)
