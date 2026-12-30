@@ -7,6 +7,8 @@ impl State {
     pub fn open_app_settings(&mut self, section: Option<SettingsSection>) {
         self.app_settings.open = true;
         self.reset_drawer();
+        self.overview.sheet.close_now();
+        self.telemetry.close();
         if let Some(sec) = section {
             self.app_settings.section = sec;
         }

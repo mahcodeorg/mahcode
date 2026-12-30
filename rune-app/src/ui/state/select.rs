@@ -62,6 +62,8 @@ impl State {
         // Picking a chat is the user's word: no reconnect may pull them out of it afterwards.
         self.reopen_managed = None;
         self.reset_drawer();
+        self.overview.sheet.close_now();
+        self.telemetry.close();
         let was_covered = self.close_pages();
         let was_managed = self.managed_session_id().is_some() || was_covered;
         if self.chat_id().as_deref() != Some(&session_id) {
@@ -161,6 +163,8 @@ impl State {
         self.close_process_log();
         // A panel over the chat would hide what was asked for.
         self.overview.set_open(overview::Place::Over, false);
+        self.overview.sheet.close_now();
+        self.telemetry.close();
         let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
         self.follow_workspace(session_id);
         let ids = self.next_layout_ids();

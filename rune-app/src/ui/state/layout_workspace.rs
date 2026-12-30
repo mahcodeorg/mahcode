@@ -58,6 +58,8 @@ impl State {
         }
         if left {
             self.tab_ui.closed_tabs.clear();
+            self.overview.sheet.close_now();
+            self.telemetry.close();
         }
         left
     }

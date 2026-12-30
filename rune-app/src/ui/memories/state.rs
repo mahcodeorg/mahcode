@@ -33,6 +33,8 @@ impl State {
     pub fn open_memories_page(&mut self) {
         self.reset_drawer();
         self.active_page = ActivePage::Memories;
+        self.overview.sheet.close_now();
+        self.telemetry.close();
         self.app_settings.open = false;
         self.overview.list_open = false;
         self.memories.open_dropdown = None;

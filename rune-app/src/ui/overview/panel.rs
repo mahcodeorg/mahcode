@@ -179,15 +179,6 @@ pub fn view(
         "Refresh bot overview",
         State::overview_refresh,
     );
-    let leading = (place == Place::Page).then(|| {
-        kit::icon_button(
-            theme,
-            "overview-back",
-            &icons::BACK,
-            "Back to the chat",
-            move |s: &mut State| s.set_overview_open(place, false),
-        )
-    });
     let collapse = (place != Place::Page).then(|| {
         kit::icon_button(
             theme,
@@ -197,28 +188,23 @@ pub fn view(
             move |s: &mut State| s.set_overview_open(place, false),
         )
     });
-    let header = if place == Place::Page {
-        kit::title_bar(theme, leading, "Bot overview", None, vec![refresh])
-            .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
-    } else {
-        row()
-            .w_full()
-            .h(36.0)
-            .shrink_by(0.0)
-            .pl(14.0)
-            .pr(space::S)
-            .gap(4.0)
-            .center_y()
-            .child(
-                rune::text("BOT OVERVIEW")
-                    .font(theme.text(size::TINY, 600.0))
-                    .color(theme.faint)
-                    .grow(1.0),
-            )
-            .child(refresh)
-            .children(collapse)
-    };
-    let content_pad = if place == Place::Page { space::M } else { 0.0 };
+    let header = row()
+        .w_full()
+        .h(36.0)
+        .shrink_by(0.0)
+        .pl(14.0)
+        .pr(space::S)
+        .gap(4.0)
+        .center_y()
+        .child(
+            rune::text("BOT OVERVIEW")
+                .font(theme.text(size::TINY, 600.0))
+                .color(theme.faint)
+                .grow(1.0),
+        )
+        .child(refresh)
+        .children(collapse);
+    let content_pad = 0.0;
     let failed = s
         .overview
         .said
@@ -262,7 +248,9 @@ pub fn view(
     if let Some(part) = lists::mcp(s, bot, theme, reduced_motion) {
         parts.push(("mcp", part));
     }
-    if let Some(part) = lists::quota(s, bot, theme) {
+    if let Some(model) = bot.selected_model.as_deref()
+        && let Some(part) = lists::quota(s, model, theme)
+    {
         parts.push(("quota", part));
     }
     let mut content = col()
@@ -270,11 +258,7 @@ pub fn view(
         .w_full()
         .px(10.0)
         .pt(content_pad)
-        .pb(if place == Place::Page && theme.insets.keyboard == 0.0 {
-            space::S + theme.insets.bottom
-        } else {
-            space::S
-        })
+        .pb(space::S)
         .gap(0.0);
     if let Some(failed) = failed {
         content = content.child(col().w_full().py(4.0).px(4.0).child(failed));
@@ -289,39 +273,29 @@ pub fn view(
 
     let shown = bot.id.clone();
     let hidden = bot.id.clone();
-    // On the floating card the scroll gives up space under the title bar instead of growing.
-    let scroll = {
-        let scroll = col()
-            .key("overview-scroll")
-            .w_full()
-            .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(content);
-        if place == Place::Page {
-            scroll.grow(1.0)
-        } else {
-            scroll.shrink_by(1.0)
-        }
-    };
+    // On the floating card and phone sheet the scroll gives up space under the title bar instead of growing.
+    let scroll = col()
+        .key("overview-scroll")
+        .w_full()
+        .min_h(0.0)
+        .shrink_by(1.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(content);
     let mut pane = col()
         .key(format!("overview-{}", bot.id))
         .min_h(0.0)
         .shrink_by(0.0)
-        .fill(theme.panel)
         .label("Bot overview")
         .on_mount(move |s: &mut State, _: &mut Tx| s.overview_shown(&shown))
         .on_unmount(move |s: &mut State, _: &mut Tx| s.overview_hidden(&hidden))
         .child(header)
         .child(scroll);
     pane = match place {
-        Place::Page => pane
-            .w_full()
-            .h_full()
-            .pt(theme.insets.strip_top)
-            .pb(theme.insets.keyboard),
+        Place::Page => pane.w_full().max_h(max_h),
         _ => pane
+            .fill(theme.panel)
             .w(WIDTH)
             .max_h(max_h)
             .radius(radius::L)

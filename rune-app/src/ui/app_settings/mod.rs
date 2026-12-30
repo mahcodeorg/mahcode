@@ -332,6 +332,9 @@ impl State {
             panels::sync_right_panel(&self.app_prefs, &mut self.overview);
             self.save();
         } else {
+            if place == overview::Place::Page && open {
+                self.telemetry.sheet.close_now();
+            }
             self.overview.set_open(place, open);
         }
     }

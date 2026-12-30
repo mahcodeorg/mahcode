@@ -1,0 +1,4 @@
+[
+  { "type": "click", "key": "sess-s-demo", "t": 0.3 },
+  { "type": "click", "key": "telemetry-chip", "t": 0.7 }
+]

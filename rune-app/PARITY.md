@@ -41,7 +41,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 
 ## P3: sessions in depth
 
-- [ ] **18. Session header and overview card** for normal sessions: context meter with the details panel, project, owner ("Back to …"), "Run of <automation>". Web: `SessionHeader.tsx`, `TelemetryChip.tsx`, `TelemetryPanel.tsx`, `overview/OverviewCard.tsx`, `SessionInfoRows.tsx`.
+- [ ] **18. Session header and overview card** for normal sessions: context meter with the details panel, project, owner ("Back to …"), "Run of <automation>" (telemetry ring + panel done (phone + desktop)). Web: `SessionHeader.tsx`, `TelemetryChip.tsx`, `TelemetryPanel.tsx`, `overview/OverviewCard.tsx`, `SessionInfoRows.tsx`.
 - [ ] **19. Subagents and attached sessions** as their own rows in the chat, a press opens their live log. Web: `tools/SubagentRow.tsx`, `AttachedSessionRow.tsx`, `SubagentOverlay.tsx`.
 - [ ] **20. Changing the model in mid-chat:** the banner with the choice of how to carry the context over, and its progress. Web: `MigrationBanner.tsx`, `useModelSwitch.ts`, `SummaryProgressCard.tsx`.
 - [ ] **21. Hand off** to a new session, **branch picker**, **combine sessions** with progress. Web: `CommandDialogs.tsx`, `BranchPicker.tsx`, `CombineSessionsModal.tsx`, `CombineProgressBanner.tsx`.

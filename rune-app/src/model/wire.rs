@@ -53,6 +53,14 @@ pub enum Command {
         session_id: String,
         message_id: String,
     },
+    Compact {
+        session_id: String,
+        model: Option<String>,
+    },
+    SetWatchdogEnabled {
+        session_id: String,
+        enabled: bool,
+    },
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -372,6 +380,36 @@ pub enum Event {
     ReflectionStarted {},
     /// A long-term memory reflection run ended; its runs and memories are read again.
     ReflectionFinished {},
+    /// The tokens of a finished step.
+    StepProgress {
+        session_id: String,
+        #[serde(default)]
+        token_usage: crate::model::types::TokenUsage,
+    },
+    WatchdogStatus {
+        session_id: String,
+        #[serde(default)]
+        enabled: bool,
+        #[serde(default)]
+        available: bool,
+        #[serde(default)]
+        frequency_seconds: Option<u64>,
+        #[serde(default)]
+        running: bool,
+    },
+    ProjectCompactionSettings {
+        session_id: String,
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        context_limit: Option<u64>,
+        #[serde(default)]
+        session_model_context_window: Option<u64>,
+        #[serde(default)]
+        custom_prompt: bool,
+        #[serde(default)]
+        settings_valid: bool,
+    },
     /// A provider's usage snapshot was refreshed.
     UsageUpdated {
         #[serde(default)]
