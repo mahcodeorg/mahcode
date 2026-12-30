@@ -34,7 +34,7 @@ pub(super) fn view(
         label,
         Kind::Primary,
         connecting,
-        if narrow { 44.0 } else { 30.0 },
+        30.0,
         Some(lead),
         move |s: &mut State| s.setup_connect(engine),
     );

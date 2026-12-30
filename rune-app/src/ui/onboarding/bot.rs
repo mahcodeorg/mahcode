@@ -165,6 +165,7 @@ fn examples(s: &State, theme: &Theme) -> El {
                         .font(theme.text(12.0, 400.0))
                         .color(theme.muted)
                         .wrap()
+                        .shrink_by(1.0)
                         .min_w(0.0),
                 ),
         );

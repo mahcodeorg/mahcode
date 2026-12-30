@@ -4,7 +4,7 @@ use rune::{El, col, row};
 
 use super::parts;
 use crate::ui::State;
-use crate::ui::kit::{self, Theme};
+use crate::ui::kit::{self, Theme, icons};
 
 /// Back on the left, the step's own buttons on the right.
 pub(super) fn view(
@@ -92,12 +92,14 @@ pub(super) fn view(
 }
 
 fn back_button(theme: &Theme, busy: bool) -> El {
-    parts::button(
+    parts::sized(
         theme,
         "setup-back",
         "Back",
         parts::Kind::Ghost,
         busy,
+        44.0,
+        Some(icons::view(&icons::BACK, 16.0, theme.muted)),
         |s: &mut State| s.setup_back(),
     )
 }

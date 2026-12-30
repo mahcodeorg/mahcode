@@ -211,6 +211,9 @@ fn a_personal_bot_needs_no_project() {
         let ([x, _, w, _], _) = h.rt.presented(&format!("setup-example-{i}")).unwrap();
         assert!(x + w <= PHONE.0 - 16.0, "example {i} ends at {}", x + w);
     }
+    // The long one takes two lines rather than running past its own border.
+    let ([.., h_long], _) = h.rt.presented("setup-example-1").unwrap();
+    assert!(h_long > 30.0, "{h_long}");
     h.click("setup-create");
     assert_eq!(posts(&server), Vec::<String>::new(), "no name yet");
     h.click("setup-personal");
