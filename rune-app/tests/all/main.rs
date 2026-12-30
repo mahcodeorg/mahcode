@@ -67,6 +67,8 @@ mod memories_page_review;
 mod overview;
 #[path = "../overview_compact.rs"]
 mod overview_compact;
+#[path = "../phone_insets.rs"]
+mod phone_insets;
 #[path = "../picker.rs"]
 mod picker;
 #[path = "../picture_viewer.rs"]

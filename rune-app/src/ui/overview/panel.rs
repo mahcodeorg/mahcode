@@ -270,7 +270,11 @@ pub fn view(
         .w_full()
         .px(10.0)
         .pt(content_pad)
-        .pb(space::S)
+        .pb(if place == Place::Page {
+            space::S + theme.insets.bottom
+        } else {
+            space::S
+        })
         .gap(0.0);
     if let Some(failed) = failed {
         content = content.child(col().w_full().py(4.0).px(4.0).child(failed));
@@ -312,7 +316,7 @@ pub fn view(
         .child(header)
         .child(scroll);
     pane = match place {
-        Place::Page => pane.w_full().h_full(),
+        Place::Page => pane.w_full().h_full().pt(theme.insets.strip_top),
         _ => pane
             .w(WIDTH)
             .max_h(max_h)

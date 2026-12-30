@@ -77,7 +77,12 @@ pub fn toast<M>(
 pub fn toast_layer<M>(theme: &Theme, item: &Toast, on_dismiss: impl IntoPressHandler<M>) -> El {
     row()
         .key("toast-layer")
-        .pin(Some(space::L), None, Some(space::L), Some(space::XL))
+        .pin(
+            Some(space::L),
+            None,
+            Some(space::L),
+            Some(space::XL + theme.insets.bottom_or_keyboard()),
+        )
         .justify_center()
         .child(toast(
             theme,

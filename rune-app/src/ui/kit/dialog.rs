@@ -79,13 +79,17 @@ pub fn dialog_tx<S: 'static>(
         .child(header)
         .child(dialog.body)
         .children(dialog.footer);
+    let top_pad = space::L.max(theme.insets.top + space::S);
+    let bottom_pad = space::L.max(theme.insets.bottom_or_keyboard() + space::S);
     col()
         .key(format!("{}-backdrop", dialog.key))
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
         .center()
-        .padding(space::L)
+        .px(space::L)
+        .pt(top_pad)
+        .pb(bottom_pad)
         .fill(Color::srgb_u8(0, 0, 0).alpha(if theme.dark { 0.6 } else { 0.35 }))
         .child(surface)
 }
@@ -140,11 +144,13 @@ pub fn sheet_dialog_tx<S: 'static>(
             "Close",
             move |s: &mut S, tx: &mut rune::Tx| close(s, tx),
         ));
+    let kb = theme.insets.keyboard;
+    let safe_bottom_pad = if kb > 0.0 { 0.0 } else { theme.insets.bottom };
     let dismiss = on_close;
     let mut surface = col()
         .key(dialog.key.to_owned())
         .w_full()
-        .max_h_frac(0.90)
+        .max_h_frac(if kb > 0.0 { 1.0 } else { 0.90 })
         .min_h(0.0)
         .fill(theme.panel)
         .border(1.0, theme.border)
@@ -155,13 +161,18 @@ pub fn sheet_dialog_tx<S: 'static>(
         .child(grabber)
         .child(header)
         .child(dialog.body)
-        .children(dialog.footer);
+        .children(dialog.footer)
+        .children(
+            (safe_bottom_pad > 0.0).then(|| rune::el().w_full().h(safe_bottom_pad).shrink_by(0.0)),
+        );
     surface.vis.set_radii([radius::L, radius::L, 0.0, 0.0]);
     col()
         .key(format!("{}-backdrop", dialog.key))
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
+        .pt(theme.insets.top)
+        .pb(kb)
         .justify_end()
         .fill(Color::srgb_u8(0, 0, 0).alpha(if theme.dark { 0.6 } else { 0.35 }))
         .child(surface)

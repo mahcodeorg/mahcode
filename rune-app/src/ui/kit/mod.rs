@@ -87,7 +87,7 @@ pub use sidebar_items::{
 };
 pub use slider::step_slider;
 pub use summary::{format_commas, stage_label, words_text};
-pub use theme::{Shades, Theme, Tone, radius, size, space};
+pub use theme::{Insets, Shades, Theme, Tone, radius, size, space};
 pub use toast::{Toast, ToastTone, toast, toast_layer};
 
 /// A field's placeholder, set off so that the caret of an empty field does not cover its first

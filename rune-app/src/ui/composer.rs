@@ -123,9 +123,14 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     if s.composer_dragging && s.can_attach() {
         panel = panel.child(composer_attachments::drop_overlay(theme));
     }
+    let bottom_pad = if theme.insets.keyboard > 0.0 {
+        theme.insets.keyboard + space::M
+    } else {
+        theme.insets.bottom.max(space::M)
+    };
     col()
         .w_full()
         .items_center()
-        .pb(space::M)
+        .pb(bottom_pad)
         .child(chat::column(narrow).child(row().w_full().child(panel)))
 }

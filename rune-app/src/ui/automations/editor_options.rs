@@ -278,9 +278,19 @@ pub(super) fn footer_bar(
         .as_deref()
         .or_else(|| (ed.submitted && has_form_errors).then_some("Fix the highlighted fields"));
 
+    let bottom_pad = if narrow {
+        if theme.insets.keyboard > 0.0 {
+            theme.insets.keyboard + space::M
+        } else {
+            theme.insets.bottom.max(space::M)
+        }
+    } else {
+        space::M
+    };
     row()
         .w_full()
         .shrink_by(0.0)
+        .pb(bottom_pad)
         .justify_center()
         .fill(theme.canvas)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
@@ -289,7 +299,7 @@ pub(super) fn footer_bar(
                 .w_full()
                 .max_w(max_width)
                 .px(if narrow { space::L } else { space::XL })
-                .py(space::M)
+                .pt(space::M)
                 .gap(space::S)
                 .center_y()
                 .child(

@@ -164,10 +164,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let reduced_motion = cx.is_reduced_motion();
     let mut theme = Theme::with_font_size(dark, s.app_prefs.font_size);
     theme.avatar_motion = !reduced_motion && (cx.window_focused() || rune::is_headless());
-    let theme = Rc::new(theme);
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
     let strip_h = titlebar_strip_height(cx);
+    let [safe_top, _, safe_bottom, _] = cx.safe_area();
+    theme.insets = kit::Insets {
+        top: safe_top,
+        strip_top: (safe_top - strip_h).max(0.0),
+        bottom: safe_bottom,
+        keyboard: cx.keyboard_inset(),
+    };
+    let theme = Rc::new(theme);
     let make_strip = || {
         (strip_h > 0.0).then(|| {
             row()
@@ -200,12 +207,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 
     if !s.bots_loaded {
-        let bar_wrap = row().w_full().justify_center().child(
-            col()
-                .w_full()
-                .max_w(sidebar::WIDTH)
-                .child(servers::bar::view(s, &theme, narrow, reduced_motion)),
-        );
+        let bar_wrap = row()
+            .w_full()
+            .pt(theme.insets.strip_top)
+            .justify_center()
+            .child(
+                col()
+                    .w_full()
+                    .max_w(sidebar::WIDTH)
+                    .child(servers::bar::view(s, &theme, narrow, reduced_motion)),
+            );
         let mut root = root
             .children(make_strip())
             .children(servers::auth_notice(s, &theme))
@@ -215,6 +226,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
+                    .pb(theme.insets.bottom_or_keyboard())
                     .child(match &s.bots_error {
                         Some(error) => unreachable(&theme, &s.server_address(), error),
                         None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
@@ -290,7 +302,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .h_full()
             .children(make_strip())
             .child(content)
-            .children(menu.and_then(|menu| frame::drawer::layer(s, &theme, width, strip_h, menu)))
+            .children(menu.and_then(|menu| {
+                frame::drawer::layer(s, &theme, width, strip_h.max(safe_top), menu)
+            }))
     } else {
         let bot = s.bot();
         let main = if s.active_page == ActivePage::Automations {

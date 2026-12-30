@@ -151,8 +151,6 @@ pub fn view(theme: &Theme, bar: Bar<'_>) -> El {
         .px(space::XS)
         .gap(space::S)
         .center_y()
-        .fill(theme.panel)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
         .child(lead);
     if let Some(who) = bar.identity {
         let picture = who.picture.unwrap_or_else(|| {
@@ -190,5 +188,12 @@ pub fn view(theme: &Theme, bar: Bar<'_>) -> El {
                 .truncate(),
         );
     }
-    line.child(names).children(bar.trailing)
+    let bar = line.child(names).children(bar.trailing);
+    col()
+        .w_full()
+        .shrink_by(0.0)
+        .pt(theme.insets.strip_top)
+        .fill(theme.panel)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
+        .child(bar)
 }

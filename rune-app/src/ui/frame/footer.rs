@@ -132,12 +132,22 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
         ));
     }
 
+    let bottom_pad = if narrow {
+        if theme.insets.keyboard > 0.0 {
+            theme.insets.keyboard + space::XS
+        } else {
+            theme.insets.bottom.max(space::XS)
+        }
+    } else {
+        6.0
+    };
     let mut foot = rune::col()
         .key("sidebar-footer")
         .w_full()
         .shrink_by(0.0)
         .px(space::S)
-        .py(if narrow { space::XS } else { 6.0 })
+        .pt(if narrow { space::XS } else { 6.0 })
+        .pb(bottom_pad)
         .gap(space::XS)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline);
 

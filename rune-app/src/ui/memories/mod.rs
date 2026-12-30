@@ -269,6 +269,14 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El 
                 .min_w(0.0),
         );
 
+    let header = col()
+        .w_full()
+        .shrink_by(0.0)
+        .pt(if narrow { theme.insets.strip_top } else { 0.0 })
+        .fill(theme.panel)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
+        .child(header);
+
     let tabs = [
         Segment::new(MemorySubTab::Reflection, "Self-reflection"),
         Segment::new(MemorySubTab::Memories, "Memories"),
@@ -310,7 +318,13 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El 
         .grow(1.0)
         .min_h(0.0)
         .px(pad_x)
-        .py(space::XL)
+        .pt(space::XL)
+        .pb(space::XL
+            + if narrow && theme.insets.keyboard == 0.0 {
+                theme.insets.bottom
+            } else {
+                0.0
+            })
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
@@ -320,6 +334,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El 
         .key("memories-view")
         .w_full()
         .h_full()
+        .pb(if narrow { theme.insets.keyboard } else { 0.0 })
         .fill(theme.canvas)
         .child(header)
         .child(body)

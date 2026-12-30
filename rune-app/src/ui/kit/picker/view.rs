@@ -113,7 +113,13 @@ pub fn view<S: 'static>(
             sheet: frame.sheet,
             align: rune::Align::Start,
             width: WIDTH.min(frame.width),
-            height: HEIGHT.min(frame.window_height - if frame.sheet { 48.0 } else { 16.0 }),
+            height: HEIGHT.min(
+                (frame.window_height
+                    - theme.insets.top
+                    - theme.insets.bottom_or_keyboard()
+                    - if frame.sheet { 48.0 } else { 16.0 })
+                .max(120.0),
+            ),
         },
         move |s: &mut S, tx| super::close(s, host, tx),
         body,

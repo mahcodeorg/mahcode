@@ -168,6 +168,7 @@ pub(super) fn pane_header(
         .key("auto-header")
         .w_full()
         .shrink_by(0.0)
+        .pt(if narrow { theme.insets.strip_top } else { 0.0 })
         .justify_center()
         .fill(theme.canvas)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
