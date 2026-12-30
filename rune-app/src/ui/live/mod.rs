@@ -489,7 +489,15 @@ impl State {
                 self.accepted(&message_id, after);
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.waiting.retain(|m| m.id != message_id);
-                    if !chat.transcript.contains(&message_id) {
+                    if chat.transcript.contains(&message_id) {
+                        // Put there from the waiting list, which may know less of its origin.
+                        chat.transcript.fill_origin(
+                            &message_id,
+                            origin_session_id,
+                            origin_title,
+                            via,
+                        );
+                    } else {
                         if is_open {
                             chat.mark_entering(&message_id);
                         }

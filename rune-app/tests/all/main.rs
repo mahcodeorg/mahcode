@@ -67,6 +67,8 @@ mod live_rows;
 mod living_avatars;
 #[path = "../macos_chrome.rs"]
 mod macos_chrome;
+#[path = "../mail_card_live.rs"]
+mod mail_card_live;
 #[path = "../memories_load_guard.rs"]
 mod memories_load_guard;
 #[path = "../memories_page.rs"]

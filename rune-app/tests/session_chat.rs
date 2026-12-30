@@ -392,6 +392,7 @@ fn running_session_steer_stop_and_take_back_waiting_message() {
             after_compaction: false,
             forcing: false,
             hold_reason: None,
+            ..Default::default()
         });
     state.take_back("wait-1");
     assert_eq!(state.draft.text, "queued for worker");

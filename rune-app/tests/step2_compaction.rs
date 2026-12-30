@@ -311,6 +311,7 @@ fn send_edit_and_remove_waiting_message_during_compaction() {
             forcing: false,
             after_compaction: true,
             hold_reason: None,
+            ..Default::default()
         }],
     });
     assert!(
@@ -348,6 +349,7 @@ fn send_edit_and_remove_waiting_message_during_compaction() {
             forcing: false,
             after_compaction: true,
             hold_reason: None,
+            ..Default::default()
         }],
     });
     h.rt.click("edit-w2");
