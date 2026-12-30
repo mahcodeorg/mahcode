@@ -8,6 +8,7 @@ use rune::{El, col, el};
 
 use super::super::State;
 use super::super::kit::{self, radius, space};
+use super::flat_list;
 use super::rows::{Ctx, bot_face_el, bot_row_el, ring_state, session_row_el};
 use super::space_rows;
 use crate::model::overview::types::Session;
@@ -149,7 +150,7 @@ fn bots_block(
 }
 
 /// One workspace's sessions: the first few, what needs a look, and "Show more".
-fn session_list(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> Vec<El> {
+pub(super) fn session_list(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> Vec<El> {
     let ordered: Vec<Session> = pinned_first(&node.sessions)
         .into_iter()
         .filter(|sess| !s.is_session_hidden(&sess.id))
@@ -212,75 +213,73 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
 
     let mut body = col().w_full().min_w(0.0).gap(space::HAIR);
 
-    if let Some(project) = &group.project {
-        let bots = cx.maps.by_project.get(&project.id);
-        let bots = bots.map_or(&[][..], Vec::as_slice);
-        body = bots_block(s, body, &project.id, &group.label, bots, cx);
-    }
-
-    // The project's own checkout lists its sessions; every other workspace gets a row.
-    let (primary, others): (Vec<&WorkspaceNode>, Vec<&WorkspaceNode>) = group
-        .workspaces
-        .iter()
-        .partition(|n| n.workspace.kind == WorkspaceKind::Primary);
-    let others_empty = others.is_empty() && group.workspaces.iter().all(|n| n.children.is_empty());
-    if let Some(project) = &group.project {
-        let id = project.id.clone();
-        let add = kit::add_button(
-            theme,
-            &format!("add-session:{id}"),
-            &format!("New session in {}", group.label),
-            move |st: &mut State| st.open_draft_in_project(&id),
-        );
-        let heading = kit::section_heading(theme, "Sessions");
-        body = body.child(kit::heading_with_add(heading, add));
-    } else if primary.iter().any(|n| !n.sessions.is_empty()) {
-        body = body.child(kit::section_heading(theme, "Sessions"));
-    }
-    // Without a project card of its own, a checkout needs a row to be told apart and acted on.
     if group.project.is_none() {
-        for node in &primary {
-            body = body.child(space_rows::worktree(s, node, cx));
-            body = body.children(session_list(s, node, cx));
+        // Grouped by status or not at all: one flat list of workspaces, as the web.
+        body = flat_list::fill(s, group, cx, body);
+    } else {
+        if let Some(project) = &group.project {
+            let bots = cx.maps.by_project.get(&project.id);
+            let bots = bots.map_or(&[][..], Vec::as_slice);
+            body = bots_block(s, body, &project.id, &group.label, bots, cx);
         }
-    } else if primary.iter().any(|n| !n.sessions.is_empty()) {
-        for node in &primary {
-            body = body.children(session_list(s, node, cx));
-        }
-    }
-    let nested = group.workspaces.iter().flat_map(|n| n.children.iter());
-    if !others.is_empty() || nested.clone().next().is_some() {
-        body = body.child(kit::section_heading(theme, "Worktrees"));
-        for node in others {
-            body = body.child(space_rows::worktree(s, node, cx));
-            let sessions = session_list(s, node, cx);
-            if !sessions.is_empty() {
-                body = body.child(kit::indented(sessions));
-            }
-            for child in &node.children {
-                body = body.child(kit::indented([space_rows::worktree(s, child, cx)]));
-            }
-        }
-        for node in &primary {
-            for child in &node.children {
-                body = body.child(space_rows::worktree(s, child, cx));
-            }
-        }
-    }
 
-    for sub in &group.children {
-        body = body.child(project_card_el(s, sub, cx));
-    }
+        // The project's own checkout lists its sessions; every other workspace gets a row.
+        let (primary, others): (Vec<&WorkspaceNode>, Vec<&WorkspaceNode>) = group
+            .workspaces
+            .iter()
+            .partition(|n| n.workspace.kind == WorkspaceKind::Primary);
+        let others_empty =
+            others.is_empty() && group.workspaces.iter().all(|n| n.children.is_empty());
+        if let Some(project) = &group.project {
+            let id = project.id.clone();
+            let add = kit::add_button(
+                theme,
+                &format!("add-session:{id}"),
+                &format!("New session in {}", group.label),
+                move |st: &mut State| st.open_draft_in_project(&id),
+            );
+            let heading = kit::section_heading(theme, "Sessions");
+            body = body.child(kit::heading_with_add(heading, add));
+        }
+        if primary.iter().any(|n| !n.sessions.is_empty()) {
+            for node in &primary {
+                body = body.children(session_list(s, node, cx));
+            }
+        }
+        let nested = group.workspaces.iter().flat_map(|n| n.children.iter());
+        if !others.is_empty() || nested.clone().next().is_some() {
+            body = body.child(kit::section_heading(theme, "Worktrees"));
+            for node in others {
+                body = body.child(space_rows::worktree(s, node, cx));
+                let sessions = session_list(s, node, cx);
+                if !sessions.is_empty() {
+                    body = body.child(kit::indented(sessions));
+                }
+                for child in &node.children {
+                    body = body.child(kit::indented([space_rows::worktree(s, child, cx)]));
+                }
+            }
+            for node in &primary {
+                for child in &node.children {
+                    body = body.child(space_rows::worktree(s, child, cx));
+                }
+            }
+        }
 
-    if group.children.is_empty()
-        && count == 0
-        && others_empty
-        && !group
-            .project
-            .as_ref()
-            .is_some_and(|p| cx.maps.by_project.contains_key(&p.id))
-    {
-        body = body.child(kit::empty_line(theme, "No bots or sessions yet"));
+        for sub in &group.children {
+            body = body.child(project_card_el(s, sub, cx));
+        }
+
+        if group.children.is_empty()
+            && count == 0
+            && others_empty
+            && !group
+                .project
+                .as_ref()
+                .is_some_and(|p| cx.maps.by_project.contains_key(&p.id))
+        {
+            body = body.child(kit::empty_line(theme, "No bots or sessions yet"));
+        }
     }
 
     let add = group.project.as_ref().map(|project| {

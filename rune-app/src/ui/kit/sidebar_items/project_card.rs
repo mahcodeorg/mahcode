@@ -1,6 +1,6 @@
 //! Collapsible project card for the sidebar.
 
-use rune::{El, IntoPressHandler, Spring, col, el, row, text};
+use rune::{Color, El, IntoPressHandler, Spring, col, el, row, text};
 
 use super::super::theme::{radius, size, space};
 use super::super::{Theme, focusable, icons};
@@ -88,53 +88,7 @@ pub fn project_card<M>(
         && !git.branch.is_empty()
     {
         // The branch gives way before the name does, but stays readable.
-        let mut git_row = row()
-            .min_w(48.0)
-            .shrink_by(4.0)
-            .gap(4.0)
-            .center_y()
-            .child(icons::view(&icons::GIT_BRANCH, 11.0, theme.faint))
-            .child(
-                text(git.branch.to_owned())
-                    .font(theme.mono(size::TINY))
-                    .color(theme.faint)
-                    .truncate(),
-            );
-        if git.ahead > 0 {
-            git_row = git_row.child(
-                text(format!("↑{}", git.ahead))
-                    .font(theme.mono(size::TINY))
-                    .color(theme.faint)
-                    .shrink_by(0.0),
-            );
-        }
-        if git.behind > 0 {
-            git_row = git_row.child(
-                text(format!("↓{}", git.behind))
-                    .font(theme.mono(size::TINY))
-                    .color(theme.faint)
-                    .shrink_by(0.0),
-            );
-        }
-        if git.insertions > 0 || git.deletions > 0 {
-            git_row = git_row.child(
-                row()
-                    .shrink_by(0.0)
-                    .center_y()
-                    .child(
-                        text(format!("+{}", git.insertions))
-                            .font(theme.mono(size::TINY))
-                            .color(theme.success),
-                    )
-                    .child(text("/").font(theme.mono(size::TINY)).color(theme.faint))
-                    .child(
-                        text(format!("−{}", git.deletions))
-                            .font(theme.mono(size::TINY))
-                            .color(theme.danger),
-                    ),
-            );
-        }
-        header = header.child(git_row);
+        header = header.child(git_line(theme, &git, theme.faint));
     }
 
     if let Some(mark) = mark {
@@ -184,4 +138,49 @@ pub fn project_card<M>(
                 .animated_height_auto(open, Spring::SMOOTH)
                 .child(inner),
         )
+}
+
+/// Branch glyph and name, ahead and behind, and the diff, in `tone` (`WorkspaceGitSummary`).
+pub(super) fn git_line(theme: &Theme, git: &GitSummary<'_>, tone: Color) -> El {
+    let mut line = row()
+        .min_w(48.0)
+        .shrink_by(4.0)
+        .gap(4.0)
+        .center_y()
+        .child(icons::view(&icons::GIT_BRANCH, 11.0, theme.faint))
+        .child(
+            text(git.branch.to_owned())
+                .font(theme.mono(size::TINY))
+                .color(tone)
+                .truncate(),
+        );
+    for (arrow, count) in [("↑", git.ahead), ("↓", git.behind)] {
+        if count > 0 {
+            line = line.child(
+                text(format!("{arrow}{count}"))
+                    .font(theme.mono(size::TINY))
+                    .color(tone)
+                    .shrink_by(0.0),
+            );
+        }
+    }
+    if git.insertions > 0 || git.deletions > 0 {
+        line = line.child(
+            row()
+                .shrink_by(0.0)
+                .center_y()
+                .child(
+                    text(format!("+{}", git.insertions))
+                        .font(theme.mono(size::TINY))
+                        .color(theme.success),
+                )
+                .child(text("/").font(theme.mono(size::TINY)).color(tone))
+                .child(
+                    text(format!("−{}", git.deletions))
+                        .font(theme.mono(size::TINY))
+                        .color(theme.danger),
+                ),
+        );
+    }
+    line
 }

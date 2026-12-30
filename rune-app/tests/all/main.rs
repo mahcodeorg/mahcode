@@ -49,6 +49,8 @@ mod diff_perf;
 mod diff_transcript;
 #[path = "../diff_transcript_behavior.rs"]
 mod diff_transcript_behavior;
+#[path = "../flat_list.rs"]
+mod flat_list;
 #[path = "../follow_scroll.rs"]
 mod follow_scroll;
 #[path = "../frame_phone.rs"]

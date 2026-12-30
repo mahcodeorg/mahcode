@@ -4,6 +4,7 @@ pub mod bot_dialog;
 pub mod bot_sessions;
 pub mod drag;
 pub mod empty;
+mod flat_list;
 mod form;
 pub mod menu;
 pub mod new_project;
