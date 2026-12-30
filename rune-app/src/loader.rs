@@ -65,13 +65,9 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             title,
             seq,
         } => Reply::SessionRenamed {
-            result: crate::model::session_actions::api::rename_session(
-                source,
-                &session_id,
-                &title,
-            )
-            .map(Box::new)
-            .map_err(|e| e.message),
+            result: crate::model::session_actions::api::rename_session(source, &session_id, &title)
+                .map(Box::new)
+                .map_err(|e| e.message),
             session_id,
             seq,
         },

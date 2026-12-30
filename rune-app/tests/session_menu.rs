@@ -179,7 +179,10 @@ fn setup_state(
             ..Default::default()
         }])),
     );
-    state.apply_sidebar(&Want::Workspaces("p1".to_owned()), Ok(Data::Workspaces(workspaces)));
+    state.apply_sidebar(
+        &Want::Workspaces("p1".to_owned()),
+        Ok(Data::Workspaces(workspaces)),
+    );
     state.apply_sidebar(&Want::Sessions, Ok(Data::Sessions(sessions)));
     state.sidebar.store.ui_state_loaded = true;
     (state, rx)
@@ -222,7 +225,9 @@ fn harness(state: State, size: (f32, f32)) -> Runtime<State> {
     let mut spec = AppSpec::without_init("test", size, ui::view);
     spec.poll = Some(ui::poll);
     let env = Env::new(true, 1.0);
-    let mut rt = App::new(spec).init(move || state).headless_runtime(size, env);
+    let mut rt = App::new(spec)
+        .init(move || state)
+        .headless_runtime(size, env);
     settle(&mut rt);
     rt
 }
@@ -317,12 +322,23 @@ fn every_menu_entry_sends_exact_request_and_updates_state() {
     // 1. Rename
     state.rename_session("s1", "  Renamed  ");
     run_one_request(&source, &rx, &mut state);
-    assert_eq!(state.overview.store.session("s1").unwrap().title.as_deref(), Some("Renamed"));
+    assert_eq!(
+        state.overview.store.session("s1").unwrap().title.as_deref(),
+        Some("Renamed")
+    );
 
     // 2. Pin
     state.toggle_pin_session("s1");
     run_one_request(&source, &rx, &mut state);
-    assert!(state.overview.store.session("s1").unwrap().pinned_at.is_some());
+    assert!(
+        state
+            .overview
+            .store
+            .session("s1")
+            .unwrap()
+            .pinned_at
+            .is_some()
+    );
 
     // 3. Mark unread -> Mark read
     state.toggle_read_session("s1");
@@ -336,34 +352,72 @@ fn every_menu_entry_sends_exact_request_and_updates_state() {
     state.move_session_to_workspace("s1", "w2");
     run_one_request(&source, &rx, &mut state);
     assert_eq!(
-        state.overview.store.session("s1").unwrap().workspace_id.as_deref(),
+        state
+            .overview
+            .store
+            .session("s1")
+            .unwrap()
+            .workspace_id
+            .as_deref(),
         Some("w2")
     );
 
     // 5. Archive
     state.toggle_archive_session("s1");
     run_one_request(&source, &rx, &mut state);
-    assert!(state.overview.store.session("s1").unwrap().archived_at.is_some());
+    assert!(
+        state
+            .overview
+            .store
+            .session("s1")
+            .unwrap()
+            .archived_at
+            .is_some()
+    );
 
     // 6. Fork
     state.fork_session("s1");
     run_one_request(&source, &rx, &mut state);
     assert!(state.overview.store.session("s-fork").is_some());
-    assert_eq!(state.toast.as_ref().map(|t| t.message.as_str()), Some("Session forked"));
+    assert_eq!(
+        state.toast.as_ref().map(|t| t.message.as_str()),
+        Some("Session forked")
+    );
 
     let reqs = server.take_requests();
     assert_eq!(reqs.len(), 7);
-    assert_eq!((reqs[0].method.as_str(), reqs[0].path.as_str()), ("PATCH", "/api/sessions/s1"));
+    assert_eq!(
+        (reqs[0].method.as_str(), reqs[0].path.as_str()),
+        ("PATCH", "/api/sessions/s1")
+    );
     assert!(reqs[0].body.contains("\"title\":\"Renamed\""));
-    assert_eq!((reqs[1].method.as_str(), reqs[1].path.as_str()), ("PATCH", "/api/sessions/s1"));
+    assert_eq!(
+        (reqs[1].method.as_str(), reqs[1].path.as_str()),
+        ("PATCH", "/api/sessions/s1")
+    );
     assert!(reqs[1].body.contains("\"pinned\":true"));
-    assert_eq!((reqs[2].method.as_str(), reqs[2].path.as_str()), ("DELETE", "/api/sessions/s1/read"));
-    assert_eq!((reqs[3].method.as_str(), reqs[3].path.as_str()), ("POST", "/api/sessions/s1/read"));
-    assert_eq!((reqs[4].method.as_str(), reqs[4].path.as_str()), ("PATCH", "/api/sessions/s1"));
+    assert_eq!(
+        (reqs[2].method.as_str(), reqs[2].path.as_str()),
+        ("DELETE", "/api/sessions/s1/read")
+    );
+    assert_eq!(
+        (reqs[3].method.as_str(), reqs[3].path.as_str()),
+        ("POST", "/api/sessions/s1/read")
+    );
+    assert_eq!(
+        (reqs[4].method.as_str(), reqs[4].path.as_str()),
+        ("PATCH", "/api/sessions/s1")
+    );
     assert!(reqs[4].body.contains("\"workspace_id\":\"w2\""));
-    assert_eq!((reqs[5].method.as_str(), reqs[5].path.as_str()), ("PATCH", "/api/sessions/s1"));
+    assert_eq!(
+        (reqs[5].method.as_str(), reqs[5].path.as_str()),
+        ("PATCH", "/api/sessions/s1")
+    );
     assert!(reqs[5].body.contains("\"archived\":true"));
-    assert_eq!((reqs[6].method.as_str(), reqs[6].path.as_str()), ("POST", "/api/sessions/s1/fork"));
+    assert_eq!(
+        (reqs[6].method.as_str(), reqs[6].path.as_str()),
+        ("POST", "/api/sessions/s1/fork")
+    );
 
     // Drain background chat-open requests triggered by opening the forked session.
     while rx.try_recv().is_ok() {}
@@ -407,23 +461,55 @@ fn two_quick_presses_both_fail_rollback_to_last_confirmed() {
     run_one_request(&source, &rx, &mut state);
     run_one_request(&source, &rx, &mut state);
     assert!(!state.overview.store.session("s1").unwrap().unread);
-    assert!(state.toast.as_ref().unwrap().message.contains("Could not update read state"));
+    assert!(
+        state
+            .toast
+            .as_ref()
+            .unwrap()
+            .message
+            .contains("Could not update read state")
+    );
 
     // Archive: None -> Some -> None (both fail) => lands on None
     state.toggle_archive_session("s1");
     state.toggle_archive_session("s1");
     run_one_request(&source, &rx, &mut state);
     run_one_request(&source, &rx, &mut state);
-    assert!(state.overview.store.session("s1").unwrap().archived_at.is_none());
-    assert!(state.toast.as_ref().unwrap().message.contains("Could not unarchive session"));
+    assert!(
+        state
+            .overview
+            .store
+            .session("s1")
+            .unwrap()
+            .archived_at
+            .is_none()
+    );
+    assert!(
+        state
+            .toast
+            .as_ref()
+            .unwrap()
+            .message
+            .contains("Could not unarchive session")
+    );
 
     // Rename: "Confirmed" -> "One" -> "Two" (both fail) => lands on "Confirmed"
     state.rename_session("s1", "One");
     state.rename_session("s1", "Two");
     run_one_request(&source, &rx, &mut state);
     run_one_request(&source, &rx, &mut state);
-    assert_eq!(state.overview.store.session("s1").unwrap().title.as_deref(), Some("Confirmed"));
-    assert!(state.toast.as_ref().unwrap().message.contains("Could not rename session"));
+    assert_eq!(
+        state.overview.store.session("s1").unwrap().title.as_deref(),
+        Some("Confirmed")
+    );
+    assert!(
+        state
+            .toast
+            .as_ref()
+            .unwrap()
+            .message
+            .contains("Could not rename session")
+    );
 
     // Move: "w1" -> "w2" -> "w1" (both fail) => lands on "w1"
     state.move_session_to_workspace("s1", "w2");
@@ -431,10 +517,23 @@ fn two_quick_presses_both_fail_rollback_to_last_confirmed() {
     run_one_request(&source, &rx, &mut state);
     run_one_request(&source, &rx, &mut state);
     assert_eq!(
-        state.overview.store.session("s1").unwrap().workspace_id.as_deref(),
+        state
+            .overview
+            .store
+            .session("s1")
+            .unwrap()
+            .workspace_id
+            .as_deref(),
         Some("w1")
     );
-    assert!(state.toast.as_ref().unwrap().message.contains("Could not move session"));
+    assert!(
+        state
+            .toast
+            .as_ref()
+            .unwrap()
+            .message
+            .contains("Could not move session")
+    );
 }
 
 #[test]
@@ -489,9 +588,15 @@ fn live_event_while_menu_or_dialog_open_closes_without_hitting_other_session() {
     assert!(state.sidebar.session_dialog.is_some());
 
     // Live refresh removes s1, leaves s2.
-    state.apply_sidebar(&Want::Sessions, Ok(Data::Sessions(vec![session("s2", "Second", "w1")])));
+    state.apply_sidebar(
+        &Want::Sessions,
+        Ok(Data::Sessions(vec![session("s2", "Second", "w1")])),
+    );
     assert!(state.sidebar.session_dialog.is_none());
-    assert_eq!(state.overview.store.session("s2").unwrap().title.as_deref(), Some("Second"));
+    assert_eq!(
+        state.overview.store.session("s2").unwrap().title.as_deref(),
+        Some("Second")
+    );
 }
 
 #[test]
@@ -516,7 +621,10 @@ fn server_switch_while_request_runs_ignores_late_reply() {
         ..Default::default()
     });
     let _ = state.switch_server("srv2");
-    state.apply_sidebar(&Want::Sessions, Ok(Data::Sessions(vec![session("s1", "Fresh", "w1")])));
+    state.apply_sidebar(
+        &Want::Sessions,
+        Ok(Data::Sessions(vec![session("s1", "Fresh", "w1")])),
+    );
 
     // Late error from old server must not roll back or toast on new server.
     state.apply(Reply::SessionRenamed {
@@ -524,7 +632,10 @@ fn server_switch_while_request_runs_ignores_late_reply() {
         seq,
         result: Err("old server error".into()),
     });
-    assert_eq!(state.overview.store.session("s1").unwrap().title.as_deref(), Some("Fresh"));
+    assert_eq!(
+        state.overview.store.session("s1").unwrap().title.as_deref(),
+        Some("Fresh")
+    );
     assert!(state.toast.is_none());
 }
 

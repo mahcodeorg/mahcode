@@ -272,10 +272,7 @@ impl State {
                 self.overview
                     .store
                     .set_session_title(&session_id, prev_title);
-                self.show_toast(
-                    format!("Could not rename session: {err}"),
-                    ToastTone::Error,
-                );
+                self.show_toast(format!("Could not rename session: {err}"), ToastTone::Error);
             }
         }
     }
@@ -287,8 +284,7 @@ impl State {
         seq: u64,
         result: Result<Box<Session>, String>,
     ) {
-        let Some((expected, confirmed)) =
-            self.session_actions.archive_pending.get_mut(&session_id)
+        let Some((expected, confirmed)) = self.session_actions.archive_pending.get_mut(&session_id)
         else {
             return;
         };
@@ -298,8 +294,7 @@ impl State {
             }
             return;
         }
-        let Some((_, prev_archived_at)) =
-            self.session_actions.archive_pending.remove(&session_id)
+        let Some((_, prev_archived_at)) = self.session_actions.archive_pending.remove(&session_id)
         else {
             return;
         };
@@ -314,10 +309,7 @@ impl State {
                     .store
                     .set_session_archived_at(&session_id, prev_archived_at);
                 let verb = if archived { "archive" } else { "unarchive" };
-                self.show_toast(
-                    format!("Could not {verb} session: {err}"),
-                    ToastTone::Error,
-                );
+                self.show_toast(format!("Could not {verb} session: {err}"), ToastTone::Error);
             }
         }
     }
@@ -459,10 +451,7 @@ impl State {
         };
         if let Err(err) = result {
             self.overview.store.upsert_session(saved);
-            self.show_toast(
-                format!("Could not delete session: {err}"),
-                ToastTone::Error,
-            );
+            self.show_toast(format!("Could not delete session: {err}"), ToastTone::Error);
         }
     }
 }

@@ -25,7 +25,11 @@ impl State {
         anchor: MenuAnchor,
         return_focus: Option<String>,
     ) {
-        if !self.sidebar.session_selection.selected.contains(&session_id)
+        if !self
+            .sidebar
+            .session_selection
+            .selected
+            .contains(&session_id)
             && !self.sidebar.session_selection.selected.is_empty()
         {
             self.sidebar.session_selection = SelectionState::default();

@@ -174,7 +174,8 @@ impl State {
         self.sidebar.session_menu = None;
         self.sidebar.hovered_session = None;
         self.sidebar.focused_session = None;
-        self.sidebar.session_selection = crate::model::sidebar::selection::SelectionState::default();
+        self.sidebar.session_selection =
+            crate::model::sidebar::selection::SelectionState::default();
     }
 
     pub fn click_session_row(

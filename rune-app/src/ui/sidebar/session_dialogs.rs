@@ -16,7 +16,7 @@ pub const BULK_DELETE_DIALOG_KEY: &str = "bulk-delete-sessions-dialog";
 pub enum SessionDialog {
     Rename {
         session_id: String,
-        title: TextEdit,
+        title: Box<TextEdit>,
     },
     Move {
         session_id: String,
@@ -37,7 +37,7 @@ impl State {
         let initial = session.title.clone().unwrap_or_default();
         self.sidebar.session_dialog = Some(SessionDialog::Rename {
             session_id: session_id.to_owned(),
-            title: TextEdit::new(initial),
+            title: Box::new(TextEdit::new(initial)),
         });
     }
 
@@ -263,18 +263,13 @@ fn move_dialog(
             let ws_label = ws.display_name.as_deref().unwrap_or(&ws.name);
             let branch = ws.git.as_ref().and_then(|g| g.branch.as_deref());
 
-            let mut top = row()
-                .w_full()
-                .min_w(0.0)
-                .gap(6.0)
-                .center_y()
-                .child(
-                    text(ws_label.to_owned())
-                        .font(theme.text(size::UI, 550.0))
-                        .color(if is_current { theme.fg } else { theme.muted })
-                        .truncate()
-                        .min_w(0.0),
-                );
+            let mut top = row().w_full().min_w(0.0).gap(6.0).center_y().child(
+                text(ws_label.to_owned())
+                    .font(theme.text(size::UI, 550.0))
+                    .color(if is_current { theme.fg } else { theme.muted })
+                    .truncate()
+                    .min_w(0.0),
+            );
             if ws.kind == WorkspaceKind::Primary {
                 top = top.child(
                     row()
