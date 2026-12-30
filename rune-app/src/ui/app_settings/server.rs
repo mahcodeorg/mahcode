@@ -59,7 +59,7 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
         .fill(theme.raised)
         .shrink_by(0.0)
         .center()
-        .child(icons::view(&icons::CHIP, 16.0, theme.muted));
+        .child(icons::view(&icons::SERVER, 16.0, theme.muted));
 
     let title_line = row()
         .w_full()

@@ -45,6 +45,7 @@ impl State {
         dev.seq = dev.seq.wrapping_add(1);
         let seq = dev.seq;
         dev.revoking = Some(id.clone());
+        dev.loading = false;
         dev.error = None;
         dev.confirm_revoke = None;
         self.preferences
@@ -191,7 +192,7 @@ fn device_row(theme: &Theme, device: &RelayDevice, revoking: bool, idx: usize) -
                 .min_w(0.0)
                 .gap(space::M)
                 .center_y()
-                .child(icons::view(&icons::USER, 16.0, theme.muted))
+                .child(icons::view(&icons::SMARTPHONE, 16.0, theme.muted))
                 .child(info),
         )
         .child(revoke_btn)

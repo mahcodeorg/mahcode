@@ -194,8 +194,10 @@ impl State {
         tg.voice_seq = tg.voice_seq.wrapping_add(1);
         tg.system_busy = false;
         tg.system_loading = false;
+        tg.system_token = TextEdit::default().secure();
         tg.personal_busy = false;
         tg.personal_loading = false;
+        tg.personal_token = TextEdit::default().secure();
         tg.confirm = None;
     }
 
@@ -204,6 +206,7 @@ impl State {
         tg.system_seq = tg.system_seq.wrapping_add(1);
         let seq = tg.system_seq;
         tg.system_busy = true;
+        tg.system_loading = false;
         tg.system_failure = None;
         tg.system_failure_from_action = false;
         tg.system_notice = None;
@@ -217,6 +220,7 @@ impl State {
         tg.personal_seq = tg.personal_seq.wrapping_add(1);
         let seq = tg.personal_seq;
         tg.personal_busy = true;
+        tg.personal_loading = false;
         tg.personal_failure = None;
         tg.personal_failure_from_action = false;
         tg.confirm = None;
@@ -255,21 +259,33 @@ impl State {
             tg.personal_next_poll_at = clock + per_interval;
         }
 
-        if clock >= tg.system_next_poll_at && !tg.system_busy && !tg.system_loading {
+        if clock >= tg.system_next_poll_at {
             tg.system_next_poll_at = clock + sys_interval;
-            let seq = tg.system_seq;
-            self.preferences
-                .send_global(Command::LoadTelegramSystem { seq });
+            if !tg.system_busy && !tg.system_loading {
+                let seq = tg.system_seq;
+                self.preferences
+                    .send_global(Command::LoadTelegramSystem { seq });
+            }
         }
-        if clock >= tg.personal_next_poll_at && !tg.personal_busy && !tg.personal_loading {
+        if clock >= tg.personal_next_poll_at {
             tg.personal_next_poll_at = clock + per_interval;
-            let seq = tg.personal_seq;
-            self.preferences
-                .send_global(Command::LoadTelegramPersonalGlobal { seq });
+            if !tg.personal_busy && !tg.personal_loading {
+                let seq = tg.personal_seq;
+                self.preferences
+                    .send_global(Command::LoadTelegramPersonalGlobal { seq });
+            }
         }
 
-        let next_wake = tg.system_next_poll_at.min(tg.personal_next_poll_at);
-        tx.wake_at_key(POLL_WAKE_KEY, next_wake);
+        let next_wake = match (
+            (!tg.system_busy && !tg.system_loading).then_some(tg.system_next_poll_at),
+            (!tg.personal_busy && !tg.personal_loading).then_some(tg.personal_next_poll_at),
+        ) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(wake) = next_wake {
+            tx.wake_at_key(POLL_WAKE_KEY, wake);
+        }
         false
     }
 }

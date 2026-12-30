@@ -470,18 +470,18 @@ impl State {
 
 fn nav_visual(id: SettingsSection) -> (&'static rune::Icon, Tone) {
     match id {
-        SettingsSection::General => (&icons::SETTINGS, Tone::Accent),
+        SettingsSection::General => (&icons::SLIDERS_HORIZONTAL, Tone::Accent),
         SettingsSection::Appearance => (&icons::PALETTE, Tone::Accent),
-        SettingsSection::Keyboard => (&icons::BRACES, Tone::Warn),
+        SettingsSection::Keyboard => (&icons::KEYBOARD, Tone::Warn),
         SettingsSection::Models => (&icons::SPARK, Tone::Accent),
-        SettingsSection::Utility => (&icons::CHIP, Tone::Success),
-        SettingsSection::Speech => (&icons::MESSAGE, Tone::Warn),
+        SettingsSection::Utility => (&icons::WRENCH, Tone::Success),
+        SettingsSection::Speech => (&icons::MIC, Tone::Attention),
         SettingsSection::Permissions => (&icons::SHIELD, Tone::Success),
         SettingsSection::Automations => (&icons::CALENDAR, Tone::Unread),
         SettingsSection::Mcp => (&icons::PLUG, Tone::Accent),
         SettingsSection::Telegram => (&icons::PLANE, Tone::Unread),
-        SettingsSection::Server => (&icons::EXTERNAL, Tone::Unread),
-        SettingsSection::Devices => (&icons::USER, Tone::Success),
+        SettingsSection::Server => (&icons::SERVER, Tone::Unread),
+        SettingsSection::Devices => (&icons::SMARTPHONE, Tone::Success),
         SettingsSection::Quota => (&icons::GAUGE, Tone::Danger),
         SettingsSection::About => (&icons::REASONING, Tone::Neutral),
     }

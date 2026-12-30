@@ -91,6 +91,7 @@ impl State {
         sp.seq = sp.seq.wrapping_add(1);
         let seq = sp.seq;
         sp.busy = true;
+        sp.loading = false;
         sp.testing = false;
         sp.failure = None;
         sp.failure_from_action = false;
@@ -105,6 +106,7 @@ impl State {
         sp.seq = sp.seq.wrapping_add(1);
         let seq = sp.seq;
         sp.busy = true;
+        sp.loading = false;
         sp.testing = true;
         sp.failure = None;
         sp.failure_from_action = false;
@@ -125,13 +127,17 @@ impl State {
         if sp.next_poll_at == 0.0 {
             sp.next_poll_at = clock + interval;
         }
-        if clock >= sp.next_poll_at && !sp.busy && !sp.loading {
+        if clock >= sp.next_poll_at {
             sp.next_poll_at = clock + interval;
-            let seq = sp.seq;
-            self.preferences
-                .send_global(Command::LoadSpeechStatus { seq });
+            if !sp.busy && !sp.loading {
+                let seq = sp.seq;
+                self.preferences
+                    .send_global(Command::LoadSpeechStatus { seq });
+            }
         }
-        tx.wake_at_key(POLL_WAKE_KEY, sp.next_poll_at);
+        if !sp.busy && !sp.loading {
+            tx.wake_at_key(POLL_WAKE_KEY, sp.next_poll_at);
+        }
         false
     }
 }

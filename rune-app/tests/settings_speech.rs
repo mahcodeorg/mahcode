@@ -853,3 +853,143 @@ fn speech_long_file_path_fits_phone_at_large_text() {
         );
     }
 }
+
+fn frames_asked_for(h: &mut Harness, secs: f64) -> (usize, usize) {
+    let mut anim = 0;
+    let mut wake = 0;
+    let vsyncs = (secs * 60.0) as usize;
+    for _ in 1..=vsyncs {
+        let t = h.rt.clock() + 1.0 / 60.0;
+        let a = h.rt.animating();
+        let w = h.rt.wake_deadline().is_some_and(|d| d <= t + 1e-9);
+        if a {
+            anim += 1;
+        }
+        if w {
+            wake += 1;
+        }
+        if a || w {
+            h.rt.frame(1.0 / 60.0);
+        } else {
+            h.rt.frame(0.0);
+        }
+    }
+    (anim, wake)
+}
+
+#[test]
+fn speech_action_during_load_does_not_stall_polling() {
+    let payload = json!({
+        "engine": "parakeet",
+        "file": "/models/parakeet-v3.onnx",
+        "server_url": "http://127.0.0.1:8000",
+        "server_model": "whisper-1",
+        "state": "ready",
+        "can_manage": true,
+        "found": []
+    });
+    let source = fixtures("speech_action_during_load", payload.clone(), None);
+    let mut h = Harness::new(source, WIDE, true, FontSizePref::Default);
+
+    h.rt.update(|state, _| state.load_speech_settings());
+    h.settle();
+    let mut load_seq = None;
+    while let Ok(cmd) = h.pref_rx.try_recv() {
+        if let Command::LoadSpeechStatus { seq } = cmd.command {
+            load_seq = Some(seq);
+        }
+    }
+    let load_seq = load_seq.expect("speech load command");
+
+    h.rt.click("app-settings-speech-stop-file");
+    h.settle();
+    let mut act_seq = None;
+    while let Ok(cmd) = h.pref_rx.try_recv() {
+        if let Command::RunSpeechAction { seq, .. } = cmd.command {
+            act_seq = Some(seq);
+        }
+    }
+    let act_seq = act_seq.expect("speech action command");
+
+    let parsed: SpeechStatus = serde_json::from_value(payload).unwrap();
+    h.rt.update(|state, _| {
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::SpeechStatusLoaded {
+                seq: load_seq,
+                result: Ok(parsed.clone()),
+            },
+        });
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::SpeechActionFinished {
+                seq: act_seq,
+                result: Ok(parsed),
+            },
+        });
+    });
+    h.settle();
+    while h.pref_rx.try_recv().is_ok() {}
+
+    for _ in 0..11 {
+        h.rt.frame(1.0);
+    }
+    let mut polled = false;
+    while let Ok(cmd) = h.pref_rx.try_recv() {
+        if matches!(cmd.command, Command::LoadSpeechStatus { .. }) {
+            polled = true;
+        }
+    }
+    assert!(polled, "speech polling stalled after action during load");
+}
+
+#[test]
+fn speech_pending_load_past_poll_deadline_does_not_spin_frames() {
+    let payload = json!({
+        "engine": "parakeet",
+        "file": "/models/parakeet-v3.onnx",
+        "server_url": "http://127.0.0.1:8000",
+        "server_model": "whisper-1",
+        "state": "ready",
+        "can_manage": true,
+        "found": []
+    });
+    let source = fixtures("speech_no_spin", payload.clone(), None);
+    let mut h = Harness::new(source, WIDE, true, FontSizePref::Default);
+
+    h.rt.update(|state, _| state.load_speech_settings());
+    h.settle();
+    while h.pref_rx.try_recv().is_ok() {}
+    for _ in 0..11 {
+        h.rt.frame(1.0);
+    }
+    let (anim, wake) = frames_asked_for(&mut h, 2.0);
+    assert!(
+        wake <= 2,
+        "pending speech load past poll deadline asked for wake={wake} anim={anim} frames in 2 s"
+    );
+
+    let parsed: SpeechStatus = serde_json::from_value(payload).unwrap();
+    h.rt.update(|state, _| {
+        let seq = state.app_settings.speech.seq;
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::SpeechStatusLoaded {
+                seq,
+                result: Ok(parsed),
+            },
+        });
+    });
+    h.settle();
+    while h.pref_rx.try_recv().is_ok() {}
+    for _ in 0..11 {
+        h.rt.frame(1.0);
+    }
+    let mut polled = false;
+    while let Ok(cmd) = h.pref_rx.try_recv() {
+        if matches!(cmd.command, Command::LoadSpeechStatus { .. }) {
+            polled = true;
+        }
+    }
+    assert!(polled, "speech polling did not resume after reply");
+}
