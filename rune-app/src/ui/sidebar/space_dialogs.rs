@@ -205,7 +205,8 @@ fn paragraph(theme: &Theme, words: String) -> El {
         .w_full()
 }
 
-fn boxed(theme: &Theme, key: &str, tone: rune::Color, lines: Vec<String>) -> El {
+/// A tinted box of warnings; `raw` is the daemon's own words, set in mono as the web does.
+fn boxed(theme: &Theme, key: &str, tone: rune::Color, lines: Vec<String>, raw: Option<&str>) -> El {
     let mut out = col()
         .key(key.to_owned())
         .w_full()
@@ -226,7 +227,13 @@ fn boxed(theme: &Theme, key: &str, tone: rune::Color, lines: Vec<String>) -> El 
                 .w_full(),
         );
     }
-    out
+    out.children(raw.map(|words| {
+        text(words.to_owned())
+            .font(theme.mono(size::TINY))
+            .color(tone)
+            .wrap()
+            .w_full()
+    }))
 }
 
 fn text_prompt(
@@ -292,12 +299,12 @@ fn delete_dialog(
         ),
     ));
     if force {
-        let mut lines = vec![
+        let lines = vec![
             "This worktree has modified or untracked files.".to_owned(),
             "Force deleting will permanently discard those uncommitted changes and remove the worktree and its branch.".to_owned(),
         ];
-        lines.extend(error.map(str::to_owned));
-        body = body.child(boxed(theme, "delete-workspace-dirty", theme.danger, lines));
+        let key = "delete-workspace-dirty";
+        body = body.child(boxed(theme, key, theme.danger, lines, error));
     } else if let Some(error) = error {
         body = body.child(form::refusal(theme, DELETE_KEY, error));
     }
@@ -405,6 +412,7 @@ fn remove_dialog(
             "remove-project-running",
             theme.warn,
             vec![warning],
+            None,
         ));
     }
     if waiting {

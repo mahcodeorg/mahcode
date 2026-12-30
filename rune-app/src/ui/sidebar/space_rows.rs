@@ -165,7 +165,7 @@ impl HeaderTools {
             .child(kit::heading_with_add(header, add))
             .children(
                 self.buttons
-                    .map(|b| b.pin(None, Some(26.0), Some(6.0), None)),
+                    .map(|b| b.pin(None, Some(6.0), Some(28.0), None)),
             );
         follow(wrap, &self.project_id)
     }

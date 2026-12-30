@@ -11,6 +11,8 @@ use crate::model::sidebar::types::WorkspaceKind;
 
 pub const MENU_KEY: &str = "space-menu";
 const MENU_WIDTH: f32 = 236.0;
+/// "New session in primary workspace" must not be cut.
+const PROJECT_MENU_WIDTH: f32 = 288.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -275,7 +277,10 @@ pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
             key: MENU_KEY,
             label: &label,
             anchor: open.anchor.clone(),
-            width: MENU_WIDTH,
+            width: match open.target {
+                Target::Project(_) => PROJECT_MENU_WIDTH,
+                Target::Workspace(_) => MENU_WIDTH,
+            },
         },
         entries,
         |s: &mut State, tx: &mut Tx| s.close_space_menu(tx, true),
