@@ -396,3 +396,94 @@ fn devices_leaving_mid_revoke_clears_revoking_and_server_switch_ignores_late_rep
         assert!(state.app_settings.devices.devices.is_none());
     });
 }
+
+#[test]
+fn devices_revoke_during_load_clears_loading_and_ignores_stale_load() {
+    let devices = json!([
+        {
+            "id": "d1",
+            "name": "Phone",
+            "platform": "iOS",
+            "fingerprint": "1122:3344",
+            "last_seen_at": 1700000000,
+            "current": false
+        },
+        {
+            "id": "d2",
+            "name": "Laptop",
+            "platform": "macOS",
+            "fingerprint": "5566:7788",
+            "last_seen_at": 1700000000,
+            "current": true
+        }
+    ]);
+    let relay = json!({ "state": "online" });
+    let source = fixtures("devices_revoke_during_load", devices.clone(), relay, None);
+    let mut h = Harness::new(source, WIDE, true, FontSizePref::Default);
+
+    // Start a reload while the list is shown, then revoke d1 before the load answers.
+    h.rt.update(|state, _| state.load_devices_settings());
+    h.settle();
+    let mut load_seq = None;
+    while let Ok(cmd) = h.pref_rx.try_recv() {
+        if let mahcode_app::model::settings::types::Command::LoadDevicesSettings { seq } =
+            cmd.command
+        {
+            load_seq = Some(seq);
+        }
+    }
+    let load_seq = load_seq.expect("devices load command");
+
+    h.rt.click("app-settings-devices-revoke-0");
+    h.settle();
+    h.rt.click("app-settings-devices-confirm-revoke-confirm");
+    h.settle();
+    let mut revoke_seq = None;
+    while let Ok(cmd) = h.pref_rx.try_recv() {
+        if let mahcode_app::model::settings::types::Command::RevokeRelayDevice { seq, .. } =
+            cmd.command
+        {
+            revoke_seq = Some(seq);
+        }
+    }
+    let revoke_seq = revoke_seq.expect("revoke command");
+
+    // Deliver the stale load reply (both devices) and then the revoke reply.
+    let stale_list: Vec<RelayDevice> = serde_json::from_value(devices).unwrap();
+    h.rt.update(|state, _| {
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::DevicesSettingsLoaded {
+                seq: load_seq,
+                devices: Ok(stale_list),
+                relay: Ok(RelayStatus::default()),
+            },
+        });
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::RelayDeviceRevoked {
+                seq: revoke_seq,
+                id: "d1".to_owned(),
+                result: Ok(()),
+            },
+        });
+        assert!(
+            !state.app_settings.devices.loading,
+            "devices page stayed in loading state after revoke during load"
+        );
+        let ids: Vec<&str> = state
+            .app_settings
+            .devices
+            .devices
+            .as_deref()
+            .unwrap()
+            .iter()
+            .map(|d| d.id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec!["d2"],
+            "stale load reply brought back revoked device"
+        );
+    });
+}

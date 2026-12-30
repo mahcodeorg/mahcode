@@ -151,6 +151,8 @@ mod settings_server;
 mod settings_speech;
 #[path = "../settings_telegram.rs"]
 mod settings_telegram;
+#[path = "../settings_telegram_polling.rs"]
+mod settings_telegram_polling;
 #[path = "../settings_window.rs"]
 mod settings_window;
 #[path = "../shimmer_places.rs"]
