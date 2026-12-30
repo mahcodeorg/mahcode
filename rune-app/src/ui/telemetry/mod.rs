@@ -15,7 +15,7 @@ use crate::model::types::{Role, TokenUsage};
 use crate::model::wire::{Command, Event};
 use crate::ui::kit::sheet::SheetState;
 
-pub use chip::chip;
+pub use chip::{chip, level_color};
 pub use panel::{popover, sheet};
 
 const TICK: WakeKey = WakeKey::new(0x7465_6c65_6d31_u64);

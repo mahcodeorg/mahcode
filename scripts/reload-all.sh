@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Rebuild and reload every local mahcode piece in one go:
 #   1. daemon + `mc` CLI   — release build, install, restart the service (launchd / systemd)
-#   2. desktop app         — OS-aware: macOS app (darwin) or Linux WebKitGTK app (linux)
+#   2. desktop app         — OS-aware: macOS app (darwin) or Linux Rune app (linux)
 #   3. Android app         — auto-detected when an adb device is connected (or forced with --phone; skip with --no-phone)
 #   4. Oracle cloud        — only with --cloud (daemon + relay)
 #
@@ -82,9 +82,41 @@ if [[ $DO_APP == 1 ]]; then
             ok "mahcode.app relaunched"
             ;;
         Linux)
-            step "Linux app: build, install, relaunch"
-            ./scripts/linux-app.sh --install --relaunch
-            ok "mahcode-gui installed and relaunched"
+            step "Linux Rune app (mahcode-app): build, install, relaunch"
+            CARGO_NET_GIT_FETCH_WITH_CLI=true cargo build --release --manifest-path "$ROOT/rune-app/Cargo.toml" --bin mahcode-app
+            BIN_DIR="${MAHCODE_GUI_BIN_DIR:-$HOME/.local/bin}"
+            DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+            INSTALLED_BIN="$BIN_DIR/mahcode-app"
+            mkdir -p "$BIN_DIR" "$DATA_HOME/applications"
+            install -m 0755 "$ROOT/rune-app/target/release/mahcode-app" "$INSTALLED_BIN.new"
+            mv -f "$INSTALLED_BIN.new" "$INSTALLED_BIN"
+            DESKTOP_FILE="$DATA_HOME/applications/Mahcode.desktop"
+            cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Version=1.0
+Name=Mahcode
+Comment=mahcode native desktop client (Rune)
+Exec="$INSTALLED_BIN"
+Terminal=false
+Type=Application
+Icon=mahcode
+StartupNotify=true
+StartupWMClass=dev.mahcode.native
+EOF
+            chmod 0755 "$DESKTOP_FILE"
+            if command -v update-desktop-database >/dev/null 2>&1; then
+                update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1 || true
+            fi
+            pkill -x mahcode-app >/dev/null 2>&1 || true
+            pkill -x mahcode-gui >/dev/null 2>&1 || true
+            sleep 0.5
+            if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+                nohup "$INSTALLED_BIN" >/dev/null 2>&1 &
+                disown || true
+                ok "mahcode-app installed to $INSTALLED_BIN and relaunched"
+            else
+                ok "mahcode-app installed to $INSTALLED_BIN (no GUI display; skipped relaunch)"
+            fi
             ;;
         *)
             step "Desktop app: skipped (unsupported OS '$HOST_OS')"

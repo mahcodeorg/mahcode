@@ -78,6 +78,12 @@ impl State {
         let sent = self.outbox.items.len();
         self.send();
         if self.outbox.items.len() > sent {
+            // Return and the button ask for an animated change: the box would shrink on a
+            // spring, dragging the chat down against the entrance of the new message, and its
+            // bubble would fade in a second time. The entrance is the only motion.
+            if self.app_prefs.message_animations {
+                tx.instant();
+            }
             self.follow(tx);
         } else if !had_pending
             && let Some(sid) = self.chat_id()
