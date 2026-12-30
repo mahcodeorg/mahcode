@@ -13,7 +13,7 @@ use mahcode_app::loader;
 use mahcode_app::model::api::Client;
 use mahcode_app::model::app_prefs::{FontSizePref, SettingsSection};
 use mahcode_app::model::settings::speech::SpeechStatus;
-use mahcode_app::model::settings::types::{Reply, StampedCommand, StampedReply};
+use mahcode_app::model::settings::types::{Command, Reply, StampedCommand, StampedReply};
 use mahcode_app::model::source::Source;
 use mahcode_app::ui::preferences;
 use mahcode_app::ui::{self, Request, State};
@@ -123,15 +123,89 @@ fn speech_renders_ready_and_phone_without_clipping() {
         assert!(h.rt.presented("app-settings-speech-test-row").is_some());
         assert!(!h.rt.has_layer_effects_in_chunks());
         if size == PHONE {
-            let (rect, _) =
-                h.rt.presented("app-settings-page-Speech")
-                    .expect("speech page presented");
-            assert!(
-                rect[2] <= PHONE.0 + 0.5,
-                "phone page width {} exceeds 390",
-                rect[2]
-            );
+            for key in [
+                "app-settings-page-Speech",
+                "app-settings-speech-file-row",
+                "app-settings-speech-path-form",
+            ] {
+                let (rect, _) = h.rt.presented(key).expect("speech key presented");
+                assert!(
+                    rect[2] <= PHONE.0 + 0.5,
+                    "{key} width {} exceeds 390",
+                    rect[2]
+                );
+            }
         }
+    }
+}
+
+#[test]
+fn speech_renders_downloading_readonly_missing_and_failed_states() {
+    let dl = json!({
+        "engine": "parakeet",
+        "state": "downloading",
+        "can_manage": true,
+        "size_bytes": 600_000_000_u64,
+        "downloaded_bytes": 300_000_000_u64,
+        "disk_bytes": 0,
+        "can_download": false,
+        "found": []
+    });
+    let h = Harness::new(
+        fixtures("speech_dl", dl, None),
+        PHONE,
+        true,
+        FontSizePref::Default,
+    );
+    assert!(
+        h.rt.presented("app-settings-speech-downloading-row")
+            .is_some()
+    );
+    assert!(h.rt.presented("app-settings-speech-cancel-dl").is_some());
+    let (rect, _) =
+        h.rt.presented("app-settings-speech-downloading-row")
+            .unwrap();
+    assert!(rect[2] <= PHONE.0 + 0.5);
+
+    let ro = json!({
+        "engine": "parakeet",
+        "state": "off",
+        "can_manage": false,
+        "found": []
+    });
+    let h = Harness::new(
+        fixtures("speech_ro", ro, None),
+        WIDE,
+        true,
+        FontSizePref::Default,
+    );
+    assert!(h.rt.presented("app-settings-speech-readonly").is_some());
+    assert!(
+        h.rt.presented("app-settings-speech-engine-disabled")
+            .is_some()
+    );
+
+    for (state, expected) in [
+        ("missing", "The model file is missing."),
+        ("failed", "The download failed."),
+    ] {
+        let h = Harness::new(
+            fixtures(
+                &format!("speech_{state}"),
+                json!({ "engine": "parakeet", "state": state, "can_manage": true, "found": [] }),
+                None,
+            ),
+            WIDE,
+            true,
+            FontSizePref::Default,
+        );
+        let texts: String =
+            h.rt.elements()
+                .into_iter()
+                .filter_map(|e| e.text)
+                .collect::<Vec<_>>()
+                .join("\n");
+        assert!(texts.contains(expected), "missing hint for {state}");
     }
 }
 
@@ -253,15 +327,27 @@ fn speech_actions_send_exact_http_bodies_and_ask_before_delete() {
     let source = Source::Daemon(Client::new(&format!("http://{addr}")));
     let mut h = Harness::new(source, WIDE, true, FontSizePref::Default);
 
-    // Run test -> POST /api/v1/speech-recognition/test
+    // Run test -> POST /api/v1/speech-recognition/test and renders result
     h.rt.click("app-settings-speech-test");
     h.serve();
+    let texts: String =
+        h.rt.elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .collect::<Vec<_>>()
+            .join("\n");
+    assert!(texts.contains("“Привет” in 0.4 s"));
 
-    // Switch to Local server and save -> PUT /api/v1/speech-recognition
+    // Picking Local server alone sends no PUT.
+    let before_pick = seen.lock().unwrap().len();
     h.rt.click("app-settings-speech-engine-1");
     h.settle();
+    assert_eq!(seen.lock().unwrap().len(), before_pick);
+
     h.rt.update(|state, _| {
+        state.app_settings.speech.server_url_dirty = true;
         state.app_settings.speech.server_url_input.text = "http://127.0.0.1:9000".to_owned();
+        state.app_settings.speech.server_model_dirty = true;
         state.app_settings.speech.server_model_input.text = "large-v3".to_owned();
     });
     h.rt.click("app-settings-speech-server-save");
@@ -353,4 +439,417 @@ fn speech_late_reply_ignored_after_section_switch_or_stale_seq() {
             Some("ready")
         );
     });
+}
+
+#[test]
+fn speech_leaving_mid_action_clears_busy_action_error_persists_and_stale_save_uses_latest_server() {
+    let source = fixtures(
+        "speech_fixes",
+        json!({
+            "engine": "server",
+            "file": null,
+            "server_url": "http://127.0.0.1:8000",
+            "server_model": "whisper-1",
+            "state": "ready",
+            "can_manage": true,
+            "found": []
+        }),
+        None,
+    );
+    let mut h = Harness::new(source, WIDE, true, FontSizePref::Default);
+
+    // Must-fix 3: poll updates untouched server_url/server_model; dirty field keeps user edit.
+    h.rt.update(|state, _| {
+        state.app_settings.speech.server_url_dirty = true;
+        state.app_settings.speech.server_url_input.text = "http://127.0.0.1:9999".to_owned();
+        let seq = state.app_settings.speech.seq;
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::SpeechStatusLoaded {
+                seq,
+                result: Ok(SpeechStatus {
+                    engine: "server".to_owned(),
+                    server_url: "http://127.0.0.1:8001".to_owned(),
+                    server_model: "whisper-2".to_owned(),
+                    state: "ready".to_owned(),
+                    can_manage: true,
+                    ..Default::default()
+                }),
+            },
+        });
+        assert_eq!(
+            state.app_settings.speech.server_url_input.text,
+            "http://127.0.0.1:9999"
+        );
+        assert_eq!(
+            state.app_settings.speech.server_model_input.text,
+            "whisper-2"
+        );
+    });
+
+    // Must-fix 2: action error persists across subsequent successful poll.
+    h.rt.update(|state, _| {
+        let seq = state.app_settings.speech.seq.wrapping_add(1);
+        state.app_settings.speech.seq = seq;
+        state.app_settings.speech.busy = true;
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::SpeechActionFinished {
+                seq,
+                result: Err(mahcode_app::model::settings::types::Refusal {
+                    status: 400,
+                    code: None,
+                    message: "bad server address".to_owned(),
+                }),
+            },
+        });
+        let poll_seq = state.app_settings.speech.seq;
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::SpeechStatusLoaded {
+                seq: poll_seq,
+                result: Ok(SpeechStatus {
+                    engine: "server".to_owned(),
+                    state: "ready".to_owned(),
+                    can_manage: true,
+                    ..Default::default()
+                }),
+            },
+        });
+        assert_eq!(
+            state.app_settings.speech.failure.as_deref(),
+            Some("bad server address")
+        );
+    });
+
+    // Must-fix 1 + Should-fix 4: leaving mid-action clears busy & drafts.
+    h.rt.update(|state, _| {
+        state.app_settings.speech.busy = true;
+        state.app_settings.speech.engine_draft = Some("parakeet".to_owned());
+        let old_seq = state.app_settings.speech.seq;
+        state.select_app_settings_section(SettingsSection::General);
+        assert!(!state.app_settings.speech.busy);
+        assert!(state.app_settings.speech.engine_draft.is_none());
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::SpeechActionFinished {
+                seq: old_seq,
+                result: Err(mahcode_app::model::settings::types::Refusal {
+                    status: 500,
+                    code: None,
+                    message: "late".to_owned(),
+                }),
+            },
+        });
+        assert_ne!(state.app_settings.speech.failure.as_deref(), Some("late"));
+        state.select_app_settings_section(SettingsSection::Speech);
+    });
+
+    // Polling resumes after coming back.
+    h.serve();
+    while h.pref_rx.try_recv().is_ok() {}
+    for _ in 0..720 {
+        h.rt.frame(1.0 / 60.0);
+    }
+    assert!(
+        h.pref_rx
+            .try_iter()
+            .any(|c| matches!(c.command, Command::LoadSpeechStatus { .. }))
+    );
+
+    // Server switch bumps generation and drops late reply from old server.
+    h.rt.update(|state, _| {
+        let old_gen = state.generation;
+        state.generation = state.generation.wrapping_add(1);
+        state.app_settings = Default::default();
+        state.apply_preferences(StampedReply {
+            generation: old_gen,
+            reply: Reply::SpeechStatusLoaded {
+                seq: 0,
+                result: Ok(SpeechStatus {
+                    engine: "parakeet".to_owned(),
+                    state: "ready".to_owned(),
+                    ..Default::default()
+                }),
+            },
+        });
+        assert!(state.app_settings.speech.status.is_none());
+    });
+}
+
+#[test]
+fn speech_parakeet_saves_and_download_send_exact_bodies() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen: Arc<Mutex<Vec<(String, String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_clone = Arc::clone(&seen);
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_clone = Arc::clone(&stop);
+
+    let handle = std::thread::spawn(move || {
+        while !stop_clone.load(Ordering::Relaxed) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first_line = String::new();
+            let _ = reader.read_line(&mut first_line);
+            let mut parts = first_line.split_whitespace();
+            let method = parts.next().unwrap_or_default().to_owned();
+            let path = parts.next().unwrap_or_default().to_owned();
+            let mut content_len = 0usize;
+            loop {
+                let mut hdr = String::new();
+                if reader.read_line(&mut hdr).unwrap_or(0) == 0 || hdr.trim().is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = hdr.split_once(':')
+                    && k.trim().eq_ignore_ascii_case("content-length")
+                {
+                    content_len = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body_buf = vec![0u8; content_len];
+            if content_len > 0 {
+                let _ = reader.read_exact(&mut body_buf);
+            }
+            seen_clone.lock().unwrap().push((
+                method,
+                path,
+                String::from_utf8_lossy(&body_buf).into_owned(),
+            ));
+            let body = r#"{"engine":"parakeet","file":null,"server_url":"","server_model":"","state":"off","can_manage":true,"found":[]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    let source = Source::Daemon(Client::new(&format!("http://{addr}")));
+    use mahcode_app::model::settings::speech::{SpeechAction, SpeechSettings, run_action};
+    run_action(
+        &source,
+        SpeechAction::Save(SpeechSettings {
+            engine: "parakeet".into(),
+            file: Some("/models/found.onnx".into()),
+            server_url: String::new(),
+            server_model: String::new(),
+        }),
+    )
+    .unwrap();
+    run_action(
+        &source,
+        SpeechAction::Save(SpeechSettings {
+            engine: "parakeet".into(),
+            file: None,
+            server_url: String::new(),
+            server_model: String::new(),
+        }),
+    )
+    .unwrap();
+    run_action(&source, SpeechAction::Download).unwrap();
+
+    stop.store(true, Ordering::Relaxed);
+    let _ = handle.join();
+
+    let calls = seen.lock().unwrap().clone();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[0].0, "PUT");
+    assert_eq!(calls[0].1, "/api/v1/speech-recognition");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&calls[0].2).unwrap(),
+        json!({"engine":"parakeet","file":"/models/found.onnx","server_url":"","server_model":""})
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&calls[1].2).unwrap(),
+        json!({"engine":"parakeet","file":null,"server_url":"","server_model":""})
+    );
+    assert_eq!(
+        calls[2],
+        (
+            "POST".into(),
+            "/api/v1/speech-recognition/model".into(),
+            "".into()
+        )
+    );
+}
+
+type SeenSpeechCalls = Arc<Mutex<Vec<(String, String, Option<serde_json::Value>)>>>;
+
+/// A speech daemon that keeps what was saved and records every non-GET request.
+fn speech_daemon(
+    status: Arc<Mutex<serde_json::Value>>,
+    seen: SeenSpeechCalls,
+    stop: Arc<AtomicBool>,
+) -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let handle = std::thread::spawn(move || {
+        while !stop.load(Ordering::Relaxed) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut parts = first.split_whitespace();
+            let method = parts.next().unwrap_or_default().to_owned();
+            let path = parts.next().unwrap_or_default().to_owned();
+            let mut len = 0usize;
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = header.split_once(':')
+                    && k.trim().eq_ignore_ascii_case("content-length")
+                {
+                    len = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0u8; len];
+            let _ = reader.read_exact(&mut body);
+            let body: Option<serde_json::Value> = serde_json::from_slice(&body).ok();
+            let reply = if path.starts_with("/api/v1/speech-recognition") {
+                let mut status = status.lock().unwrap();
+                if method != "GET" {
+                    seen.lock()
+                        .unwrap()
+                        .push((method.clone(), path.clone(), body.clone()));
+                }
+                if let Some(serde_json::Value::Object(saved)) = body {
+                    for (k, v) in saved {
+                        status[k] = v;
+                    }
+                }
+                status.to_string()
+            } else if path == "/api/bots" || path == "/api/sessions" {
+                "[]".to_owned()
+            } else {
+                "{}".to_owned()
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+        }
+    });
+    (url, handle)
+}
+
+#[test]
+fn speech_saves_send_exactly_the_chosen_change_and_latest_server_fields() {
+    let status = Arc::new(Mutex::new(json!({
+        "engine": "server",
+        "file": "/models/own.bin",
+        "server_url": "http://127.0.0.1:8000",
+        "server_model": "whisper-1",
+        "state": "ready",
+        "can_manage": true,
+        "disk_bytes": 600_000_000_u64,
+        "found": [{ "path": "/models/found.bin", "size_bytes": 600_000_000_u64 }]
+    })));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (url, handle) = speech_daemon(status.clone(), seen.clone(), stop.clone());
+    let mut h = Harness::new(
+        Source::Daemon(Client::new(&url)),
+        WIDE,
+        true,
+        FontSizePref::Default,
+    );
+
+    // Another client changes the server; Save with untouched fields keeps its values.
+    status.lock().unwrap()["server_url"] = json!("http://127.0.0.1:8001");
+    status.lock().unwrap()["server_model"] = json!("whisper-2");
+    h.rt.update(|state, _| state.load_speech_settings());
+    h.serve();
+    h.rt.click("app-settings-speech-server-save");
+    h.serve();
+
+    // Built-in engine, then each of the file choices.
+    h.rt.click("app-settings-speech-engine-0");
+    h.serve();
+    h.rt.click("app-settings-speech-stop-file");
+    h.serve();
+    h.rt.click("app-settings-speech-found-0");
+    h.serve();
+    h.rt.click("app-settings-speech-use-dl");
+    h.serve();
+    h.rt.update(|state, _| {
+        state.app_settings.speech.path_input.text = " /models/typed.bin ".to_owned();
+    });
+    h.settle();
+    h.rt.click("app-settings-speech-use-path");
+    h.serve();
+
+    drop(h);
+    stop.store(true, Ordering::Relaxed);
+    let _ = handle.join();
+
+    let put = |engine: &str, file: Option<&str>| {
+        (
+            "PUT".to_owned(),
+            "/api/v1/speech-recognition".to_owned(),
+            Some(json!({
+                "engine": engine,
+                "file": file,
+                "server_url": "http://127.0.0.1:8001",
+                "server_model": "whisper-2"
+            })),
+        )
+    };
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            put("server", Some("/models/own.bin")),
+            put("parakeet", Some("/models/own.bin")),
+            put("parakeet", None),
+            put("parakeet", Some("/models/found.bin")),
+            put("parakeet", None),
+            put("parakeet", Some("/models/typed.bin")),
+        ]
+    );
+}
+
+#[test]
+fn speech_long_file_path_fits_phone_at_large_text() {
+    let long =
+        "/Volumes/Models/a/very/long/folder/name/that/cannot/fit/on/a/phone/parakeet-v3-int8.onnx";
+    let source = fixtures(
+        "speech_long_path",
+        json!({
+            "engine": "parakeet",
+            "file": long,
+            "state": "ready",
+            "can_manage": true,
+            "found": [{ "path": long, "size_bytes": 600_000_000_u64 }]
+        }),
+        None,
+    );
+    let h = Harness::new(source, PHONE, true, FontSizePref::Large);
+    for key in [
+        "app-settings-speech-stop-file",
+        "app-settings-speech-found-0",
+        "app-settings-speech-use-path",
+    ] {
+        let (rect, _) = h.rt.presented(key).expect("speech control presented");
+        assert!(
+            rect[0] + rect[2] <= PHONE.0 + 0.5,
+            "{key} right edge {} exceeds 390",
+            rect[0] + rect[2]
+        );
+    }
 }

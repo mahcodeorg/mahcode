@@ -4,7 +4,7 @@ use rune::{El, TextEdit, Tx, col, el, row, text, text_input};
 
 use crate::model::app_prefs::SettingsSection;
 use crate::model::settings::speech::{SpeechAction, SpeechSettings, SpeechStatus, SpeechTest};
-use crate::model::settings::types::Command;
+use crate::model::settings::types::{Command, Reply};
 use crate::ui::State;
 use crate::ui::kit::{self, Confirm, Look, Segment, Theme, Tone, radius, size, space};
 
@@ -40,13 +40,16 @@ pub struct SpeechSettingsState {
     pub status: Option<SpeechStatus>,
     pub loading: bool,
     pub busy: bool,
+    pub testing: bool,
     pub failure: Option<String>,
+    pub failure_from_action: bool,
     pub test: Option<SpeechTest>,
     pub engine_draft: Option<String>,
     pub path_input: TextEdit,
     pub server_url_input: TextEdit,
     pub server_model_input: TextEdit,
-    pub server_fields_synced: bool,
+    pub server_url_dirty: bool,
+    pub server_model_dirty: bool,
     pub seq: u64,
     pub next_poll_at: f64,
     pub confirm_delete: bool,
@@ -56,7 +59,10 @@ impl State {
     pub fn load_speech_settings(&mut self) {
         let sp = &mut self.app_settings.speech;
         sp.loading = true;
+        sp.busy = false;
+        sp.testing = false;
         sp.failure = None;
+        sp.failure_from_action = false;
         sp.seq = sp.seq.wrapping_add(1);
         sp.next_poll_at = 0.0;
         let seq = sp.seq;
@@ -67,7 +73,17 @@ impl State {
     pub fn invalidate_speech_requests(&mut self) {
         let sp = &mut self.app_settings.speech;
         sp.seq = sp.seq.wrapping_add(1);
+        sp.busy = false;
+        sp.loading = false;
+        sp.testing = false;
         sp.confirm_delete = false;
+        sp.engine_draft = None;
+        sp.path_input = TextEdit::default();
+        sp.server_url_input = TextEdit::default();
+        sp.server_model_input = TextEdit::default();
+        sp.server_url_dirty = false;
+        sp.server_model_dirty = false;
+        sp.test = None;
     }
 
     pub(super) fn run_speech_action(&mut self, action: SpeechAction) {
@@ -75,7 +91,9 @@ impl State {
         sp.seq = sp.seq.wrapping_add(1);
         let seq = sp.seq;
         sp.busy = true;
+        sp.testing = false;
         sp.failure = None;
+        sp.failure_from_action = false;
         sp.test = None;
         sp.confirm_delete = false;
         self.preferences
@@ -87,7 +105,9 @@ impl State {
         sp.seq = sp.seq.wrapping_add(1);
         let seq = sp.seq;
         sp.busy = true;
+        sp.testing = true;
         sp.failure = None;
+        sp.failure_from_action = false;
         sp.test = None;
         self.preferences.send_global(Command::RunSpeechTest { seq });
     }
@@ -165,8 +185,16 @@ fn submit_server(s: &mut State) {
         let settings = SpeechSettings {
             engine: "server".to_owned(),
             file: status.file.clone(),
-            server_url: sp.server_url_input.text.clone(),
-            server_model: sp.server_model_input.text.clone(),
+            server_url: if sp.server_url_dirty {
+                sp.server_url_input.text.clone()
+            } else {
+                status.server_url.clone()
+            },
+            server_model: if sp.server_model_dirty {
+                sp.server_model_input.text.clone()
+            } else {
+                status.server_model.clone()
+            },
         };
         s.run_speech_action(SpeechAction::Save(settings));
     }
@@ -635,7 +663,10 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
                     placeholder: "http://127.0.0.1:8000",
                     value: &sp.server_url_input,
                     disabled: !manage,
-                    edit: |s: &mut State| &mut s.app_settings.speech.server_url_input,
+                    edit: |s: &mut State| {
+                        s.app_settings.speech.server_url_dirty = true;
+                        &mut s.app_settings.speech.server_url_input
+                    },
                     submit: submit_server,
                 },
             ))
@@ -647,7 +678,10 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
                     placeholder: "Model name",
                     value: &sp.server_model_input,
                     disabled: !manage,
-                    edit: |s: &mut State| &mut s.app_settings.speech.server_model_input,
+                    edit: |s: &mut State| {
+                        s.app_settings.speech.server_model_dirty = true;
+                        &mut s.app_settings.speech.server_model_input
+                    },
                     submit: submit_server,
                 },
             ));
@@ -675,7 +709,28 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
             |t| format!("“{}” in {:.1} s", t.text, t.millis as f64 / 1000.0),
         );
         let test_btn = if sp.busy {
-            super::disabled_small_button(theme, "app-settings-speech-test", None, "Test")
+            row()
+                .key("app-settings-speech-test")
+                .h(26.0)
+                .px(space::M)
+                .gap(space::XS)
+                .shrink_by(0.0)
+                .radius(radius::S)
+                .center()
+                .role("button")
+                .label("Test")
+                .disabled(true)
+                .fill(theme.canvas)
+                .border(1.0, theme.border.alpha(0.35))
+                .children(
+                    sp.testing
+                        .then(|| kit::spinner_ring(theme, 12.0, theme.muted, !theme.avatar_motion)),
+                )
+                .child(
+                    text("Test")
+                        .font(theme.text(size::SMALL, 550.0))
+                        .color(theme.fg.alpha(0.35)),
+                )
         } else {
             kit::button(
                 theme,
@@ -725,4 +780,83 @@ pub fn overlays(s: &State, theme: &Theme) -> Vec<El> {
         |s: &mut State| s.app_settings.speech.confirm_delete = false,
         |s: &mut State| s.run_speech_action(SpeechAction::Remove),
     )]
+}
+
+pub(in crate::ui) fn apply_reply(s: &mut State, reply: Reply) -> Option<Reply> {
+    match reply {
+        Reply::SpeechStatusLoaded { seq, result } => {
+            let sp = &mut s.app_settings.speech;
+            if seq != sp.seq || !s.app_settings.open {
+                return None;
+            }
+            sp.loading = false;
+            match result {
+                Ok(status) => {
+                    if !sp.server_url_dirty {
+                        sp.server_url_input.text = status.server_url.clone();
+                    }
+                    if !sp.server_model_dirty {
+                        sp.server_model_input.text = status.server_model.clone();
+                    }
+                    sp.status = Some(status);
+                    if !sp.failure_from_action {
+                        sp.failure = None;
+                    }
+                }
+                Err(err) => {
+                    sp.failure = Some(err.message);
+                    sp.failure_from_action = false;
+                }
+            }
+            None
+        }
+        Reply::SpeechActionFinished { seq, result } => {
+            let sp = &mut s.app_settings.speech;
+            if seq != sp.seq {
+                return None;
+            }
+            sp.busy = false;
+            sp.testing = false;
+            sp.seq = sp.seq.wrapping_add(1);
+            match result {
+                Ok(status) => {
+                    sp.engine_draft = Some(status.engine.clone());
+                    sp.server_url_input.text = status.server_url.clone();
+                    sp.server_model_input.text = status.server_model.clone();
+                    sp.server_url_dirty = false;
+                    sp.server_model_dirty = false;
+                    sp.status = Some(status);
+                    sp.failure = None;
+                    sp.failure_from_action = false;
+                }
+                Err(err) => {
+                    sp.failure = Some(err.message);
+                    sp.failure_from_action = true;
+                }
+            }
+            None
+        }
+        Reply::SpeechTestFinished { seq, result } => {
+            let sp = &mut s.app_settings.speech;
+            if seq != sp.seq {
+                return None;
+            }
+            sp.busy = false;
+            sp.testing = false;
+            sp.seq = sp.seq.wrapping_add(1);
+            match result {
+                Ok(test) => {
+                    sp.test = Some(test);
+                    sp.failure = None;
+                    sp.failure_from_action = false;
+                }
+                Err(err) => {
+                    sp.failure = Some(err.message);
+                    sp.failure_from_action = true;
+                }
+            }
+            None
+        }
+        other => Some(other),
+    }
 }
