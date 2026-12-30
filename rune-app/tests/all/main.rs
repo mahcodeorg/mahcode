@@ -207,3 +207,5 @@ mod text_selection;
 mod tool_groups;
 #[path = "../waiting_banner.rs"]
 mod waiting_banner;
+#[path = "../working_line.rs"]
+mod working_line;

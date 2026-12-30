@@ -18,6 +18,9 @@ use crate::model::types::Bot;
 pub const COLUMN: f32 = 780.0;
 /// How close to the oldest loaded row the view gets before the next page is asked for.
 const PREFETCH_ROWS: usize = 8;
+/// The room under the last row. It is always there, and the activity line is drawn inside it, so
+/// nothing moves when "Working" comes or goes.
+pub(super) const TAIL: f32 = 46.0;
 
 /// The centred reading column shared by the transcript and the composer.
 pub fn column(narrow: bool) -> El {
@@ -629,8 +632,7 @@ pub(super) fn body(
                 .color(theme.faint),
         )
     };
-    // The last message stays clear of the composer.
-    let mut content = col().w_full().pt(space::M).pb(space::XL);
+    let mut content = col().w_full().pt(space::M);
     if let Some(older) = older {
         content = content.child(row().w_full().pb(8.0).justify_center().child(older));
     }
@@ -651,7 +653,12 @@ pub(super) fn body(
         .on_scroll_end_state(move |s: &mut State, pos, tx| {
             transcript::rail::on_scroll_end(s, &settle_session, pos, tx);
         })
-        .child(content.child(rows).children(activity));
+        // The tail also keeps the last message clear of the composer.
+        .child(
+            content
+                .child(rows)
+                .child(col().w_full().min_h(TAIL).children(activity)),
+        );
     let scrolled = theme.kit.scroll_bar(viewport);
     col()
         .key("chat-scroll-wrap")

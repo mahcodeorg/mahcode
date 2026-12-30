@@ -14,18 +14,18 @@ use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 
-const WIDE: (f32, f32) = (1280.0, 820.0);
-const PHONE: (f32, f32) = (390.0, 780.0);
+pub(crate) const WIDE: (f32, f32) = (1280.0, 820.0);
+pub(crate) const PHONE: (f32, f32) = (390.0, 780.0);
 const CHAT: &str = "chat-s1";
 
-struct Harness {
-    rt: Runtime<State>,
+pub(crate) struct Harness {
+    pub(crate) rt: Runtime<State>,
     requests: Receiver<Request>,
     source: Source,
 }
 
 impl Harness {
-    fn new(name: &str, size: (f32, f32), history: usize) -> Self {
+    pub(crate) fn new(name: &str, size: (f32, f32), history: usize) -> Self {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -75,20 +75,20 @@ impl Harness {
             .update(|s, _| loader::serve_pending(s, requests, source));
     }
 
-    fn wait(&mut self, secs: f64) {
+    pub(crate) fn wait(&mut self, secs: f64) {
         for _ in 0..(secs * 60.0).round() as usize {
             self.rt.frame(1.0 / 60.0);
         }
     }
 
-    fn type_text(&mut self, text: &str) {
+    pub(crate) fn type_text(&mut self, text: &str) {
         self.rt.click("draft");
         self.rt.ime(Ime::Commit(text.into()));
         self.wait(0.5);
     }
 
     /// Presses Enter and runs the frame that takes it, at time zero of the entrance.
-    fn enter(&mut self) -> String {
+    pub(crate) fn enter(&mut self) -> String {
         self.rt.key(KeyEvent {
             key: Key::Enter,
             mods: Mods::default(),
@@ -104,12 +104,12 @@ impl Harness {
             .clone()
     }
 
-    fn live(&mut self, event: Event) {
+    pub(crate) fn live(&mut self, event: Event) {
         self.rt
             .update(move |s, _| s.live(Incoming::Messages(vec![ServerMessage::Event(event)])));
     }
 
-    fn rect(&self, key: &str) -> Option<([f32; 4], f32)> {
+    pub(crate) fn rect(&self, key: &str) -> Option<([f32; 4], f32)> {
         self.rt.presented(key)
     }
 

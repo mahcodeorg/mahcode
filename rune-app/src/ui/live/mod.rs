@@ -295,6 +295,17 @@ impl State {
         }
     }
 
+    /// The daemon stored a user message, so a turn is starting; its status follows a moment
+    /// later. Without this "Working" goes out in between, as it does not in the web app.
+    fn turn_starting(&mut self, session_id: &str) {
+        if let Some(bot) = self.bot_of(session_id) {
+            bot.status = "running".into();
+        }
+        if let Some(session) = self.overview.store.session_mut(session_id) {
+            session.status = "running".into();
+        }
+    }
+
     /// The loaded chat an event is about, with output expected to follow its end.
     pub(super) fn streaming(&mut self, session_id: &str, after: &mut After) -> Option<&mut Chat> {
         // A message still unconfirmed is evidently stored once its turn produces output.
@@ -487,6 +498,7 @@ impl State {
             } => {
                 let is_open = self.chat_id().as_deref() == Some(session_id.as_str());
                 self.accepted(&message_id, after);
+                self.turn_starting(&session_id);
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.waiting.retain(|m| m.id != message_id);
                     if chat.transcript.contains(&message_id) {

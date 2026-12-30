@@ -267,7 +267,10 @@ fn user(
             delivery,
             (compacting, compacting_since_ms, reduced_motion),
         ),
-        None => foot.child(kit::stamp(theme, &time::clock(at))),
+        // As tall as the "Sending…" line it replaces.
+        None => foot
+            .child(kit::stamp(theme, &time::clock(at)))
+            .min_h(theme.text(size::SMALL, 500.0).line_height),
     };
     let bubble = match delivery {
         // Not in the chat yet: drawn fainter.
