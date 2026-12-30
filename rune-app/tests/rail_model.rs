@@ -36,7 +36,14 @@ fn turns_selects_expected_row_kinds_and_skips_sent_mail_and_replies() {
                 delivery: None,
             },
         ),
-        row("r1", RowKind::Reply { text: "Hi".into() }),
+        row(
+            "r1",
+            RowKind::Reply {
+                text: "Hi".into(),
+                streaming: false,
+                duration_ms: None,
+            },
+        ),
         row(
             "w1",
             RowKind::Worker(

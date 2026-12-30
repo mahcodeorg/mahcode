@@ -53,6 +53,7 @@ pub mod sidebar;
 pub mod socket;
 pub mod source;
 pub mod status_bar;
+pub mod steps;
 pub mod store;
 pub mod telemetry;
 pub mod tool_label;

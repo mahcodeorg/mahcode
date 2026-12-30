@@ -62,9 +62,16 @@ impl Body<'_> {
     }
 }
 
-fn prose(theme: &Theme, key: &str, body: &str, breaks: bool) -> El {
-    let prose = Prose { card: true, breaks };
-    kit::markdown::<State>(theme, key, body, prose)
+fn prose(s: &State, theme: &Theme, key: &str, body: &str, breaks: bool) -> El {
+    let narrow = s.drawer.window_width() < crate::ui::NARROW;
+    kit::markdown_decorated::<State>(
+        theme,
+        key,
+        body,
+        Prose { card: true, breaks },
+        kit::alt_text(theme),
+        |document| crate::ui::copy::code_buttons(s, theme, key, narrow, document),
+    )
 }
 
 /// A button to the chat behind a card, when it is a bot's.
@@ -120,7 +127,7 @@ pub fn worker(
     if !report.body.is_empty() {
         let body = readable_quota(&report.body, time::moment);
         let body_long = long(&body);
-        let content = prose(theme, key, &body, false);
+        let content = prose(s, theme, key, &body, false);
         let shell = Body {
             theme,
             tone,
@@ -132,7 +139,15 @@ pub fn worker(
     card.build(theme, tone).key(format!("card-{key}"))
 }
 
-pub fn ping(theme: &Theme, key: &str, name: &str, body: &str, at: &str, open: bool) -> El {
+pub fn ping(
+    s: &State,
+    theme: &Theme,
+    key: &str,
+    name: &str,
+    body: &str,
+    at: &str,
+    open: bool,
+) -> El {
     let tone = Tone::Unread;
     let mut card = Card::new()
         .lead(kit::badge(
@@ -150,7 +165,7 @@ pub fn ping(theme: &Theme, key: &str, name: &str, body: &str, at: &str, open: bo
             key,
             open,
         };
-        let content = prose(theme, key, body, false);
+        let content = prose(s, theme, key, body, false);
         card = shell.put(card, content, long(body), "Show full prompt", false);
     }
     card.build(theme, tone).key(format!("card-{key}"))
@@ -183,7 +198,7 @@ pub fn origin(
             key,
             open,
         };
-        let content = prose(theme, key, body, false);
+        let content = prose(s, theme, key, body, false);
         card = shell.put(card, content, long(body), "Show full message", false);
     }
     card.build(theme, tone).key(format!("card-{key}"))
@@ -257,7 +272,7 @@ pub fn mail(
                 .selection_color(theme.selection),
         );
     }
-    let content = content.child(prose(theme, key, body, keep_breaks));
+    let content = content.child(prose(s, theme, key, body, keep_breaks));
     let shell = Body {
         theme,
         tone,
@@ -404,7 +419,15 @@ pub fn quota(theme: &Theme, key: &str, limit: &QuotaLimit, open: bool) -> El {
 }
 
 /// A background worker's report or a watchdog note from the daemon.
-pub fn note(theme: &Theme, key: &str, title: &str, body: &str, failed: bool, open: bool) -> El {
+pub fn note(
+    s: &State,
+    theme: &Theme,
+    key: &str,
+    title: &str,
+    body: &str,
+    failed: bool,
+    open: bool,
+) -> El {
     let tone = if failed { Tone::Danger } else { Tone::Neutral };
     let card = Card::new().lead(card_title(theme, title));
     let shell = Body {
@@ -413,7 +436,7 @@ pub fn note(theme: &Theme, key: &str, title: &str, body: &str, failed: bool, ope
         key,
         open,
     };
-    let content = prose(theme, key, body, false);
+    let content = prose(s, theme, key, body, false);
     shell
         .put(card, content, long(body), "Show full note", false)
         .build(theme, tone)

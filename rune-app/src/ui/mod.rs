@@ -6,6 +6,7 @@ pub mod automations;
 mod chat;
 mod composer;
 pub mod composer_attachments;
+mod copy;
 pub mod frame;
 pub mod gallery;
 pub mod kit;
@@ -60,6 +61,7 @@ pub const PINNED_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x7069_6e73_796e_
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut dirty = s.sync_server_error();
     dirty |= s.expire_toast(clock, tx);
+    dirty |= s.poll_copy(clock, tx);
     dirty |= s.diff_ui.poll(clock);
     dirty |= s.poll_compaction_live(clock, tx);
     dirty |= s.poll_memories_search(clock, tx);

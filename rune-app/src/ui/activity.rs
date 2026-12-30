@@ -1,9 +1,9 @@
 //! Builds the quiet status line and its expandable details drawer at the end of a transcript.
 
-use rune::{El, Tx, WakeKey, col, row, text};
+use rune::{El, Tx, WakeKey, col, el, row, text};
 
 use super::kit::{self, Theme, size, space};
-use super::{Chat, State, chat};
+use super::{Chat, State, chat, copy};
 use crate::model::activity::{
     Activity, ActivityKind, ActivityRetry, ActivitySource, command_of, derive_activity,
     display_name, pretty_json,
@@ -41,6 +41,7 @@ pub(super) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 }
 
 pub(super) fn view(
+    s: &State,
     chat: &Chat,
     bot: Option<&Bot>,
     session: &str,
@@ -128,7 +129,9 @@ pub(super) fn view(
     let mut block = chat::column(narrow).child(line.pt(if button { BUTTON_TOP } else { LINE_TOP }));
     if details_open {
         block = block
-            .child(details_drawer(chat, session, theme, act.kind, now_ms))
+            .child(details_drawer(
+                s, chat, session, theme, act.kind, narrow, now_ms,
+            ))
             .pb(space::M);
     }
     Some(row().w_full().justify_center().child(block))
@@ -194,10 +197,12 @@ fn build_line(
 }
 
 fn details_drawer(
+    s: &State,
     chat: &Chat,
     session: &str,
     theme: &Theme,
     kind: ActivityKind,
+    narrow: bool,
     now_ms: i64,
 ) -> El {
     let mut details = col()
@@ -225,6 +230,16 @@ fn details_drawer(
                         .color(theme.faint),
                 );
             }
+            let command = proc.command.clone();
+            let copy = copy::button(
+                s,
+                theme,
+                &format!("copy-proc-{}", proc.id),
+                "Copy command",
+                narrow,
+                move |_| command.clone(),
+            );
+            head = head.child(el().grow(1.0)).child(copy);
             let cmd_key = format!("activity-proc-{}", proc.id);
             let open_sid = session.to_owned();
             let open_pid = proc.id.clone();
@@ -248,16 +263,20 @@ fn details_drawer(
                         .wrap()
                         .w_full(),
                 );
-            details = details.child(col().w_full().gap(2.0).child(head).child(cmd));
+            details = details.child(col().w_full().gap(2.0).hover_group().child(head).child(cmd));
         }
         return details;
     }
     let several = chat.running_tools.len() > 1;
     for tool in &chat.running_tools {
         let name = display_name(&tool.name);
-        let body = match command_of(tool) {
-            Some(cmd) => format!("$ {cmd}"),
-            None => pretty_json(&tool.args),
+        let (label, value, body) = match command_of(tool) {
+            Some(cmd) => ("Copy command".to_owned(), cmd.clone(), format!("$ {cmd}")),
+            None => {
+                let arguments = pretty_json(&tool.args);
+                let label = format!("Copy {} arguments", tool.name);
+                (label, arguments.clone(), arguments)
+            }
         };
         let mut head = row().gap(space::S).center_y().child(
             text(name)
@@ -272,8 +291,17 @@ fn details_drawer(
                     .color(theme.faint),
             );
         }
+        let copy = copy::button(
+            s,
+            theme,
+            &format!("copy-act-{}", tool.call_id),
+            &label,
+            narrow,
+            move |_| value.clone(),
+        );
+        head = head.child(el().grow(1.0)).child(copy);
         details = details.child(
-            col().w_full().gap(2.0).child(head).child(
+            col().w_full().gap(2.0).hover_group().child(head).child(
                 text(body)
                     .font(theme.mono(size::TINY))
                     .color(theme.muted)

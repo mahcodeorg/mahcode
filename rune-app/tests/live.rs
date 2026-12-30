@@ -125,7 +125,7 @@ impl App {
         self.rows()
             .iter()
             .filter_map(|r| match &r.kind {
-                RowKind::User { text, .. } | RowKind::Reply { text } => Some(text.clone()),
+                RowKind::User { text, .. } | RowKind::Reply { text, .. } => Some(text.clone()),
                 _ => None,
             })
             .collect()
