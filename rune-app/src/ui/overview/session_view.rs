@@ -1,12 +1,13 @@
-//! A managed session opened in the main area: its bar with the way back, and its transcript.
+//! A worker or normal session opened in the main area: its bar, transcript, and composer.
 
 use std::rc::Rc;
 
 use chrono::Utc;
 use rune::{El, col, row};
 
+use super::super::Role;
 use super::super::kit::{self, Look, Theme, Tone, icons, space};
-use super::super::{State, chat};
+use super::super::{State, chat, composer};
 use super::Place;
 use crate::model::overview::text;
 use crate::model::types::Bot;
@@ -75,20 +76,7 @@ pub fn view(
     let mut actions = Vec::new();
     if let Some(x) = session.filter(|_| mine) {
         let id = x.id.clone();
-        if x.running() {
-            let mut stop = kit::small_button(
-                theme,
-                "session-stop",
-                Some(&icons::STOP),
-                "Stop",
-                Look::Quiet,
-                move |s: &mut State| s.stop_session(&id),
-            );
-            if s.overview.stopping.contains(&x.id) {
-                stop = stop.disabled(true).opacity(0.45);
-            }
-            actions.push(stop);
-        } else {
+        if !x.running() {
             actions.push(kit::small_button(
                 theme,
                 "session-delete",
@@ -102,11 +90,7 @@ pub fn view(
     if bot.is_some() {
         actions.push(chat::panel_toggle(s, theme, place));
     }
-    let footer = match owner {
-        Some(owner) => format!("Managed by {} · read only here", owner.name),
-        None => "Read only here".to_owned(),
-    };
-    let pane = col().w_full().h_full().min_h(0.0).child(
+    let pane = chat::drop_target(col().w_full().h_full().min_h(0.0)).child(
         kit::title_bar(theme, back, &title, subtitle, actions)
             .key("session-head")
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline),
@@ -134,6 +118,9 @@ pub fn view(
         )));
     }
     let private = session.is_some_and(|x| x.private);
+    let role = s.session_role(id);
+    let summarizing = session.is_some_and(|x| x.summarizing);
+    let has_attention = session.is_some_and(|x| x.attention().is_some());
     under = under.child(
         col()
             .key("session-body")
@@ -150,15 +137,55 @@ pub fn view(
                 theme,
                 narrow,
                 reduced_motion,
-            )),
+            ))
+            .children(chat::jump_to_bottom(s, id, theme)),
     );
-    under = under.child(
-        row()
-            .w_full()
-            .justify_center()
-            .py(space::S)
-            .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
-            .child(kit::meta_line(theme, &icons::BOT, &footer, theme.faint)),
-    );
+    under = under.children(chat::session_notices(
+        s,
+        chat::NoticeTarget {
+            session_id: id,
+            name: &title,
+            summarizing,
+            has_attention,
+        },
+        theme,
+        narrow,
+        reduced_motion,
+    ));
+    if !private {
+        if role == Some(Role::Child) {
+            under = under.child(
+                row()
+                    .key("session-child-view-only")
+                    .w_full()
+                    .justify_center()
+                    .py(space::S)
+                    .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
+                    .child(kit::meta_line(
+                        theme,
+                        &icons::BOT,
+                        "Subagent sessions are view-only. Send input from the parent session.",
+                        theme.faint,
+                    )),
+            );
+        } else if role.is_some() {
+            under = under.children(super::super::waiting_banner::view(
+                s,
+                id,
+                theme,
+                narrow,
+                reduced_motion,
+            ));
+            under = under.child(
+                composer::view(
+                    s,
+                    composer::Target::from_session(id, session, &title),
+                    theme,
+                    narrow,
+                )
+                .key("composer"),
+            );
+        }
+    }
     pane.child(under)
 }

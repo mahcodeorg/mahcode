@@ -45,7 +45,8 @@ impl State {
     }
 
     pub fn can_attach(&self) -> bool {
-        self.managed.is_none() && self.bot().is_some_and(|b| !b.private)
+        self.chat_id()
+            .is_some_and(|id| !self.session_private(&id) && !self.input_blocked(&id))
     }
 
     pub fn attachments_of(&self, session_id: &str) -> &[ComposerAttachment] {
@@ -66,7 +67,7 @@ impl State {
 
     pub fn attach_paths(&mut self, paths: &[PathBuf]) {
         self.composer_dragging = false;
-        let Some(session_id) = self.own_session_id() else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
         if !self.can_attach() || paths.is_empty() {
@@ -114,7 +115,7 @@ impl State {
     }
 
     pub fn attach_pasted_image(&mut self, png_bytes: Vec<u8>, dims: [u32; 2]) {
-        let Some(session_id) = self.own_session_id() else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
         if !self.can_attach() {
@@ -226,7 +227,7 @@ impl State {
     }
 
     pub fn remove_attachment(&mut self, id: &str) {
-        let Some(session_id) = self.own_session_id() else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
         let Some(entry) = self.attachments.get_mut(&session_id) else {
@@ -252,7 +253,7 @@ impl State {
     }
 
     pub fn retry_attachment(&mut self, id: &str) {
-        let Some(session_id) = self.own_session_id() else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
         let Some(entry) = self.attachments.get_mut(&session_id) else {
@@ -285,7 +286,7 @@ impl State {
     }
 
     pub fn dismiss_attachment_errors(&mut self) {
-        if let Some(session_id) = self.own_session_id()
+        if let Some(session_id) = self.chat_id()
             && let Some(entry) = self.attachments.get_mut(&session_id)
         {
             entry.errors.clear();
@@ -386,7 +387,7 @@ impl State {
         self.dispatch_message(session_id, content, &pending.text, steer);
         if pending.follow
             && let Some(tx) = tx
-            && self.own_session_id().as_deref() == Some(session_id)
+            && self.chat_id().as_deref() == Some(session_id)
             && self.chats.get(session_id).is_none_or(|c| c.at_bottom)
         {
             self.follow(tx);

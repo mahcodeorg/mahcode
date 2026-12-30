@@ -1,0 +1,86 @@
+//! Global Settings window and appearance actions.
+
+use super::*;
+
+impl State {
+    /// Opens the global Settings window/overlay, optionally jumping to `section`.
+    pub fn open_app_settings(&mut self, section: Option<SettingsSection>) {
+        self.app_settings.open = true;
+        if let Some(sec) = section {
+            self.app_settings.section = sec;
+        }
+        self.app_settings.phone_menu = false;
+        if self.health.is_none() {
+            self.ask(Request::Health);
+        }
+        match self.app_settings.section {
+            SettingsSection::Utility => self.load_utility_settings(),
+            SettingsSection::Quota => self.load_quota_settings(),
+            SettingsSection::Models => self.load_models_catalog(),
+            SettingsSection::Mcp => self.load_mcp_servers(false),
+            _ => {}
+        }
+    }
+
+    pub fn close_app_settings(&mut self) {
+        self.app_settings.open = false;
+        self.app_settings.phone_menu = false;
+        self.app_settings.utility_picker.open = false;
+        self.app_settings.utility_picker_section = None;
+        self.app_settings.utility_limit_open = false;
+        self.app_settings.warmup_picker.open = false;
+    }
+
+    pub fn select_app_settings_section(&mut self, section: SettingsSection) {
+        self.app_settings.section = section;
+        self.app_settings.phone_menu = false;
+        self.app_settings.utility_picker.open = false;
+        self.app_settings.utility_picker_section = None;
+        self.app_settings.utility_limit_open = false;
+        self.app_settings.warmup_picker.open = false;
+        match section {
+            SettingsSection::Utility => self.load_utility_settings(),
+            SettingsSection::Quota => self.load_quota_settings(),
+            SettingsSection::Models => self.load_models_catalog(),
+            SettingsSection::Mcp => self.load_mcp_servers(false),
+            _ => {}
+        }
+    }
+
+    pub fn load_utility_settings(&mut self) {
+        self.app_settings.utility_error = None;
+        self.ask(Request::UtilityModels);
+        self.ask(Request::UtilityConcurrency);
+    }
+
+    pub fn save_utility_models(
+        &mut self,
+        area: app_settings::UtilityArea,
+        patch: UtilityModelsPatch,
+    ) {
+        if self.app_settings.utility_saving || !self.app_settings.utility_loaded {
+            return;
+        }
+        self.app_settings.utility_saving = true;
+        self.app_settings.utility_status = None;
+        self.app_settings.utility_error = None;
+        self.ask(Request::PutUtilityModels { area, patch });
+    }
+
+    pub fn save_utility_concurrency(&mut self, limit: u32) {
+        if self.app_settings.utility_saving || !self.app_settings.utility_loaded {
+            return;
+        }
+        self.app_settings.utility_saving = true;
+        self.app_settings.utility_status = None;
+        self.app_settings.utility_error = None;
+        self.app_settings.utility_limit_open = false;
+        self.ask(Request::SetUtilityConcurrency { limit });
+    }
+
+    pub fn set_theme_pref(&mut self, theme: ThemePref) {
+        self.app_prefs.theme = theme;
+        self.dark = theme.as_dark();
+        self.save();
+    }
+}

@@ -5,29 +5,68 @@ use rune::{El, col, row};
 use super::kit::{self, space};
 use super::{State, Theme, chat, composer_attachments};
 use crate::model::model_label;
+use crate::model::overview::types::Session;
 use crate::model::types::Bot;
 
 /// Key of the message box, which the model picker hangs from.
 pub(super) const BOX: &str = "composer-box";
 
-pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
-    let compacting = bot.compacting && !bot.summarizing;
-    let summarizing = bot.summarizing;
-    let running = s.running(&bot.session_id);
-    let chat = s.chats.get(&bot.session_id);
+/// Which chat the composer writes to.
+pub struct Target<'a> {
+    pub session_id: &'a str,
+    pub name: &'a str,
+    pub selected_model: Option<&'a str>,
+    pub private: bool,
+    pub compacting: bool,
+    pub summarizing: bool,
+}
+
+impl<'a> Target<'a> {
+    pub fn from_bot(bot: &'a Bot) -> Self {
+        Self {
+            session_id: &bot.session_id,
+            name: &bot.name,
+            selected_model: bot.selected_model.as_deref(),
+            private: bot.private,
+            compacting: bot.compacting,
+            summarizing: bot.summarizing,
+        }
+    }
+
+    pub fn from_session(
+        session_id: &'a str,
+        session: Option<&'a Session>,
+        fallback_name: &'a str,
+    ) -> Self {
+        Self {
+            session_id,
+            name: fallback_name,
+            selected_model: session.and_then(|x| x.selected_model.as_deref()),
+            private: session.is_some_and(|x| x.private),
+            compacting: session.is_some_and(|x| x.compacting),
+            summarizing: session.is_some_and(|x| x.summarizing),
+        }
+    }
+}
+
+pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
+    let compacting = target.compacting && !target.summarizing;
+    let summarizing = target.summarizing;
+    let running = s.running(target.session_id);
+    let chat = s.chats.get(target.session_id);
     let stopping = chat.is_some_and(|c| c.stopping);
-    let has_attachments = !s.attachments_of(&bot.session_id).is_empty();
+    let has_attachments = !s.attachments_of(target.session_id).is_empty();
     let empty = s.draft.text.trim().is_empty() && !has_attachments;
-    let uploading = s.has_pending_send(&bot.session_id);
-    let preparing = s.has_preparing_attachments(&bot.session_id);
+    let uploading = s.has_pending_send(target.session_id);
+    let preparing = s.has_preparing_attachments(target.session_id);
     let placeholder = if summarizing {
         "Message sends after the summary".to_owned()
     } else if compacting {
         "Message sends after compaction".to_owned()
     } else if running {
-        format!("Add to what {} is doing", bot.name)
+        format!("Add to what {} is doing", target.name)
     } else {
-        format!("Message {}", bot.name)
+        format!("Message {}", target.name)
     };
     let field = kit::field(
         theme,
@@ -42,17 +81,17 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
     )
     .return_inserts_newline(!s.app_prefs.send_on_enter)
     .on_input_paste(|s: &mut State, content, tx| s.paste_attachments(content, tx));
-    let strip = composer_attachments::strip_view(s, &bot.session_id, theme);
+    let strip = composer_attachments::strip_view(s, target.session_id, theme);
     let body = match strip {
         Some(strip) => col().w_full().child(strip).child(field),
         None => field,
     };
-    let (name, effort) = model_label::label(bot.selected_model.as_deref(), &s.models);
+    let (name, effort) = model_label::label(target.selected_model, &s.models);
     // Without a catalog, or while compacting/summarizing, the model picker is disabled.
-    let choose = (!s.choices.is_empty() && !bot.private && !compacting && !summarizing)
+    let choose = (!s.choices.is_empty() && !target.private && !compacting && !summarizing)
         .then_some(State::open_picker);
     let mut leading = vec![
-        composer_attachments::attach_button(theme, !bot.private),
+        composer_attachments::attach_button(theme, !target.private),
         kit::model_label(theme, &name, effort, choose),
     ];
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
@@ -65,7 +104,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool) -> El {
     } else {
         kit::send_button(
             theme,
-            !empty && !bot.private && !uploading && !preparing,
+            !empty && !target.private && !uploading && !preparing,
             |s: &mut State, tx: &mut rune::Tx| s.send_and_follow(tx),
         )
     };

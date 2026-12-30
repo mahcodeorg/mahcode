@@ -473,7 +473,7 @@ fn a_draft_is_kept_per_chat() {
 }
 
 #[test]
-fn nothing_can_be_sent_while_a_managed_session_is_open() {
+fn managed_session_is_a_full_chat_with_own_draft_and_queue() {
     let mut app = App::new("idle");
     let (ask, asked) = mpsc::channel();
     app.state.overview.connect(ask);
@@ -495,6 +495,7 @@ fn nothing_can_be_sent_while_a_managed_session_is_open() {
             session_ids: vec!["s1".into(), "m1".into()]
         }]
     );
+    assert_eq!(app.state.draft.text, "");
     app.state.apply(Reply::Messages {
         session_id: "m1".into(),
         before: None,
@@ -517,18 +518,25 @@ fn nothing_can_be_sent_while_a_managed_session_is_open() {
     ]);
     assert_eq!(app.state.chats["m1"].transcript.messages.len(), 2);
     assert_eq!(app.state.chats["s1"].transcript.messages.len(), 2);
-    assert!(
-        app.state.chats["m1"].waiting.is_empty(),
-        "nothing to act on"
-    );
+    assert_eq!(app.state.chats["m1"].waiting.len(), 1);
 
-    app.state.send();
-    app.state.stop();
-    app.state.force_send("w1");
     app.state.take_back("w1");
-    assert_eq!(app.commands(), []);
-    assert!(app.state.outbox.items.is_empty());
-    assert_eq!(app.state.draft.text, "For the bot only.");
+    assert_eq!(app.state.draft.text, "Also the hedge.");
+    app.state.send();
+    assert_eq!(app.state.outbox.items.len(), 1);
+    assert_eq!(app.state.outbox.items[0].session_id, "m1");
+    assert!(app.state.outbox.items[0].steer);
+
+    app.state.stop();
+    let cmds = app.commands();
+    assert!(
+        cmds.iter()
+            .any(|c| matches!(c, Command::RemoveWaiting { session_id, .. } if session_id == "m1"))
+    );
+    assert!(
+        cmds.iter()
+            .any(|c| matches!(c, Command::Cancel { session_id } if session_id == "m1"))
+    );
 
     asked.try_iter().for_each(drop);
     app.hear(&[event(
@@ -543,6 +551,7 @@ fn nothing_can_be_sent_while_a_managed_session_is_open() {
     );
 
     app.state.close_managed();
+    assert_eq!(app.state.draft.text, "For the bot only.");
     assert_eq!(
         app.commands(),
         [Command::Watch {

@@ -75,6 +75,8 @@ impl Updater {
 #[derive(Default)]
 pub struct StartOptions {
     pub bot: Option<String>,
+    /// A session to open over the bot's chat at start (snapshots of a worker session).
+    pub open_session: Option<String>,
     pub settings: bool,
     pub settings_section: Option<SettingsSection>,
     pub headless: bool,
@@ -301,6 +303,11 @@ pub fn start_with_updater(
         {
             state.overview_shown(&id);
             ui::overview::serve_pending(state, &overview_rx, &source);
+            if let Some(session_id) = &opts.open_session {
+                state.open_managed(session_id);
+                loader::serve_pending(state, &requests_rx, &source);
+                ui::overview::serve_pending(state, &overview_rx, &source);
+            }
             if let Some(session_id) = state.chat_id() {
                 let messages = state
                     .chats

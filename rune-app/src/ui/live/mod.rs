@@ -401,6 +401,11 @@ impl State {
                     bot.summarizing &= running;
                     after.bots = true;
                 }
+                if let Some(session) = self.overview.store.session_mut(&session_id) {
+                    session.status = status.clone();
+                    session.compacting &= running;
+                    session.summarizing &= running;
+                }
                 if !running {
                     self.mark_read_if_open(&session_id);
                 }
@@ -493,9 +498,8 @@ impl State {
                 for id in &taken {
                     self.accepted(id, after);
                 }
-                // A managed session is read only: nothing of its queue is offered.
-                let own = self.bot_of(&session_id).is_some();
-                if let Some(chat) = self.chats.get_mut(&session_id).filter(|_| own) {
+                let editable = !self.is_child_session(&session_id);
+                if let Some(chat) = self.chats.get_mut(&session_id).filter(|_| editable) {
                     for entry in chat.waiting.iter().filter(|m| taken.contains(&m.id)) {
                         if !chat.transcript.contains(&entry.id) {
                             let mut message =
@@ -522,6 +526,9 @@ impl State {
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.summarizing = true;
                 }
+                if let Some(session) = self.overview.store.session_mut(&session_id) {
+                    session.summarizing = true;
+                }
             }
             Event::SessionMigrationFinished { session_id } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
@@ -531,6 +538,9 @@ impl State {
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.summarizing = false;
                     after.bots = true;
+                }
+                if let Some(session) = self.overview.store.session_mut(&session_id) {
+                    session.summarizing = false;
                 }
                 if self.chats.contains_key(&session_id) {
                     after.reload.insert(session_id);
@@ -644,7 +654,10 @@ impl State {
             } => {
                 after.sessions = true;
                 if let Some(bot) = self.bot_of(&session_id) {
-                    bot.selected_model = selected_model;
+                    bot.selected_model = selected_model.clone();
+                }
+                if let Some(session) = self.overview.store.session_mut(&session_id) {
+                    session.selected_model = selected_model;
                 }
             }
             Event::SessionRenamed { session_id }

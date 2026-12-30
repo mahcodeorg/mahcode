@@ -5,7 +5,6 @@ use rune::{Easing, El, LoopSpec, el, row, text};
 use super::kit::{self, Shimmer, space};
 use super::{State, Theme, chat};
 use crate::model::overview::types::Session;
-use crate::model::types::Bot;
 
 /// How many sessions the banner shows as buttons before folding them behind Show.
 const INLINE_LIMIT: usize = 2;
@@ -76,14 +75,20 @@ fn toggle_button(theme: &Theme, key: &str, open: bool) -> El {
         .child(text(words).font(theme.text(11.0, 500.0)).color(theme.muted))
 }
 
-pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool, reduced_motion: bool) -> Option<El> {
-    if s.running(&bot.session_id) {
+pub fn view(
+    s: &State,
+    session_id: &str,
+    theme: &Theme,
+    narrow: bool,
+    reduced_motion: bool,
+) -> Option<El> {
+    if s.running(session_id) {
         return None;
     }
     let running: Vec<&Session> = s
         .overview
         .store
-        .managed(&bot.session_id)
+        .managed(session_id)
         .into_iter()
         .filter(|session| session.running())
         .collect();
@@ -91,7 +96,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool, reduced_motion: b
         return None;
     }
     let count = running.len();
-    let key = format!("waiting-{}", bot.session_id);
+    let key = format!("waiting-{}", session_id);
     let open = s.expanded.contains(&key);
     let fold = count > INLINE_LIMIT;
     let shown: &[&Session] = if fold && !open { &[] } else { &running };
@@ -107,7 +112,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool, reduced_motion: b
         .center_y()
         .flex_wrap()
         .child(kit::pulse_dot(
-            format!("waiting-dot-{}", bot.session_id),
+            format!("waiting-dot-{}", session_id),
             6.0,
             theme.accent,
             true,
@@ -116,7 +121,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, narrow: bool, reduced_motion: b
         .child(kit::shimmer(
             theme,
             Shimmer {
-                key: format!("waiting-label-{}", bot.session_id),
+                key: format!("waiting-label-{}", session_id),
                 font: theme.text(12.0, 500.0),
                 color: Some(theme.muted),
                 highlight: Some(theme.accent),

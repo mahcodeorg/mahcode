@@ -232,10 +232,10 @@ fn a_session_opens_and_back_returns_to_the_same_place() {
 }
 
 #[test]
-fn the_composer_under_a_managed_session_is_out_of_reach() {
+fn the_composer_of_a_managed_session_sends_to_that_session() {
     let mut h = Harness::new("o-composer", WIDE);
     h.click("session-done");
-    assert!(h.rect("draft").is_some(), "the bot's chat stays laid out");
+    assert!(h.rect("draft").is_some());
     h.rt.click("draft");
     h.rt.ime(Ime::Commit("For whom?".into()));
     h.rt.key(KeyEvent {
@@ -243,8 +243,14 @@ fn the_composer_under_a_managed_session_is_out_of_reach() {
         mods: Mods::default(),
     });
     h.serve();
-    assert!(h.rt.state.draft.text.is_empty(), "nothing was typed");
-    assert!(h.rt.state.outbox.items.is_empty());
+    assert_eq!(h.rt.state.outbox.items.len(), 1);
+    assert_eq!(h.rt.state.outbox.items[0].session_id, "done");
+    assert_eq!(h.rt.state.outbox.items[0].text, "For whom?");
+    h.click("session-back");
+    assert!(
+        h.rt.state.draft.text.is_empty(),
+        "bot draft stays untouched"
+    );
 }
 
 #[test]

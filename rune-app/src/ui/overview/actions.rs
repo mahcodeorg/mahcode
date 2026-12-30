@@ -231,7 +231,10 @@ impl State {
                     mode: McpMode::Auto,
                 });
             }
-            Want::Sessions => self.sessions_changed(open),
+            Want::Sessions => {
+                self.sessions_changed(open);
+                self.reopen_managed_session(false);
+            }
             Want::Context(bot_id) => {
                 if let Some(ctx) = self.overview.store.context(bot_id).data.cloned() {
                     self.overview
@@ -282,6 +285,7 @@ impl State {
                         if self.managed.as_deref() == Some(&id) {
                             self.close_managed();
                         }
+                        self.forget_session(&id);
                     }
                     Err(refusal) => {
                         if let Some(d) = &mut self.overview.deleting {

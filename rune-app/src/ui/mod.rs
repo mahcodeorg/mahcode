@@ -17,6 +17,7 @@ mod send;
 pub mod servers;
 pub mod sidebar;
 mod state;
+pub(crate) use state::Role;
 pub mod time;
 pub mod transcript;
 pub mod viewer;
@@ -325,12 +326,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             st.dismiss_toast();
         }));
     }
-    if let Some(bot) = s.bot().filter(|_| s.picker.open) {
+    if s.picker.open
+        && let Some(chat_id) = s.chat_id()
+        && !s.session_private(&chat_id)
+        && !s.input_blocked(&chat_id)
+    {
         // The picker is as wide as the message box it hangs from.
         let mut chat_width = width;
         if !narrow {
             chat_width -= app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar::WIDTH);
-            chat_width -= s.overview.inset(place);
+            if s.bot().is_some() {
+                chat_width -= s.overview.inset(place);
+            }
         }
         let margin = if narrow {
             kit::space::M
@@ -340,7 +347,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(kit::picker::view(
             &theme,
             &s.picker,
-            models::picker_data(s, bot),
+            models::picker_data(s, s.session_model_ref(&chat_id)),
             models::picker_host(),
             kit::picker::Frame {
                 anchor: composer::BOX,

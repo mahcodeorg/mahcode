@@ -143,8 +143,7 @@ pub fn open_session(s: &mut State, session_id: String) {
     if s.overview.store.session(&session_id).is_some() {
         s.open_managed(&session_id);
     } else {
-        s.automations.open = false;
-        s.managed = Some(session_id);
+        s.open_unlisted(&session_id);
     }
 }
 

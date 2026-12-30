@@ -262,6 +262,7 @@ fn a_long_chat_asks_first_and_sends_after_the_answer() {
     confirm(&mut state);
     state.apply(Reply::ModelSet {
         session_id: "s1".into(),
+        model: "lantern/ember".into(),
         previous: None,
         strategy: Some("as_is"),
         result: Ok(()),
@@ -293,6 +294,7 @@ fn a_refused_choice_goes_back_and_says_so() {
     };
     state.apply(Reply::ModelSet {
         session_id: "s1".into(),
+        model: "lantern/ember".into(),
         previous,
         strategy: None,
         result: Err("no".into()),
@@ -323,7 +325,7 @@ fn it_hangs_from_the_message_box_and_stays_inside_the_window() {
 }
 
 #[test]
-fn a_managed_session_cannot_change_the_bots_model() {
+fn a_managed_session_changes_its_own_model_and_never_the_bots() {
     let (mut state, requests, _) = state();
     let session = Session {
         id: "m1".into(),
@@ -339,7 +341,22 @@ fn a_managed_session_cannot_change_the_bots_model() {
     assert!(!state.picker.open, "it closes with the chat");
     requests.try_iter().for_each(drop);
     state.change_model("lantern/ember".into());
-    assert!(requests.try_iter().next().is_none());
+    assert!(requests.try_iter().any(|r| matches!(
+        r,
+        Request::SetModel {
+            ref session_id,
+            ref model,
+            ..
+        } if session_id == "m1" && model == "lantern/ember"
+    )));
+    assert_eq!(
+        state
+            .overview
+            .store
+            .session("m1")
+            .and_then(|s| s.selected_model.as_deref()),
+        Some("lantern/ember")
+    );
     assert_eq!(
         state.bots[0].selected_model.as_deref(),
         Some("claude-code/nova#medium")

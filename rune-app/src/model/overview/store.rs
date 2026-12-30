@@ -90,6 +90,14 @@ impl Store {
         self.sessions().data?.iter().find(|s| s.id == id)
     }
 
+    pub fn session_mut(&mut self, id: &str) -> Option<&mut Session> {
+        let entry = self.entries.get_mut(&Want::Sessions.key())?;
+        let Some(Data::Sessions(list)) = entry.data.as_mut() else {
+            return None;
+        };
+        list.iter_mut().find(|s| s.id == id)
+    }
+
     /// The sessions a bot manages: running ones first, then the latest changed.
     pub fn managed(&self, owner: &str) -> Vec<&Session> {
         let mut list: Vec<&Session> = self
