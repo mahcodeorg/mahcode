@@ -111,6 +111,7 @@ pub fn view<S: 'static>(
             key: "picker",
             anchor: frame.anchor,
             sheet: frame.sheet,
+            align: rune::Align::Start,
             width: WIDTH.min(frame.width),
             height: HEIGHT.min(frame.window_height - if frame.sheet { 48.0 } else { 16.0 }),
         },

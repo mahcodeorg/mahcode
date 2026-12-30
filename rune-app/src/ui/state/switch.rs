@@ -193,6 +193,7 @@ impl State {
         self.automations = automations::AutomationsPageState::default();
         self.active_page = ActivePage::default();
         self.memories = memories::MemoriesPageState::default();
+        self.status_bar = super::super::status_bar::StatusBarState::default();
         self.health = None;
         self.sidebar = sidebar::SidebarUi::default();
         self.chats.clear();

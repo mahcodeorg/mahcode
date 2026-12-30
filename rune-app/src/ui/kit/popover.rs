@@ -14,6 +14,8 @@ pub struct Popover<'a> {
     pub sheet: bool,
     pub width: f32,
     pub height: f32,
+    /// Which end of the anchor the popover lines up with.
+    pub align: Align,
 }
 
 /// Put it last in the window's root, so that nothing clips it.
@@ -45,7 +47,7 @@ pub fn popover<S: 'static>(
         return surface.w(spec.width).radius(radius::XL).anchored_fit(
             spec.anchor,
             Side::Top,
-            Align::Start,
+            spec.align,
             space::S,
         );
     }

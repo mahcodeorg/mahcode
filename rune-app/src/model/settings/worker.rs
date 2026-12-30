@@ -134,7 +134,40 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
             base_revision,
             patch,
         } => Reply::UiStateSaved(api::put_ui_state(source, base_revision, &patch)),
-        Command::LoadUsageOverview => Reply::UsageOverviewLoaded(api::load_usage_overview(source)),
+        Command::LoadUsageOverview { seq } => Reply::UsageOverviewLoaded {
+            seq,
+            result: api::load_usage_overview(source),
+        },
+        Command::RefreshUsageAll { seq } => Reply::UsageRefreshedAll {
+            seq,
+            result: api::refresh_usage_all(source),
+        },
+        Command::RefreshUsageProvider { provider, seq } => Reply::UsageProviderRefreshed {
+            result: api::refresh_usage_provider(source, &provider),
+            provider,
+            seq,
+        },
+        Command::LoadUsageHistory {
+            provider,
+            window,
+            days,
+            since,
+        } => Reply::UsageHistoryLoaded {
+            result: api::load_usage_history(source, &provider, &window, since.as_deref()),
+            provider,
+            window,
+            days,
+        },
+        Command::LoadRelayStatus => Reply::RelayStatusLoaded(api::load_relay_status(source)),
+        Command::LoadSessionProcesses { session_id } => Reply::SessionProcessesLoaded {
+            result: source.processes(&session_id).map(|list| {
+                list.into_iter()
+                    .filter(|p| p.status == "running")
+                    .map(|p| p.id)
+                    .collect()
+            }),
+            session_id,
+        },
         Command::LoadQuotaWarmup => Reply::QuotaWarmupLoaded(api::load_quota_warmup(source)),
         Command::SaveQuotaWarmup(settings) => {
             Reply::QuotaWarmupSaved(api::save_quota_warmup(source, &settings))

@@ -297,6 +297,12 @@ pub fn start_with_updater(
             sidebar_worker::fetch_all_sync(&source, |want, result| {
                 state.apply_sidebar(&want, result);
             });
+            if let Ok(overview) = crate::model::settings::api::load_usage_overview(&source) {
+                state.app_settings.usage_overview = Some(overview);
+            }
+            if let Ok(relay) = crate::model::settings::api::load_relay_status(&source) {
+                state.status_bar.relay = (relay.state != "disabled").then_some(relay);
+            }
         }
         if matches!(source, Source::Fixtures(_))
             && let Some(id) = state.selected.clone()
@@ -400,6 +406,9 @@ pub fn start_with_updater(
     let (sidebar_tx, sidebar_rx) = mpsc::channel();
     state.sidebar.connect(sidebar_tx.clone());
     let _ = sidebar_tx.send(sidebar_worker::Command::RefreshAll);
+    if !matches!(source, Source::Fixtures(_)) {
+        state.load_status_bar_data();
+    }
     let sidebar_updater = updater.clone();
     let sidebar_source = source.clone();
     let sidebar_tx_worker = sidebar_tx.clone();

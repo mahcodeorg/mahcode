@@ -94,7 +94,7 @@ impl State {
     }
 
     /// The chats on screen that may be read: the bot's, and a managed one in front of it.
-    fn watched(&self) -> Vec<String> {
+    pub(in crate::ui) fn watched(&self) -> Vec<String> {
         let own = self.bot().filter(|b| !b.private);
         let managed = self.managed.as_ref().filter(|id| {
             let session = self.overview.store.session(id);
@@ -147,6 +147,8 @@ impl State {
         self.automations_changed();
         self.memories_changed();
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
+        self.load_status_bar_data();
+        self.reset_process_counts();
     }
 
     fn disconnected(&mut self) {
@@ -225,6 +227,8 @@ impl State {
             ServerMessage::Pong
                 | ServerMessage::Other
                 | ServerMessage::Event(Event::ProcessOutput { .. })
+                // Nothing shows until the usage read it starts comes back.
+                | ServerMessage::Event(Event::UsageUpdated { .. })
         ) {
             after.changed = true;
         }
@@ -345,6 +349,7 @@ impl State {
             Event::SessionStatusChanged { session_id, status } => {
                 after.sessions = true;
                 let running = status == "running";
+                self.recount_unwatched_processes(&session_id, running);
                 let now_ms = chrono::Utc::now().timestamp_millis();
                 let was_running = self
                     .bots
@@ -723,6 +728,8 @@ impl State {
                     after.mailbox = Some(bot_id);
                 }
             }
+            // Nothing shows until the read comes back, so no frame is asked for here.
+            Event::UsageUpdated { .. } => self.load_usage_overview(),
             Event::Other => {}
         }
     }

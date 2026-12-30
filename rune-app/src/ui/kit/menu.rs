@@ -92,6 +92,8 @@ impl<S: 'static> MenuEntry<S> {
 pub enum MenuAnchor {
     Point([f32; 2]),
     Key(String),
+    /// Under (or over) the keyed control, lined up with its right end.
+    KeyEnd(String),
 }
 
 /// Position, sizing and accessible label of a [`menu`].
@@ -157,6 +159,7 @@ pub fn menu<S: 'static>(
             surface.anchored_rect_fit([x, y, 1.0, 1.0], Side::Bottom, Align::Start, 0.0)
         }
         MenuAnchor::Key(key) => surface.anchored_fit(key, Side::Bottom, Align::Start, 2.0),
+        MenuAnchor::KeyEnd(key) => surface.anchored_fit(key, Side::Bottom, Align::End, 2.0),
     }
     .anchored_flip(true)
     .anchored_shift(true)

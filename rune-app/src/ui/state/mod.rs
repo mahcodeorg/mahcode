@@ -274,6 +274,7 @@ pub struct State {
     pub automations: automations::AutomationsPageState,
     pub active_page: ActivePage,
     pub memories: memories::MemoriesPageState,
+    pub status_bar: super::status_bar::StatusBarState,
     pub health: Option<HealthInfo>,
     pub sidebar: sidebar::SidebarUi,
     /// Server bar, menu, and dialog state (persists across `reset_for_server`).
@@ -397,6 +398,7 @@ impl State {
             automations: automations::AutomationsPageState::default(),
             active_page: ActivePage::default(),
             memories: memories::MemoriesPageState::default(),
+            status_bar: super::status_bar::StatusBarState::default(),
             health: None,
             sidebar: sidebar::SidebarUi::default(),
             servers_ui: servers_ui::ServersUi::default(),
