@@ -55,7 +55,7 @@ pub(super) fn switch_card(switch: &Switch, theme: &Theme) -> El {
     let summary = if p.summary_available {
         "A short summary of earlier messages, plus the latest ones. Takes a moment."
     } else {
-        "Choose a utility model in the web app to get a summary."
+        "Choose a utility model in Settings to get a summary."
     };
     // Without the id the daemon adds in brackets.
     let name = p

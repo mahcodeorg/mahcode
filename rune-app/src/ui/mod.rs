@@ -16,6 +16,7 @@ pub mod onboarding;
 pub mod overview;
 pub mod preferences;
 pub mod process_log;
+mod prompts;
 mod send;
 pub mod servers;
 pub mod sidebar;

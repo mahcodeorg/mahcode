@@ -7,7 +7,7 @@ use rune::{El, MaintainVisibleContentPosition, ScrollSpec, Tx, col, row, text};
 
 use super::kit::{self, Tone, avatar, icons, radius, size, space};
 use super::{
-    State, Theme, composer, frame, models, overview, sidebar, telemetry, time, transcript,
+    State, Theme, composer, frame, models, overview, prompts, sidebar, telemetry, time, transcript,
     waiting_banner,
 };
 use crate::model::overview::quota::{self, Level as QuotaLevel};
@@ -352,28 +352,7 @@ pub(super) fn session_notices(
         theme,
         reduced_motion,
     ));
-    let answer_elsewhere = "Answer it in the mahcode web app for now.";
-    if let Some(c) = chat {
-        for perm in &c.permissions {
-            cards.push(kit::ask_card(
-                theme,
-                "Permission",
-                &format!("{} {}", perm.tool_name, perm.canonical_target),
-                &[],
-                answer_elsewhere,
-            ));
-        }
-        if let Some(q) = &c.question {
-            let labels: Vec<String> = q.options.iter().map(|o| o.label.clone()).collect();
-            cards.push(kit::ask_card(
-                theme,
-                "Question",
-                &q.question,
-                &labels,
-                answer_elsewhere,
-            ));
-        }
-    }
+    cards.extend(prompts::cards(s, target.session_id, theme, narrow));
     if chat.is_none_or(|c| c.question.is_none() && c.permissions.is_empty())
         && target.has_attention
     {
@@ -382,7 +361,7 @@ pub(super) fn session_notices(
             "Waiting for you",
             &format!("{} asked something.", target.name),
             &[],
-            answer_elsewhere,
+            "Waiting for the prompt details from the server.",
         ));
     }
     if let Some(switch) = chat.and_then(|c| c.switch.as_ref()) {
@@ -406,7 +385,20 @@ pub(super) fn session_notices(
     if cards.is_empty() && strips.is_empty() {
         return None;
     }
-    let mut stack = column(narrow).gap(space::S).children(cards);
+    let max_notices_h = if narrow {
+        if theme.insets.keyboard > 0.0 {
+            220.0
+        } else {
+            380.0
+        }
+    } else {
+        460.0
+    };
+    let mut stack = column(narrow)
+        .max_h(max_notices_h)
+        .scroll(ScrollSpec::default())
+        .gap(space::S)
+        .children(cards);
     for strip in strips {
         stack = stack.child(row().w_full().justify_center().child(strip));
     }
