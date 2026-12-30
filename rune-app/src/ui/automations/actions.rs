@@ -23,6 +23,7 @@ impl State {
         self.reset_drawer();
         self.overview.list_open = false;
         self.active_page = ActivePage::Automations;
+        self.overview.sheet.close_now();
         self.memories.open_dropdown = None;
         self.memories.model_picker.open = false;
         self.automations.route = AutomationRoute::List;

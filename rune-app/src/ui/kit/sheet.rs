@@ -143,11 +143,15 @@ impl SheetState {
                     tx.live_only();
                     return;
                 };
+                // Never claimed (handed to a scroll, or let go within the slop): nothing moved.
+                if !g.decided {
+                    tx.live_only();
+                    return;
+                }
                 let dy = drag.dy.max(0.0);
                 let velocity = drag.velocity[1] / 1000.0;
                 let threshold = (g.height * DISMISS_FRACTION).clamp(48.0, DISMISS_MAX);
                 let dismiss = !drag.cancelled()
-                    && g.decided
                     && ((velocity >= DISMISS_VELOCITY && dy > SWIPE_SLOP) || dy >= threshold);
                 if reduced_motion {
                     if dismiss {
@@ -176,14 +180,14 @@ impl SheetState {
                 });
                 self.offset.snap([0.0, to_y]);
                 self.dim.snap(backdrop(to_dim));
+                // One rebuild (not `live_only`): the view binds the tweens.
                 tx.wake_at_key(self.wake_key, until);
-                tx.live_only();
             }
         }
     }
 
-    /// Advances an active settle animation. Returns `true` when the sheet finishes closing so the
-    /// view unmounts it.
+    /// Ends a settle animation. Returns `true` then, so the view unmounts a closed sheet, or binds
+    /// an open one back to the live values the next drag moves.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let Some(settle) = &self.settle else {
             return false;
@@ -193,17 +197,17 @@ impl SheetState {
             return false;
         }
         self.settle = None;
-        if !self.open {
-            self.mounted = false;
-            return true;
-        }
-        false
+        self.mounted = self.open;
+        true
     }
 }
 
 fn backdrop(fraction: f32) -> Color {
     Color::srgb_u8(0, 0, 0).alpha(DIM * fraction)
 }
+
+/// Height the grab handle takes off [`max_height`] for the content under it.
+pub const GRABBER_HEIGHT: f32 = 16.0;
 
 /// Maximum height of a phone bottom sheet given the window height and safe/keyboard insets.
 pub fn max_height(window_height: f32, theme: &Theme) -> f32 {
@@ -224,11 +228,7 @@ pub fn grabber(theme: &Theme, key: &str) -> El {
         .pb(4.0)
         .shrink_by(0.0)
         .center()
-        .child(
-            el().size(36.0, 4.0)
-                .radius(2.0)
-                .fill(theme.fg.alpha(0.25)),
-        )
+        .child(el().size(36.0, 4.0).radius(2.0).fill(theme.fg.alpha(0.25)))
 }
 
 /// Renders the bottom sheet over the chat if mounted. Put it after the chat in the phone view.
@@ -269,6 +269,8 @@ pub fn view<S: 'static>(
         .role("dialog")
         .label(label.to_owned())
         .modal_tx(true, move |s: &mut S, _| on_close(s))
+        // Also from a pressable child; a scroll that can still move that way goes first.
+        .claims_drag_axis(false)
         .on_drag(on_drag)
         .child(grabber(theme, key))
         .child(content);

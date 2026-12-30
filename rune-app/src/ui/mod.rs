@@ -203,10 +203,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 s.close_drawer(tx);
                 return true;
             }
-            if ev.key == rune::Key::Escape && s.overview.sheet.is_open() && !s.overlay_open() {
-                s.overview.sheet.close_now();
-                return true;
-            }
             if app_settings::panels::is_toggle_sidebar_shortcut(&ev.key, ev.mods) {
                 s.toggle_panel_sidebar_open();
                 return true;
@@ -310,7 +306,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .then(|| s.bot())
             .flatten()
             .and_then(|bot| {
-                let max_h = kit::sheet::max_height(height, &theme);
+                let max_h = kit::sheet::max_height(height, &theme) - kit::sheet::GRABBER_HEIGHT;
                 let panel = overview::panel(s, bot, &theme, place, reduced_motion, max_h);
                 kit::sheet::view(
                     &s.overview.sheet,
