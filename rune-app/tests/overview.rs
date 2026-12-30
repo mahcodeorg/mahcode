@@ -453,3 +453,163 @@ fn the_floating_header_has_no_settings_gear_and_keeps_refresh_and_collapse() {
         "header is 36 high: {collapse:?} {card:?}"
     );
 }
+
+fn visible_message_rect(h: &Harness) -> [f32; 4] {
+    (0..40)
+        .map(|i| format!("m{i:02}"))
+        .find_map(|key| h.rect(&key).filter(|r| r[1] > 100.0))
+        .expect("a visible transcript message")
+}
+
+fn reading_column_left(msg: [f32; 4]) -> f32 {
+    use mahcode_app::ui::kit::space;
+    const COLUMN: f32 = 780.0;
+    msg[0] + (msg[2] - COLUMN).max(0.0) / 2.0 + space::XL
+}
+
+#[test]
+fn desktop_chat_header_avatar_aligns_with_transcript_column() {
+    // 1. Wide window with overview docked open (Place::Beside, inset > 0).
+    let mut wide = Harness::new("o-align-wide", WIDE);
+    assert!(wide.rect("overview-b1").is_some());
+    let av = wide.rect("chat-header-avatar").expect("header avatar");
+    let msg = visible_message_rect(&wide);
+    let content_left = reading_column_left(msg);
+    assert!(
+        (av[0] - content_left).abs() < 1.0,
+        "docked beside: avatar left {av:?} must match transcript content left {content_left} (row {msg:?})"
+    );
+
+    // 2. Wide window with overview closed (inset == 0).
+    wide.click("overview-toggle");
+    assert!(wide.rect("overview-b1").is_none());
+    let av_closed = wide.rect("chat-header-avatar").expect("header avatar");
+    let msg_closed = visible_message_rect(&wide);
+    let content_left_closed = reading_column_left(msg_closed);
+    assert!(
+        (av_closed[0] - content_left_closed).abs() < 1.0,
+        "beside closed: avatar left {av_closed:?} must match transcript content left {content_left_closed} (row {msg_closed:?})"
+    );
+
+    // 3. Medium desktop window (Place::Over, inset == 0).
+    let med = Harness::new("o-align-med", MEDIUM);
+    assert!(med.rect("overview-b1").is_none());
+    let av_med = med.rect("chat-header-avatar").expect("header avatar");
+    let msg_med = visible_message_rect(&med);
+    let content_left_med = reading_column_left(msg_med);
+    assert!(
+        (av_med[0] - content_left_med).abs() < 1.0,
+        "over mode: avatar left {av_med:?} must match transcript content left {content_left_med} (row {msg_med:?})"
+    );
+}
+
+fn seed_telemetry_and_quota(h: &mut Harness) {
+    use mahcode_app::model::overview::api::Data;
+    use mahcode_app::model::overview::quota::Provider;
+    use mahcode_app::model::overview::types::{Bucket, Quota, QuotaGroup};
+    use mahcode_app::model::socket::Incoming;
+    use mahcode_app::model::wire;
+
+    let step_json = r#"{"kind":"event","type":"step_progress","session_id":"s1","step_index":0,
+        "duration_ms":10,"token_usage":{"input_tokens":84000,"output_tokens":5,
+        "context_window":200000}}"#;
+    let msg = wire::parse(step_json).expect("valid step_progress event");
+    h.rt.update(|s, _| {
+        if let Some(bot) = s.bots.iter_mut().find(|b| b.id == "b1") {
+            bot.selected_model = Some("claude-code/claude-sonnet-4".to_owned());
+        }
+        s.live(Incoming::Messages(vec![msg]));
+        let want = Want::Quota {
+            provider: Provider::Claude,
+            model: String::new(),
+            force: false,
+        };
+        let quota = Quota {
+            available: true,
+            stale: false,
+            fetched_at: None,
+            error: None,
+            groups: vec![QuotaGroup {
+                display_name: "Claude".to_owned(),
+                buckets: vec![
+                    Bucket {
+                        display_name: "5-hour".to_owned(),
+                        description: None,
+                        window: "5h".to_owned(),
+                        remaining_fraction: 0.25,
+                        reset_time: None,
+                        multiplier: None,
+                    },
+                    Bucket {
+                        display_name: "Weekly".to_owned(),
+                        description: None,
+                        window: "weekly".to_owned(),
+                        remaining_fraction: 0.60,
+                        reset_time: None,
+                        multiplier: None,
+                    },
+                ],
+            }],
+            notes: Vec::new(),
+        };
+        s.overview.store.apply(&want, Ok(Data::Quota(quota)));
+    });
+    h.settle();
+}
+
+#[test]
+fn compact_header_stats_follow_overview_docking_and_fit_header() {
+    let mut wide = Harness::new("o-stats-wide", WIDE);
+    seed_telemetry_and_quota(&mut wide);
+
+    // Hidden when overview is docked open beside the chat.
+    assert!(wide.rect("overview-b1").is_some());
+    assert!(wide.rect("chat-header-stats").is_none());
+
+    // Shown when overview is closed on wide window.
+    wide.click("overview-toggle");
+    let head = wide.rect("chat-head").expect("chat header");
+    let stats = wide.rect("chat-header-stats").expect("compact stats shown");
+    assert!(wide.rect("header-stat-ctx").is_some());
+    assert!(wide.rect("header-stat-quota").is_some());
+    let toggle = wide.rect("overview-toggle").expect("toggle button");
+    assert!(
+        stats[0] >= head[0]
+            && stats[0] + stats[2] <= toggle[0] + 0.5
+            && stats[1] >= head[1]
+            && stats[1] + stats[3] <= head[1] + head[3] + 0.5,
+        "stats {stats:?} must fit inside header {head:?} left of toggle {toggle:?}"
+    );
+    let shown_text: Vec<String> = wide
+        .rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.text)
+        .collect();
+    assert!(
+        shown_text.iter().any(|t| t == "42%"),
+        "expected context 42% in header stats, got {shown_text:?}"
+    );
+    assert!(
+        shown_text.iter().any(|t| t == "75%"),
+        "expected constraining quota 75% in header stats, got {shown_text:?}"
+    );
+
+    // Clicking compact stats opens telemetry popover.
+    assert!(!wide.rt.state.telemetry.is_open());
+    wide.click("chat-header-stats");
+    assert!(wide.rt.state.telemetry.is_open());
+
+    // Also shown in Place::Over (medium desktop width) without overflowing.
+    let mut med = Harness::new("o-stats-med", MEDIUM);
+    seed_telemetry_and_quota(&mut med);
+    let head_m = med.rect("chat-head").expect("chat header");
+    let av_m = med.rect("chat-header-avatar").expect("header avatar");
+    let stats_m = med
+        .rect("chat-header-stats")
+        .expect("compact stats shown in Place::Over");
+    let toggle_m = med.rect("overview-toggle").expect("toggle button");
+    assert!(stats_m[0] >= av_m[0] + av_m[2]);
+    assert!(stats_m[0] + stats_m[2] <= toggle_m[0] + 0.5);
+    assert!(stats_m[1] >= head_m[1] && stats_m[1] + stats_m[3] <= head_m[1] + head_m[3] + 0.5);
+}
