@@ -238,27 +238,39 @@ pub enum Reply {
     },
 }
 
-/// What the bot waits for the person to answer.
+/// A question the bot is waiting for the person to answer.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Attention {
-    Question {
-        call_id: String,
-        question: String,
-        options: Vec<String>,
-    },
-    Permission {
-        call_id: String,
-        tool: String,
-        target: String,
-    },
+pub struct PendingQuestion {
+    pub message_id: String,
+    pub call_id: String,
+    pub question: String,
+    pub options: Vec<crate::model::wire::QuestionOption>,
+    pub multi: bool,
+    pub offline_error: bool,
 }
 
-impl Attention {
-    pub fn call_id(&self) -> &str {
-        match self {
-            Attention::Question { call_id, .. } | Attention::Permission { call_id, .. } => call_id,
-        }
-    }
+/// Unsent selections and typed text for a [`PendingQuestion`], keyed by `call_id`.
+#[derive(Clone, Debug)]
+pub struct QuestionDraft {
+    pub call_id: String,
+    pub selected: Vec<usize>,
+    pub free_text: TextEdit,
+}
+
+/// A permission request the bot or one of its subagents is waiting on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingPermission {
+    pub request_id: String,
+    pub session_id: String,
+    pub prompt_session_id: String,
+    pub message_id: String,
+    pub call_id: String,
+    pub tool_name: String,
+    pub canonical_target: String,
+    pub suggested_directory: String,
+    pub capability: crate::model::wire::PermissionCapability,
+    pub detail: Option<String>,
+    pub offline_error: bool,
 }
 
 /// A message held until the person says what a new model gets of the chat.

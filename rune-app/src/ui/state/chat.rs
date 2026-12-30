@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Attention, Switch};
+use super::{PendingPermission, PendingQuestion, QuestionDraft, Switch};
 use crate::model::outbox::{Outbox, Outgoing, SendState};
 use crate::model::overview::store::Store;
 use crate::model::rail::{self, RailTurn};
@@ -30,7 +30,9 @@ pub struct Chat {
     pub access: Vec<AccessRequest>,
     /// The daemon's list of messages the running turn has not taken.
     pub waiting: Vec<WaitingMessage>,
-    pub attention: Option<Attention>,
+    pub question: Option<PendingQuestion>,
+    pub question_draft: Option<QuestionDraft>,
+    pub permissions: Vec<PendingPermission>,
     /// What a failed model request says while it waits to be repeated.
     pub retrying: Option<String>,
     /// The last error the turn ended with.
@@ -111,7 +113,9 @@ impl Default for Chat {
             open_turns: HashSet::new(),
             access: Vec::new(),
             waiting: Vec::new(),
-            attention: None,
+            question: None,
+            question_draft: None,
+            permissions: Vec::new(),
             retrying: None,
             failure: None,
             summary_words: 0,

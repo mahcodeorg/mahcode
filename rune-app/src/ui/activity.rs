@@ -3,7 +3,7 @@
 use rune::{El, Tx, WakeKey, col, row, text};
 
 use super::kit::{self, Theme, size, space};
-use super::{Attention, Chat, State, chat};
+use super::{Chat, State, chat};
 use crate::model::activity::{
     Activity, ActivityKind, ActivityRetry, ActivitySource, command_of, derive_activity,
     display_name, pretty_json,
@@ -52,11 +52,10 @@ pub(super) fn view(
     let compacting = bot.is_some_and(|b| b.compacting && !b.summarizing);
     let summarizing = bot.is_some_and(|b| b.summarizing);
     let turn_running = bot.is_some_and(|b| b.running()) || chat.running;
-    let (permission_tool, question) = match chat.attention.as_ref() {
-        Some(Attention::Permission { tool, .. }) => (Some(tool.as_str()), false),
-        Some(Attention::Question { .. }) => (None, true),
-        None => (None, false),
-    };
+    let (permission_tool, question) = (
+        chat.permissions.first().map(|p| p.tool_name.as_str()),
+        chat.question.is_some(),
+    );
     let retry = chat.activity_retry.as_ref().map(
         |(attempt, max_retries, retry_in_seconds, error, at_ms)| ActivityRetry {
             attempt: *attempt,

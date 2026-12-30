@@ -63,7 +63,8 @@ impl State {
         let is_open = self.chat_id().as_deref() == Some(session_id);
         if let Some(chat) = self.chats.get_mut(session_id) {
             chat.failure = None;
-            chat.attention = None;
+            chat.question = None;
+            chat.question_draft = None;
             if is_open {
                 chat.mark_entering(&id);
             }

@@ -24,6 +24,38 @@ pub struct BackgroundProcessWire {
     pub tool_call_id: Option<String>,
 }
 
+/// How the user answers a permission prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionDecision {
+    AllowOnce,
+    AllowDirectory,
+    Deny,
+}
+
+/// What capability a permission prompt is asking for.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionCapability {
+    #[default]
+    Read,
+    Write,
+    Automation,
+    #[serde(other)]
+    Other,
+}
+
+impl PermissionCapability {
+    pub fn label(&self) -> &'static str {
+        match self {
+            PermissionCapability::Read => "read",
+            PermissionCapability::Write => "write",
+            PermissionCapability::Automation => "automation",
+            PermissionCapability::Other => "access",
+        }
+    }
+}
+
 /// What the app sends on `/api/ws`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
@@ -39,6 +71,17 @@ pub enum Command {
         session_id: String,
         content: String,
         message_id: String,
+    },
+    AnswerQuestion {
+        session_id: String,
+        message_id: String,
+        call_id: String,
+        answer: String,
+    },
+    AnswerPermission {
+        session_id: String,
+        request_id: String,
+        decision: PermissionDecision,
     },
     Steer {
         session_id: String,
@@ -87,12 +130,20 @@ pub enum ServerMessage {
         reason: String,
     },
     PermissionRequested {
+        #[serde(default)]
+        request_id: String,
         session_id: String,
         prompt_session_id: String,
+        #[serde(default)]
+        message_id: String,
         call_id: String,
         tool_name: String,
         #[serde(default)]
         canonical_target: String,
+        #[serde(default)]
+        suggested_directory: String,
+        #[serde(default)]
+        capability: PermissionCapability,
         #[serde(default)]
         detail: Option<String>,
     },
@@ -125,6 +176,8 @@ impl WaitingMessage {
 #[serde(default)]
 pub struct QuestionOption {
     pub label: String,
+    pub description: String,
+    pub recommended: bool,
 }
 
 /// Which project a changed workspace belongs to; the rest is read again.
@@ -177,10 +230,14 @@ pub enum Event {
     },
     QuestionRequested {
         session_id: String,
+        #[serde(default)]
+        message_id: String,
         call_id: String,
         question: String,
         #[serde(default)]
         options: Vec<QuestionOption>,
+        #[serde(default)]
+        multi: bool,
     },
     SessionCreated {
         session_id: String,
