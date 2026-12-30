@@ -428,7 +428,7 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             return kit::note(theme, "No quota figures available.", theme.faint).px(4.0);
         }
         let stale = figures.stale;
-        let mut body = col().w_full().px(4.0).gap(6.0);
+        let mut body = col().w_full().px(4.0).gap(10.0);
         if let Some(error) = figures
             .error
             .as_deref()
@@ -527,13 +527,15 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
         }
         body
     });
+    let header_icon = kit::provider_icon(theme, provider.key(), 14.0)
+        .unwrap_or_else(|| icons::view(&icons::GAUGE, 14.0, theme.muted));
     let mut header = row()
         .w_full()
         .h(28.0)
         .pl(4.0)
         .gap(space::S)
         .center_y()
-        .child(icons::view(&icons::GAUGE, 14.0, theme.muted))
+        .child(header_icon)
         .child(
             words(provider.title().to_uppercase())
                 .font(theme.text(size::TINY, 650.0))
