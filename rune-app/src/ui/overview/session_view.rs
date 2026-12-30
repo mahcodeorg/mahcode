@@ -7,7 +7,7 @@ use rune::{El, col, row};
 
 use super::super::Role;
 use super::super::kit::{self, Look, Theme, Tone, icons, space};
-use super::super::{State, chat, composer};
+use super::super::{State, chat, composer, frame};
 use super::Place;
 use crate::model::overview::text;
 use crate::model::types::Bot;
@@ -52,23 +52,14 @@ pub fn view(
         .and_then(|x| x.owner_session_id.as_deref())
         .and_then(|own| s.bots.iter().find(|b| b.session_id == own));
     let mine = bot.is_some_and(|bot| owner.is_some_and(|o| o.id == bot.id));
-    let back = match bot {
-        Some(bot) => Some((format!("Back to {}", bot.name), true)),
-        None => narrow.then(|| ("Back to bots".to_owned(), false)),
-    }
-    .map(|(label, over_chat)| {
+    let back = bot.map(|bot| {
+        let label = format!("Back to {}", bot.name);
         kit::icon_button(
             theme,
             "session-back",
             &icons::BACK,
             &label,
-            move |s: &mut State| {
-                if over_chat {
-                    s.close_managed();
-                } else {
-                    s.deselect();
-                }
-            },
+            State::close_managed,
         )
         .help(label.clone())
     });
@@ -87,14 +78,30 @@ pub fn view(
             ));
         }
     }
-    if bot.is_some() {
-        actions.push(chat::panel_toggle(s, theme, place));
-    }
-    let pane = chat::drop_target(col().w_full().h_full().min_h(0.0)).child(
+    // A phone has its own bar, with the menu or the way back to the bot; a wide window's
+    // overview button is in the header bar.
+    let head = if narrow {
+        frame::chat_bar::session(
+            s,
+            bot,
+            frame::chat_bar::Session {
+                id,
+                title: &title,
+                compacting: session.is_some_and(|x| x.compacting && !x.summarizing),
+                asking: session.is_some_and(|x| x.attention().is_some()),
+                running: session.is_some_and(|x| x.running()),
+            },
+            theme,
+            place,
+            actions,
+        )
+    } else {
         kit::title_bar(theme, back, &title, subtitle, actions)
-            .key("session-head")
-            .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline),
-    );
+    }
+    .key("session-head")
+    .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline);
+    let pane =
+        chat::drop_target(col().w_full().h_full().min_h(0.0)).child(chat::swipe_zone(narrow, head));
     // Only a bot's session leaves room below the title bar for the floating overview card.
     let inset = if bot.is_some() {
         s.overview.inset(place)
@@ -122,23 +129,22 @@ pub fn view(
     let summarizing = session.is_some_and(|x| x.summarizing);
     let has_attention = session.is_some_and(|x| x.attention().is_some());
     under = under.child(
-        col()
-            .key("session-body")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(chat::body(
-                s,
-                chat::Target {
-                    session_id: id,
-                    private,
-                    name: &title,
-                },
-                theme,
-                narrow,
-                reduced_motion,
-            ))
-            .children(chat::jump_to_bottom(s, id, theme)),
+        chat::swipe_zone(
+            narrow,
+            col().key("session-body").w_full().grow(1.0).min_h(0.0),
+        )
+        .child(chat::body(
+            s,
+            chat::Target {
+                session_id: id,
+                private,
+                name: &title,
+            },
+            theme,
+            narrow,
+            reduced_motion,
+        ))
+        .children(chat::jump_to_bottom(s, id, theme)),
     );
     under = under.children(chat::session_notices(
         s,

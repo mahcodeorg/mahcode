@@ -6,6 +6,7 @@ pub mod automations;
 mod chat;
 mod composer;
 pub mod composer_attachments;
+pub mod frame;
 pub mod gallery;
 pub mod kit;
 mod live;
@@ -38,8 +39,8 @@ pub use state::{
     TokenEdit, UpdateServerOutcome, default_device_name, pairing_platform, token_read_error,
 };
 
-/// Below this window width the list and the chat take turns.
-pub const NARROW: f32 = 700.0;
+/// Below this window width the left menu is a drawer over the chat (the web's 900 px).
+pub const NARROW: f32 = 900.0;
 
 /// Key for the shared 1-second elapsed-time timer.
 pub const CLOCK_WAKE: rune::WakeKey = rune::WakeKey::new(0x636c_6f63_6b31_u64);
@@ -55,6 +56,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.poll_memories_search(clock, tx);
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
+    dirty |= s.poll_drawer(clock, tx);
     dirty |= transcript::rail::poll(s, clock, tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
@@ -142,6 +144,21 @@ fn titlebar_strip_height(cx: &Cx<State>) -> f32 {
         })
 }
 
+/// Room above a column that runs the full window height, for the Mac's window buttons; it drags
+/// the window like the bar beside it.
+fn titlebar_room(key: &'static str, height: f32, theme: &Theme) -> Option<El> {
+    (height > 0.0).then(|| {
+        row()
+            .key(key)
+            .w_full()
+            .h(height)
+            .shrink_by(0.0)
+            .fill(theme.panel)
+            .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
+            .window_drag()
+    })
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
     let reduced_motion = cx.is_reduced_motion();
@@ -167,7 +184,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(theme.canvas)
         .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused))
-        .on_key_preview(|s: &mut State, ev, _| {
+        .on_key_preview(|s: &mut State, ev, tx| {
+            if ev.key == rune::Key::Escape && s.drawer.is_open() && !s.overlay_open() {
+                s.close_drawer(tx);
+                return true;
+            }
             if app_settings::panels::is_toggle_sidebar_shortcut(&ev.key, ev.mods) {
                 s.toggle_panel_sidebar_open();
                 return true;
@@ -211,7 +232,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         return root;
     }
-    let place = overview::place(width, narrow);
+    let rail_w = if narrow { 0.0 } else { frame::rail::WIDTH };
+    let show_sidebar = app_settings::panels::sidebar_visible(&s.app_prefs, true);
+    let place = overview::place_in_window(width, narrow, show_sidebar);
     // The status bar floats over the room [`status_bar::slot`] keeps at the bottom: nothing the
     // window lays out may reach into it.
     let status_h = if status_bar::slot(s, width).is_some() {
@@ -219,29 +242,51 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         0.0
     };
-    let content_h = height - strip_h - status_h;
+    // What lies under the top bar: on a phone the Mac's strip, on a wide window the header bar.
+    let top_h = if narrow {
+        strip_h
+    } else {
+        strip_h.max(frame::header_bar::HEIGHT)
+    };
+    let content_h = height - top_h - status_h;
+    s.drawer.observe(width, reduced_motion);
     let body = if narrow {
         let inner = if s.active_page == ActivePage::Automations {
-            automations::view(s, &theme, width, true)
+            frame::drawer::swipe_zone(automations::view(s, &theme, width, true))
         } else if s.active_page == ActivePage::Memories {
-            memories::view(s, &theme, true, reduced_motion)
+            frame::drawer::swipe_zone(memories::view(s, &theme, true, reduced_motion))
         } else {
             match s.bot() {
                 Some(bot) if s.overview.open_in(place) => {
                     let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
                     overview::panel(s, bot, &theme, place, reduced_motion, max_h)
                 }
-                None if s.managed.is_none() => {
-                    sidebar::view(s, &theme, true, cx.hover_none(), reduced_motion)
-                }
+                None if s.managed.is_none() => phone_empty(s, &theme),
                 bot => main_pane(s, bot, &theme, true, place, reduced_motion),
             }
         };
+        let content = col().w_full().grow(1.0).min_h(0.0).child({
+            // Behind the open drawer the chat takes no keys or presses. Not while it moves:
+            // a finger that holds it must not be let go of.
+            let chat = col().w_full().h_full().child(inner);
+            if s.drawer.covers_chat() {
+                chat.inert()
+            } else {
+                chat
+            }
+        });
+        // The left menu, over the whole window while it is open or moving: from the top edge
+        // down, the Mac's strip included; its own content starts below the window buttons.
+        let menu = s
+            .drawer
+            .is_mounted()
+            .then(|| sidebar::view(s, &theme, true, cx.hover_none(), reduced_motion));
         col()
             .w_full()
             .h_full()
             .children(make_strip())
-            .child(col().w_full().grow(1.0).min_h(0.0).child(inner))
+            .child(content)
+            .children(menu.and_then(|menu| frame::drawer::layer(s, &theme, width, strip_h, menu)))
     } else {
         let bot = s.bot();
         let main = if s.active_page == ActivePage::Automations {
@@ -251,21 +296,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         } else if bot.is_some() || s.managed.is_some() {
             main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
-            kit::centered_note(
-                &theme,
-                if s.bots.is_empty() {
-                    "No bots yet"
-                } else {
-                    "Pick a bot"
-                },
-                if s.bots.is_empty() {
-                    "Create one in the mahcode web app and it shows up here."
-                } else {
-                    "Its chat opens here."
-                },
-            )
+            empty_note(s, &theme)
         };
-        let mut centre = row().key("main").grow(1.0).min_w(0.0).h_full().child(
+        let mut centre = row().key("main").grow(1.0).min_w(0.0).min_h(0.0).child(
             col()
                 .key("main-pane-wrap")
                 .grow(1.0)
@@ -290,31 +323,72 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 _ => card,
             });
         }
-        let show_sidebar = app_settings::panels::sidebar_visible(&s.app_prefs, true);
-        let sidebar_view =
-            show_sidebar.then(|| sidebar::view(s, &theme, false, cx.hover_none(), reduced_motion));
-        if !show_sidebar {
-            centre = centre.child(
-                row()
-                    .key("show-sidebar-wrap")
-                    .pin(Some(kit::space::S), Some(kit::space::S), None, None)
-                    .child(app_settings::panels::show_sidebar_button(
-                        &theme,
-                        State::toggle_panel_sidebar_open,
-                    )),
-            );
-        }
+        let (title, subtitle) = window_title(s);
+        let bar_h = if strip_h > 0.0 {
+            strip_h.max(frame::header_bar::HEIGHT)
+        } else {
+            frame::header_bar::HEIGHT
+        };
+        // The rail and the menu run the full height of the window; on a Mac the traffic lights
+        // sit over their top-left corner, so they start below a bar's height of room. The header
+        // bar is only above the chat column, and clears the lights itself when nothing else
+        // (the rail, the menu) is left of it to do so.
+        let lights_room = if strip_h > 0.0 { bar_h } else { 0.0 };
+        let left_of_bar = frame::rail::WIDTH + if show_sidebar { sidebar::WIDTH } else { 0.0 };
+        let header = frame::header_bar::view(
+            s,
+            &theme,
+            frame::header_bar::Bar {
+                title: &title,
+                subtitle: subtitle.as_deref(),
+                sidebar_open: show_sidebar,
+                inset: (cx.titlebar_inset() - left_of_bar).max(0.0),
+                height: bar_h,
+            },
+        );
+        let sidebar_view = show_sidebar.then(|| {
+            col()
+                .key("sidebar-column")
+                .w(sidebar::WIDTH)
+                .h_full()
+                .shrink_by(0.0)
+                .fill(theme.panel)
+                .children(titlebar_room("sidebar-titlebar", lights_room, &theme))
+                .child(
+                    sidebar::view(s, &theme, false, cx.hover_none(), reduced_motion)
+                        .grow(1.0)
+                        .min_h(0.0),
+                )
+        });
+        let chat_column = col()
+            .key("chat-column")
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .child(header)
+            .child(centre);
         col()
             .w_full()
             .h_full()
-            .children(make_strip())
             .child(
                 row()
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
-                    .children(sidebar_view)
-                    .child(centre),
+                    // Room for the rail and the menu, which are drawn after the chat (below):
+                    // the chat's own draws then come before the menu's scroll area, and what
+                    // follows that in paint order is the menu's footer and the status bar, so a
+                    // live change in the bar never dirties the top of the window.
+                    .child(el().w(left_of_bar).h_full().shrink_by(0.0))
+                    .child(chat_column)
+                    .child(
+                        row()
+                            .key("frame-left")
+                            .h_full()
+                            .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                            .child(frame::rail::view(s, &theme, lights_room))
+                            .children(sidebar_view),
+                    ),
             )
             .children(status_bar::slot(s, width))
     };
@@ -355,7 +429,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // The picker is as wide as the message box it hangs from.
         let mut chat_width = width;
         if !narrow {
-            chat_width -= app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar::WIDTH);
+            chat_width -=
+                rail_w + app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar::WIDTH);
             if s.bot().is_some() {
                 chat_width -= s.overview.inset(place);
             }
@@ -386,6 +461,63 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     root = root.children(status_bar::overlays(s, &theme, width, height, narrow));
     root
+}
+
+/// What the main area says before anything is open.
+fn empty_note(s: &State, theme: &Theme) -> El {
+    kit::centered_note(
+        theme,
+        if s.bots.is_empty() {
+            "No bots yet"
+        } else {
+            "Pick a bot"
+        },
+        if s.bots.is_empty() {
+            "Create one in the mahcode web app and it shows up here."
+        } else {
+            "Its chat opens here."
+        },
+    )
+}
+
+/// A phone with nothing open: the menu button and the same words.
+fn phone_empty(s: &State, theme: &Rc<Theme>) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .child(frame::chat_bar::empty(theme, "mahcode"))
+        .child(
+            frame::drawer::swipe_zone(col().w_full().grow(1.0).min_h(0.0))
+                .child(empty_note(s, theme)),
+        )
+}
+
+/// The header bar's title and subtitle (`WorkspaceInner.tsx`).
+fn window_title(s: &State) -> (String, Option<String>) {
+    match s.active_page {
+        ActivePage::Automations => return ("Automations".to_owned(), None),
+        ActivePage::Memories => return ("Memories".to_owned(), None),
+        ActivePage::Chat => {}
+    }
+    let branch = |id: &str| s.chats.get(id).and_then(|c| c.branch.clone());
+    if let Some(id) = &s.managed {
+        let title = s
+            .overview
+            .store
+            .session(id)
+            .map_or_else(|| "Session".to_owned(), |x| x.label());
+        return (title, branch(id));
+    }
+    match s.bot() {
+        Some(bot) => (bot.name.clone(), branch(&bot.session_id)),
+        None => (
+            crate::model::server_rows::server_rows(s)
+                .into_iter()
+                .find(|r| r.active)
+                .map_or_else(|| s.source_name.clone(), |r| r.name),
+            None,
+        ),
+    }
 }
 
 /// The bot's chat, with an open session in front of it; a session can also be open with no bot.

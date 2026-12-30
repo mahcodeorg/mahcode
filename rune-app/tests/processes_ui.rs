@@ -13,7 +13,7 @@ use mahcode_app::ui::{self, Reply, Request, State};
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
-const WIDE: (f32, f32) = (1440.0, 900.0);
+const WIDE: (f32, f32) = (1500.0, 900.0);
 const PHONE: (f32, f32) = (390.0, 760.0);
 
 #[allow(clippy::too_many_arguments)]

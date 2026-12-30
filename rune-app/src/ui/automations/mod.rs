@@ -129,8 +129,8 @@ pub(super) fn pane_header(
             theme,
             "auto-nav-menu",
             &icons::PANEL,
-            "Open sidebar",
-            State::close_automations_page,
+            "Open menu",
+            |s: &mut State, tx: &mut rune::Tx| s.open_drawer(tx),
         ));
     }
     if leading_back {

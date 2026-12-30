@@ -434,11 +434,11 @@ fn appearance_text_size_and_panels_really_work_in_app() {
     h.serve();
 
     // Sidebar is hidden and "Show sidebar" button is visible; clicking it restores sidebar.
-    assert!(h.rt.presented("sidebar-settings").is_none());
+    assert!(h.rt.presented("sidebar-tabs").is_none());
     assert!(h.rt.presented("show-sidebar").is_some());
     h.click("show-sidebar");
     assert!(h.rt.state.app_prefs.sidebar_open);
-    assert!(h.rt.presented("sidebar-settings").is_some());
+    assert!(h.rt.presented("sidebar-tabs").is_some());
 
     // Mod+B shortcut toggles sidebar hidden and back.
     let mod_b = if cfg!(target_os = "macos") {
@@ -465,7 +465,7 @@ fn appearance_text_size_and_panels_really_work_in_app() {
     });
     h.serve();
     assert!(h.rt.state.app_prefs.sidebar_open);
-    assert!(h.rt.presented("sidebar-settings").is_some());
+    assert!(h.rt.presented("sidebar-tabs").is_some());
 }
 
 #[test]

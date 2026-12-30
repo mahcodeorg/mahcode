@@ -103,7 +103,8 @@ impl Harness {
         state.sidebar.seed_collapsed();
         let (command, reads) = mpsc::channel();
         state.sidebar.connect(command);
-        let spec = AppSpec::without_init("test", size, ui::view);
+        let mut spec = AppSpec::without_init("test", size, ui::view);
+        spec.poll = Some(ui::poll);
         let rt = App::new(spec)
             .init(move || state)
             .headless_runtime(size, Env::new(true, 1.0));
@@ -246,12 +247,17 @@ fn clicks_open_bots_sessions_and_worktrees() {
 #[test]
 fn a_phone_opens_a_session_and_comes_back() {
     let mut h = Harness::new("sidebar-phone", PHONE);
+    h.click("menu");
     h.click("sess-a");
     assert!(h.shows("session-head"));
-    assert!(!h.shows("project:p1"));
-    h.click("session-back");
+    assert!(!h.shows("project:p1"), "the menu shut behind the pick");
+    h.click("menu");
     assert!(h.shows("project:p1"));
-    assert_eq!(h.rt.state.managed, None);
+    assert_eq!(
+        h.rt.state.managed.as_deref(),
+        Some("a"),
+        "the chat stays under the menu"
+    );
 }
 
 #[test]

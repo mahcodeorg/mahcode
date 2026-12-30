@@ -31,6 +31,7 @@ fn parse_in(text: &str, range: &std::ops::RangeInclusive<u32>) -> Option<u32> {
 impl State {
     /// Opens the full-pane Memories page and loads reflection settings, runs, and memories.
     pub fn open_memories_page(&mut self) {
+        self.reset_drawer();
         self.active_page = ActivePage::Memories;
         self.app_settings.open = false;
         self.overview.list_open = false;

@@ -145,7 +145,8 @@ fn bar_exists_wide_narrow_and_offline() {
     let wide_tree = wide.tree_text();
     assert!(wide_tree.contains("All servers · Local"), "{wide_tree}");
 
-    let narrow = Harness::new("bar_narrow", NARROW, |_| {});
+    let mut narrow = Harness::new("bar_narrow", NARROW, |_| {});
+    narrow.press("menu");
     assert!(narrow.has_key(bar::BAR_KEY));
 
     let offline = Harness::new("bar_offline", WIDE, |s| {

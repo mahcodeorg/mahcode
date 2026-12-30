@@ -32,6 +32,8 @@ pub struct Ctx<'a> {
     pub theme: &'a Theme,
     /// No pointer can hover, so what hover would show is always there.
     pub touch: bool,
+    /// The menu is the phone's drawer, over the chat.
+    pub narrow: bool,
     /// The flat Bots tab: each row names its project in the chip.
     pub flat: bool,
     pub reduced_motion: bool,
@@ -297,11 +299,13 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
                 gesture(st, drag, tx, (&section, &id), held);
             }
         };
-        // A finger moving up or down pans the list instead of dragging.
-        inner = inner
-            .touch_drag_axis(true)
-            .on_drag(handler(false))
-            .on_long_press_drag(handler(true));
+        // A finger moving up or down pans the list instead of dragging. In the phone's drawer
+        // a row has no drag of its own to hold back the drawer's sideways swipe; a held finger
+        // still moves it. A wide window with fingers (a tablet) keeps both.
+        if !(cx.narrow && cx.touch) {
+            inner = inner.touch_drag_axis(true).on_drag(handler(false));
+        }
+        inner = inner.on_long_press_drag(handler(true));
     }
 
     let hover_id = bot.id.clone();

@@ -38,11 +38,11 @@ fn open_with_context(name: &str, used: u64, threshold: u64, status: &str) -> Run
     state.select("b1");
     loader::serve_pending(&mut state, &requests, &source);
     overview::serve_pending(&mut state, &commands, &source);
-    let mut spec = AppSpec::without_init("context_bar", (1400.0, 900.0), ui::view);
+    let mut spec = AppSpec::without_init("context_bar", (1500.0, 900.0), ui::view);
     spec.poll = Some(ui::poll);
     let mut rt = App::new(spec)
         .init(move || state)
-        .headless_runtime((1400.0, 900.0), Env::new(true, 1.0));
+        .headless_runtime((1500.0, 900.0), Env::new(true, 1.0));
     rt.frame(1.0 / 60.0);
     rt
 }

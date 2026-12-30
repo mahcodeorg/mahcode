@@ -42,8 +42,10 @@ pub const MARGIN: f32 = 16.0;
 pub const INSET: f32 = WIDTH + 2.0 * MARGIN;
 /// Height of the chat's header, above the floating card.
 pub const HEADER: f32 = 56.0;
-/// The chat keeps at least this much beside the panel; in less room the panel lies over it.
-pub const MIN_CHAT: f32 = 520.0;
+/// The card floats beside the chat when the column holds the 768 px transcript, the card's 264 px
+/// and three 16 px gaps (`overviewMode` in `session/overviewModel.ts`); in less room it lies
+/// over the chat, and the web app's button opens it as a popover.
+pub const FLOAT_MIN_COLUMN: f32 = 768.0 + 264.0 + 3.0 * 16.0;
 
 /// How the panel stands in a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,10 +58,27 @@ pub enum Place {
     Page,
 }
 
+/// Where the panel stands in a window: the column is what the chat has, once the rail and the
+/// sidebar (when it is shown) have their share.
+pub fn place_in_window(width: f32, narrow: bool, sidebar_shown: bool) -> Place {
+    let rail = if narrow {
+        0.0
+    } else {
+        super::frame::rail::WIDTH
+    };
+    let sidebar = if sidebar_shown && !narrow {
+        super::sidebar::WIDTH
+    } else {
+        0.0
+    };
+    place(width - rail - sidebar, narrow)
+}
+
+/// Where the panel stands beside a chat column `width` wide.
 pub fn place(width: f32, narrow: bool) -> Place {
     if narrow {
         Place::Page
-    } else if width - super::sidebar::WIDTH >= MIN_CHAT + INSET {
+    } else if width >= FLOAT_MIN_COLUMN {
         Place::Beside
     } else {
         Place::Over

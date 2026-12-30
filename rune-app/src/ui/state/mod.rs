@@ -275,6 +275,8 @@ pub struct State {
     pub active_page: ActivePage,
     pub memories: memories::MemoriesPageState,
     pub status_bar: super::status_bar::StatusBarState,
+    /// The phone drawer over the chat: where it is and what holds it.
+    pub drawer: super::frame::Drawer,
     pub health: Option<HealthInfo>,
     pub sidebar: sidebar::SidebarUi,
     /// Server bar, menu, and dialog state (persists across `reset_for_server`).
@@ -399,6 +401,7 @@ impl State {
             active_page: ActivePage::default(),
             memories: memories::MemoriesPageState::default(),
             status_bar: super::status_bar::StatusBarState::default(),
+            drawer: super::frame::Drawer::default(),
             health: None,
             sidebar: sidebar::SidebarUi::default(),
             servers_ui: servers_ui::ServersUi::default(),

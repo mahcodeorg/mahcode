@@ -21,6 +21,7 @@ impl State {
         let opened = self.selected.as_deref() != Some(bot_id);
         // Picking a chat is the user's word: no reconnect may pull them out of it afterwards.
         self.reopen_managed = None;
+        self.reset_drawer();
         let was_covered = self.close_pages();
         let was_managed = self.managed.is_some() || was_covered;
         if self.chat_id().as_deref() != Some(&session_id) {
@@ -95,6 +96,7 @@ impl State {
 
     fn open_managed_as(&mut self, session_id: &str, private: bool) {
         self.reopen_managed = None;
+        self.reset_drawer();
         self.close_pages();
         let switching = self.chat_id().as_deref() != Some(session_id);
         if switching {

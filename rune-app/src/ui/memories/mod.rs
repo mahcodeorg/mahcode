@@ -235,6 +235,14 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El 
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline);
 
     if narrow {
+        // The menu is one tap away from here too: the drawer opens over the page.
+        header = header.child(kit::icon_button(
+            theme,
+            "memories-menu",
+            &icons::MENU,
+            "Open menu",
+            |s: &mut State, tx: &mut rune::Tx| s.open_drawer(tx),
+        ));
         header = header.child(
             focusable(row(), theme)
                 .key("memories-back")

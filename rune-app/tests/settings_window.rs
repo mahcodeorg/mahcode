@@ -62,7 +62,8 @@ impl Harness {
         state.persists = persists;
         state.retry();
         loader::serve_pending(&mut state, &requests, &source);
-        let spec = AppSpec::without_init("test", size, ui::view);
+        let mut spec = AppSpec::without_init("test", size, ui::view);
+        spec.poll = Some(ui::poll);
         let rt = App::new(spec)
             .init(move || state)
             .headless_runtime(size, Env::new(true, 1.0));
@@ -163,7 +164,7 @@ impl Harness {
 fn gear_button_opens_global_settings() {
     let mut h = Harness::new("settings_open_gear", WIDE, None, false);
     assert!(!h.rt.state.app_settings.open);
-    h.click("sidebar-settings");
+    h.click("rail-settings");
     assert!(h.rt.state.app_settings.open);
     assert_eq!(h.rt.state.app_settings.section, SettingsSection::General);
     assert!(h.rt.find("app-settings").is_some());
@@ -180,7 +181,7 @@ fn gear_button_opens_global_settings() {
 #[test]
 fn navigation_between_pages_and_placeholders() {
     let mut h = Harness::new("settings_nav_pages", WIDE, None, false);
-    h.click("sidebar-settings");
+    h.click("rail-settings");
 
     // Appearance (group 0, item 1)
     h.click("app-settings-nav-0-1");
@@ -217,7 +218,7 @@ fn navigation_between_pages_and_placeholders() {
 #[test]
 fn filter_narrows_navigation_list() {
     let mut h = Harness::new("settings_filter", WIDE, None, false);
-    h.click("sidebar-settings");
+    h.click("rail-settings");
     assert!(h.rt.find("app-settings-nav-4-0").is_some());
 
     h.click("app-settings-filter");
@@ -234,7 +235,8 @@ fn filter_narrows_navigation_list() {
 #[test]
 fn phone_width_layout_and_back_navigation() {
     let mut h = Harness::new("settings_phone", PHONE, None, false);
-    h.click("sidebar-settings");
+    h.click("menu");
+    h.click("footer-settings");
     assert!(h.rt.state.app_settings.open);
     assert!(!h.rt.state.app_settings.phone_menu);
     assert!(h.rt.find("app-settings-phone-back").is_some());
@@ -252,7 +254,7 @@ fn phone_width_layout_and_back_navigation() {
 #[test]
 fn theme_choice_applies_and_persists() {
     let mut h = Harness::new("settings_theme_persist", WIDE, None, true);
-    h.click("sidebar-settings");
+    h.click("rail-settings");
     h.click("app-settings-nav-0-1");
 
     // Options: 0 = System, 1 = Light, 2 = Dark
@@ -286,7 +288,7 @@ fn about_page_shows_app_and_daemon_versions() {
         "os": "macos"
     });
     let mut h = Harness::new("settings_about", WIDE, Some(health), false);
-    h.click("sidebar-settings");
+    h.click("rail-settings");
     h.rt.wheel(150.0, 300.0, -240.0);
     h.settle();
     h.click("app-settings-nav-4-0");
@@ -301,7 +303,7 @@ fn about_page_shows_app_and_daemon_versions() {
 #[test]
 fn keyboard_page_lists_native_shortcuts_with_os_key_names() {
     let mut h = Harness::new("settings_keyboard", WIDE, None, false);
-    h.click("sidebar-settings");
+    h.click("rail-settings");
     h.click("app-settings-nav-0-2");
 
     let dump = h.dump_text();
@@ -357,7 +359,7 @@ fn utility_models_shows_fixtures_and_saves_changes() {
     h.rt.update(|state, _| state.retry());
     h.serve();
 
-    h.click("sidebar-settings");
+    h.click("rail-settings");
     // Utility models is group 1, item 1.
     h.click("app-settings-nav-1-1");
     assert_eq!(h.rt.state.app_settings.section, SettingsSection::Utility);
@@ -450,7 +452,7 @@ fn utility_models_hides_parallel_calls_when_missing() {
     )
     .unwrap();
 
-    h.click("sidebar-settings");
+    h.click("rail-settings");
     h.click("app-settings-nav-1-1");
     let dump = h.dump_text();
     assert!(dump.contains("Until you choose, long chats of General bots"));
@@ -487,9 +489,9 @@ fn seed_utility(h: &mut Harness) {
 
 #[test]
 fn utility_overlays_keep_settings_shell_steady_and_scroll_position() {
-    let mut h = Harness::new("settings_utility_steady", (1400.0, 900.0), None, false);
+    let mut h = Harness::new("settings_utility_steady", (1500.0, 900.0), None, false);
     seed_utility(&mut h);
-    h.click("sidebar-settings");
+    h.click("rail-settings");
     h.click("app-settings-nav-1-1");
     for _ in 0..20 {
         h.rt.frame(1.0 / 60.0);
@@ -590,7 +592,7 @@ fn utility_overlays_keep_settings_shell_steady_and_scroll_position() {
 
 #[test]
 fn utility_picker_matches_composer_two_pane_width_at_1400x900() {
-    let mut h = Harness::new("settings_utility_width", (1400.0, 900.0), None, false);
+    let mut h = Harness::new("settings_utility_width", (1500.0, 900.0), None, false);
     seed_utility(&mut h);
     h.rt.update(|s, _| {
         s.select("b1");
@@ -606,7 +608,7 @@ fn utility_picker_matches_composer_two_pane_width_at_1400x900() {
     });
     h.rt.frame(1.0 / 60.0);
 
-    h.click("sidebar-settings");
+    h.click("rail-settings");
     h.click("app-settings-nav-1-1");
     h.click("app-settings-utility-private-btn");
     let picker = h.rt.presented("picker").expect("settings picker").0;
@@ -630,9 +632,9 @@ fn utility_picker_matches_composer_two_pane_width_at_1400x900() {
 
 #[test]
 fn escape_closes_utility_list_then_settings() {
-    let mut h = Harness::new("settings_utility_esc", (1400.0, 900.0), None, false);
+    let mut h = Harness::new("settings_utility_esc", (1500.0, 900.0), None, false);
     seed_utility(&mut h);
-    h.click("sidebar-settings");
+    h.click("rail-settings");
     h.click("app-settings-nav-1-1");
     h.click("app-settings-utility-private-btn");
     assert!(h.rt.state.app_settings.utility_picker.open);

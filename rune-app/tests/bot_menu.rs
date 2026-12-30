@@ -176,6 +176,8 @@ fn move_down_reorders_and_keeps_focus_on_moved_bot_menu_button() {
 #[test]
 fn menu_stays_inside_window_edges() {
     let mut rt = harness((360.0, 480.0));
+    rt.click("menu");
+    settle(&mut rt);
     open_via_more(&mut rt, "b3");
     let (rect, _) = rt
         .presented("bot-action-menu")

@@ -76,7 +76,7 @@ impl Harness {
             state.select("b1");
             loader::serve_pending(&mut state, &requests, &source);
             if open_overview {
-                let place = overview::place(size.0, size.0 < ui::NARROW);
+                let place = overview::place_in_window(size.0, size.0 < ui::NARROW, true);
                 state.overview.set_open(place, true);
             }
         }
@@ -150,7 +150,12 @@ fn traffic_lights_overlap_no_control_in_wide_or_narrow() {
         ("chrome_narrow_sidebar", NARROW, false),
         ("chrome_narrow_chat", NARROW, true),
     ] {
-        let h = Harness::new(name, size, select_bot);
+        let mut h = Harness::new(name, size, select_bot);
+        if size != WIDE && !select_bot {
+            // On a phone the sidebar is the menu drawer.
+            h.rt.click("menu");
+            h.settle();
+        }
         let lights =
             h.rt.core()
                 .headless_chrome_current()
@@ -162,26 +167,50 @@ fn traffic_lights_overlap_no_control_in_wide_or_narrow() {
             "{name}: traffic lights overlapped controls: {overlaps:?}"
         );
 
-        let strip = h.rect("titlebar-strip");
+        // Wide, the header bar is the title bar; narrow, the strip is.
+        let strip = h.rect(if size == WIDE {
+            "header-bar"
+        } else {
+            "titlebar-strip"
+        });
         let lights_bottom = lights.iter().map(|r| r[1] + r[3]).fold(0.0, f32::max);
         assert!(
             strip[3] > lights_bottom,
             "{name}: strip height {} must clear lights bottom {lights_bottom}",
             strip[3]
         );
-        assert!(
-            strip[0].abs() < 0.5 && (strip[2] - size.0).abs() < 0.5,
-            "{name}: strip {strip:?} must span full window width {}",
-            size.0
-        );
+        if size != WIDE {
+            assert!(
+                strip[0].abs() < 0.5 && (strip[2] - size.0).abs() < 0.5,
+                "{name}: strip {strip:?} must span full window width {}",
+                size.0
+            );
+        }
         if size == WIDE {
+            // The header bar sits over the chat column only; the rail and the sidebar run from
+            // the top edge, with their own room for the window buttons.
+            let chat_col = h.rect("chat-column");
+            assert!(
+                (strip[0] - chat_col[0]).abs() < 0.5 && (strip[2] - chat_col[2]).abs() < 0.5,
+                "{name}: header bar {strip:?} must match the chat column {chat_col:?}"
+            );
+            let room = h.rect("sidebar-titlebar");
+            assert!(
+                room[1].abs() < 0.5 && room[3] > lights_bottom,
+                "{name}: sidebar room {room:?} must start at y=0 and clear the lights {lights_bottom}"
+            );
+            let rail_room = h.rect("rail-titlebar");
+            assert!(
+                rail_room[1].abs() < 0.5 && rail_room[3] > lights_bottom,
+                "{name}: rail room {rail_room:?} must clear the lights {lights_bottom}"
+            );
             let sidebar_header = h.rect("server-bar-wrap");
             let chat_header = h.rect("chat-head");
             assert!(
-                sidebar_header[1] >= strip[3] - 0.5,
-                "{name}: sidebar header y={} must start below strip {}",
+                sidebar_header[1] >= room[3] - 0.5,
+                "{name}: sidebar header y={} must start below the room {}",
                 sidebar_header[1],
-                strip[3]
+                room[3]
             );
             assert!(
                 (sidebar_header[1] - chat_header[1]).abs() < 0.5,
@@ -212,7 +241,7 @@ fn traffic_lights_overlap_no_control_in_wide_or_narrow() {
 #[test]
 fn titlebar_strip_drags_the_window() {
     let mut h = Harness::new("chrome_drag", WIDE, true);
-    let strip = h.rect("titlebar-strip");
+    let strip = h.rect("header-bar");
     let x = strip[0] + strip[2] * 0.5;
     let y = strip[1] + strip[3] * 0.5;
     h.rt.pointer_move(x, y);
@@ -230,8 +259,9 @@ fn titlebar_strip_drags_the_window() {
 #[test]
 fn full_screen_hides_the_strip_when_inset_is_zero() {
     let mut h = Harness::new("chrome_fullscreen", WIDE, true);
-    assert!(h.rt.presented("titlebar-strip").is_some());
+    assert!(h.rt.presented("header-bar").is_some());
     assert!(h.rect("server-bar-wrap")[1] > 0.0);
+    let with_strip = h.rect("header-bar")[3];
 
     // Entering full screen on macOS drops `titlebar_inset()` to 0.
     h.rt.set_titlebar_inset(0.0);
@@ -240,29 +270,38 @@ fn full_screen_hides_the_strip_when_inset_is_zero() {
         h.rt.presented("titlebar-strip").is_none(),
         "full screen must hide titlebar-strip"
     );
+    // The header bar stays, at its own height, with no room kept for the window buttons.
+    let bar = h.rect("header-bar");
+    assert!(
+        bar[3] <= with_strip + 0.5 && (bar[3] - 40.0).abs() < 0.5,
+        "{bar:?}"
+    );
+    // The sidebar starts at the top edge: its first row is the server row.
     assert!(
         h.rect("server-bar-wrap")[1].abs() < 0.5,
-        "sidebar header should sit at y=0 in full screen, got {:?}",
+        "sidebar must start at y=0 in full screen, got {:?}",
         h.rect("server-bar-wrap")
     );
+    assert!(h.rt.presented("sidebar-titlebar").is_none());
     assert!(
-        h.rect("chat-head")[1].abs() < 0.5,
-        "chat header should sit at y=0 in full screen, got {:?}",
+        (h.rect("chat-head")[1] - bar[3]).abs() < 0.5,
+        "chat header should sit right under the header bar, got {:?}",
         h.rect("chat-head")
     );
 
     // Exiting full screen restores the strip.
     h.rt.set_titlebar_inset(Chrome::DEFAULT.titlebar_inset());
     h.settle();
-    assert!(h.rt.presented("titlebar-strip").is_some());
-    assert!(h.rect("server-bar-wrap")[1] > 0.0);
+    assert!(h.rt.presented("header-bar").is_some());
+    assert!(h.rect("header-bar")[3] >= 40.0);
+    assert!(h.rect("server-bar-wrap")[1] >= h.rect("sidebar-titlebar")[3] - 0.5);
     assert!(h.rect("chat-head")[1] > 0.0);
 }
 
 #[test]
 fn wide_overview_card_fits_under_the_strip() {
     let h = Harness::with_options("chrome_wide_overview", WIDE, true, true, 24);
-    let strip = h.rect("titlebar-strip");
+    let strip = h.rect("header-bar");
     let card = h.rect("overview-b1");
     assert!(
         card[1] >= strip[3] - 0.5,

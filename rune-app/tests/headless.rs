@@ -68,7 +68,8 @@ impl Harness {
         let mut state = State::new(source.name(), send);
         state.retry();
         loader::serve_pending(&mut state, &requests, &source);
-        let spec = AppSpec::without_init("test", size, ui::view);
+        let mut spec = AppSpec::without_init("test", size, ui::view);
+        spec.poll = Some(ui::poll);
         let rt = App::new(spec)
             .init(move || state)
             .headless_runtime(size, Env::new(true, 1.0));
@@ -243,19 +244,20 @@ fn opening_a_card_holds_its_top_in_place() {
 }
 
 #[test]
-fn the_narrow_layout_switches_between_list_and_chat() {
+fn the_narrow_layout_switches_between_the_menu_drawer_and_chat() {
     let mut h = Harness::new("narrow", PHONE);
+    assert!(h.rt.find("bot-b1").is_none(), "the menu is shut");
+    h.open("menu");
     assert!(h.rt.find("bot-b1").is_some());
-    assert!(h.rt.find("draft").is_none(), "the list alone");
+    assert!(h.rt.find("draft").is_none(), "the menu alone");
 
     h.open("bot-b1");
     h.serve();
     assert!(h.rt.find("draft").is_some());
     assert!(h.rt.find("bot-b1").is_none(), "the chat alone");
 
-    h.open("back");
+    h.open("menu");
     assert!(h.rt.find("bot-b1").is_some());
-    assert!(h.rt.find("draft").is_none());
 }
 
 #[test]

@@ -20,6 +20,7 @@ impl State {
     /// Opens the full-page Automations view in the main area.
     pub fn open_automations_page(&mut self) {
         self.app_settings.open = false;
+        self.reset_drawer();
         self.overview.list_open = false;
         self.active_page = ActivePage::Automations;
         self.memories.open_dropdown = None;

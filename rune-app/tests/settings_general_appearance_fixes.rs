@@ -24,7 +24,7 @@ use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Runtime};
 use serde_json::json;
 
-const WIDE: (f32, f32) = (1400.0, 820.0);
+const WIDE: (f32, f32) = (1500.0, 820.0);
 const PHONE: (f32, f32) = (390.0, 844.0);
 
 fn fixtures(name: &str) -> Source {

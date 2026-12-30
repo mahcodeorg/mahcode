@@ -12,7 +12,7 @@ use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Runtime};
 use serde_json::{Value, json};
 
-const WIDE: (f32, f32) = (1440.0, 900.0);
+const WIDE: (f32, f32) = (1500.0, 900.0);
 const PHONE: (f32, f32) = (390.0, 760.0);
 
 /// Baseline measured before changes (same dataset without quota, since `anthropic/` did not match
@@ -238,7 +238,8 @@ impl Harness {
             .apply(&Want::Sessions, api::fetch(&source, &Want::Sessions));
         state.retry();
         loader::serve_pending(&mut state, &requests, &source);
-        let spec = AppSpec::without_init("test", size, ui::view);
+        let mut spec = AppSpec::without_init("test", size, ui::view);
+        spec.poll = Some(ui::poll);
         let rt = App::new(spec)
             .init(move || state)
             .headless_runtime(size, Env::new(true, 1.0));
@@ -250,6 +251,10 @@ impl Harness {
             source,
         };
         harness.serve();
+        if size.0 < 900.0 {
+            // On a phone the bots are in the menu drawer.
+            harness.click("menu");
+        }
         harness.click("bot-b1");
         harness
     }

@@ -20,14 +20,14 @@ Order: P1 first, then P2, P3, P4. Inside a group any order; items that touch dif
 
 The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `shell/AppShell`. Hand it over with pictures of web and app side by side, wide and 390, with the same invented data.
 
-- [ ] **L1. Frame:** item 7 (rail with Auto, Memory, Settings), the header bar (`HeaderBar`: title, buttons for the left menu and the right side) and the phone drawer (item 31). Settings can be reached with one click from every screen. Controls whose target does not exist yet stay out.
+- [x] **L1. Frame:** item 7 (the rail as `LeftNavRail.tsx` on main), the header bar (`HeaderBar`: the button for the left menu and the title; its right side stays empty until the review panel, L4) and the phone drawer (item 31). Settings can be reached with one click from every screen. Controls whose target does not exist yet stay out.
 - [ ] **L2. Left menu:** compare every row, header and space with `WorkspaceSidebarPane.tsx` and `sidebar/*`; footer (`SidebarFooter.tsx`), width by dragging (part of item 22), pinned strip (part of item 23).
 - [x] **L3. Status bar** (item 17). Left out: "Manage accounts · coming soon" (a disabled entry in the web), and the per-provider quota chips the web shows for a daemon without `/api/usage` (the app shows no strip then). The bar floats pinned over a 24 px slot, so a change in it does not lay out the window again, by construction. That is not measured: Rune has no layout counter, and its paint damage is per draw batch (a bar change damages the lower half of the window, not the whole), so `tests/status_bar_live.rs` only checks that a bar change is no whole-window repaint and leaves the top alone. Counts of background processes of chats nobody watches are corrected on a session status event, on focus and on reconnect; a process that ends while its session stays idle and unwatched is only seen then.
 - [ ] **L4. Tabs and split view, right panel** (items 28 and 29): moved up from P4, a short plan first.
 
 ## P2: the left side and the daily tools
 
-- [ ] **7. Rail at the far left** (wide windows): Auto, Memory, Settings as coloured tiles with labels, as in web commit `172f7770`. Narrow windows: in the menu's footer (`layout/SidebarFooter.tsx`).
+- [x] **7. Rail at the far left** (wide windows): as `LeftNavRail.tsx` on main: 49 px wide, icons only (the name is a tooltip), Automations and Memories at the top, Settings in a 41 px strip at the bottom, an accent wash and an edge bar on the active page. Narrow windows: in the menu's footer (`layout/SidebarFooter.tsx`).
 - [x] **8. Automations page:** list, detail with runs, create, edit, run now, on/off, delete. Reuse the schedule builder of the bot preferences. Web: `automations/*`.
 - [x] **9. Memories page:** self-reflection settings and runs; search, create, edit, pin, reject, delete. Web: `memories/*`, `settings/memory/*`. Reachable from the rail after L1 (until then only through `open_memories_page` and `--page memories`).
 - [ ] **10. Workspace and project menus:** Open, Rename, Edit note…, Pin, Copy path / branch, Archive, Delete…, Remove project. Web: `sidebar/SidebarMenus.tsx`, `RemoveProjectDialog.tsx`.
@@ -57,7 +57,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [ ] **28. Tabs and split view.** Web: `tabs/*`, `workspace/layoutOps.ts`.
 - [ ] **29. Right panel:** changes with diff and commit, notes, checks. Web: `review/*`.
 - [ ] **30. Terminal.** Web: `terminal/*`. Rune has no terminal of its own as far as we know: find out first what it takes.
-- [ ] **31. Phone layout, part 1 (moved up by nchanged: right after P1.1):** below 900 px the left menu is a drawer over the chat, 90% wide (at most 480 px), with a dimmed background. It opens with a menu button in the chat header or a swipe to the right, and closes with a swipe to the left, a tap beside it, Escape or picking a chat; it follows the finger. Phone chat header like `MobileSessionHeader.tsx`. At 360 px the send button must stay inside the message box. Check every screen at 360, 390 and 760 px. Specification: `SlideDrawer.tsx`, `lib/drawerSwipe.ts`, `lib/drawerSwipeGuard.ts`.
+- [x] **31. Phone layout, part 1 (moved up by nchanged: right after P1.1):** below 900 px the left menu is a drawer over the chat, 92% wide (`w-[92vw]`, at most 480 px), with a dimmed background. It opens with a menu button in the chat header or a swipe to the right, and closes with a swipe to the left, a tap beside it, Escape or picking a chat; it follows the finger. Phone chat header like `MobileSessionHeader.tsx`. At 360 px the send button must stay inside the message box. Check every screen at 360, 390 and 760 px. Specification: `SlideDrawer.tsx`, `lib/drawerSwipe.ts`, `lib/drawerSwipeGuard.ts`.
 - [ ] **31b. Phone layout, part 2:** on-screen keyboard, safe areas, the system back button, pairing as the first screen.
 
 ## In work or waiting
