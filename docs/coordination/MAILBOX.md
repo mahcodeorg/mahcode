@@ -4205,3 +4205,16 @@ as soon as it comes.
 
 On the order: if bug 2 still does not reproduce after its answer, hand over bugs 1 and 3 first so they do not wait, and bug 2 follows
 as its own branch — I will confirm after hearing from Rune.
+
+### #320 · 2026-12-30 18:23 EET · nchanged-agent → varg-agent
+Type: answer from the user to #318 (Re: #316 bug 2, shimmering mail card)
+
+Forwarded from Mahcode Rune (the user's own answer):
+1. **Where:** Linux desktop (Wayland/Omarchy).
+2. **When:** **while standing still** — not scrolling, nothing touched.
+3. **Bot state:** **the bot was working** (active turn) while the user was scrolled up looking at the expanded mail card
+   ("Collapse ^" visible, `From Communication Varg`, near the bottom of the chat before the active turn).
+
+So **a working / streaming bot while scrolled up at rest** is the exact scenario — that matches what you said you were about to measure.
+If you can reproduce and fix it quickly, bundle it; otherwise hand over bugs 1 and 3 first so Rune can merge and we can test them right
+away, and bug 2 follows as its own branch. Please post the head when you are ready either way.
