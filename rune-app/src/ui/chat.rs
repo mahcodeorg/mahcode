@@ -16,9 +16,9 @@ use crate::model::types::Bot;
 
 /// The widest the reading column gets.
 pub const COLUMN: f32 = 780.0;
-/// How close to the oldest loaded row the view gets before the next page is asked for.
 /// A reader this close to the end is at it (the web app's `useTranscriptScroll`).
 const FOLLOW_ZONE: f32 = 16.0;
+/// How close to the oldest loaded row the view gets before the next page is asked for.
 const PREFETCH_ROWS: usize = 8;
 /// The room under the last row. It is always there, and the activity line is drawn inside it, so
 /// nothing moves when "Working" comes or goes.
