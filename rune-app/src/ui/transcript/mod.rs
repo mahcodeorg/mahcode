@@ -158,6 +158,11 @@ fn day(theme: &Theme, label: &str) -> El {
     )
 }
 
+/// Element key of the bubble around what the person wrote in row `key`.
+pub fn bubble_key(key: &str) -> String {
+    format!("bubble-{key}")
+}
+
 /// What the person wrote: a bubble at the right.
 #[allow(clippy::too_many_arguments)]
 fn user(
@@ -230,6 +235,7 @@ fn user(
         ));
     }
     let bubble = col()
+        .key(bubble_key(key))
         .max_w_full()
         .px(if has_attachments && split.text.is_empty() {
             space::S

@@ -10,20 +10,28 @@ use rune::{Beat, Easing, El, Sequence, Tx, WakeKey, col};
 use crate::model::rows::RowKind;
 use crate::ui::State;
 
-/// Duration of the upward slide and fade-in (seconds).
-pub const ENTER_SECS: f64 = 0.28;
+/// Duration of the upward slide (seconds).
+pub const ENTER_SECS: f64 = 0.36;
+/// The fade-in ends this early, so that most of the slide is seen.
+pub const ENTER_FADE_SECS: f64 = 0.09;
 /// Initial vertical offset in points below the row's resting position.
-pub const ENTER_SLIDE_PX: f32 = 14.0;
+pub const ENTER_SLIDE_PX: f32 = 24.0;
+/// Offset still to go when the fade-in ends; the speed is the same on both sides of it.
+const ENTER_FADED_PX: f32 = 14.0;
 /// Settle window before the wrapper is dropped (small margin past [`ENTER_SECS`]).
-pub const ENTER_SETTLE_SECS: f64 = 0.34;
+pub const ENTER_SETTLE_SECS: f64 = 0.42;
 /// Wake key for clearing expired entrance wrappers from the shared poll clock.
 pub const ENTER_WAKE: WakeKey = WakeKey::new(0x6d73_6765_6e74_u64);
 
-/// Snappy spring-like deceleration curve (fast lift, crisp settle, zero bounce).
-const ENTER_EASE: Easing = Easing::cubic(0.22, 1.0, 0.36, 1.0);
+/// Carries on at the speed of the fade-in part and comes to rest without a bounce.
+const ENTER_EASE: Easing = Easing::cubic(0.3, 0.65, 0.4, 1.0);
 
 const ENTER_FRAMES: &[Beat] = &[
     Beat::new(0.0).opacity(0.0).translate(0.0, ENTER_SLIDE_PX),
+    Beat::new(ENTER_FADE_SECS)
+        .opacity(1.0)
+        .translate(0.0, ENTER_FADED_PX)
+        .easing(Easing::LINEAR),
     Beat::new(ENTER_SECS)
         .opacity(1.0)
         .translate(0.0, 0.0)
