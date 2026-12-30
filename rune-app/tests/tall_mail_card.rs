@@ -31,7 +31,7 @@ impl Harness {
         let ordinary = |i: usize| {
             // Short and long ones, so that no estimate fits them all.
             let text = format!("Note {i} about the tomato beds. ").repeat(1 + (i % 4) * 5);
-            json!({"id": format!("m{i}"), "role": if i % 2 == 0 { "user" } else { "assistant" },
+            json!({"id": format!("m{i}"), "role": if i.is_multiple_of(2) { "user" } else { "assistant" },
                    "content": text,
                    "created_at": format!("2026-03-01T10:{:02}:{:02}Z", i / 60, i % 60)})
         };

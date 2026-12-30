@@ -76,6 +76,7 @@ fn make_state(scene: &str) -> State {
                             forcing: false,
                             after_compaction: true,
                             hold_reason: None,
+                            ..Default::default()
                         }],
                     },
                 )]));
