@@ -347,3 +347,68 @@ fn desktop_layout_unchanged_with_zero_insets() {
     assert_eq!(h.rect("status-bar"), [0.0, 876.0, 1440.0, 24.0]);
     assert_eq!(h.rect("tab-strip"), [385.0, 0.0, 1055.0, 40.0]);
 }
+
+#[test]
+fn wide_bottom_and_side_insets_and_picker_width_in_landscape() {
+    // Landscape phone/tablet (932x430, safe: 0/59/21/59): status bar clears bottom 21 and side 59,
+    // and model picker stays inside chat column without overlapping the left menu.
+    let mut h = Harness::new("pi_wide_land", (932.0, 430.0));
+    h.rt.set_safe_area([0.0, 59.0, 21.0, 59.0]);
+    h.tap("bot-b1");
+    h.serve();
+
+    let bar = h.rect("status-bar");
+    assert!((bar[1] + bar[3] - (430.0 - 21.0)).abs() < 0.5, "{bar:?}");
+    let host = h.rect("status-bar-host");
+    assert!(host[0] >= 59.0, "status bar left content clears notch: {host:?}");
+    let comp = h.rect("composer-box");
+    assert!(
+        comp[1] + comp[3] <= bar[1] + 0.5,
+        "composer above status bar: {comp:?} {bar:?}"
+    );
+
+    h.rt.update(|s, tx| s.open_picker(tx));
+    h.settle();
+    let picker = h.rect("picker");
+    let sidebar = h.rect("sidebar-scroll");
+    assert!(
+        picker[0] >= sidebar[0] + sidebar[2] - 0.5,
+        "picker must not cover left menu: picker={picker:?} sidebar={sidebar:?}"
+    );
+
+    // iPad-like (1024x768, safe: 24/0/20/0): no double bottom inset on composer, and rail clears 20pt when bar hidden.
+    let mut ipad = Harness::new("pi_ipad", (1024.0, 768.0));
+    ipad.rt.set_safe_area([24.0, 0.0, 20.0, 0.0]);
+    ipad.tap("bot-b1");
+    ipad.serve();
+    let ipad_bar = ipad.rect("status-bar");
+    assert!((ipad_bar[1] + ipad_bar[3] - 748.0).abs() < 0.5, "{ipad_bar:?}");
+    let ipad_comp = ipad.rect("composer-box");
+    // Composer bottom should be ~12pt (space::M) above status bar top (724), not 20pt extra.
+    assert!(
+        (ipad_bar[1] - (ipad_comp[1] + ipad_comp[3])).abs() < 16.0,
+        "no double bottom inset on wide composer: comp={ipad_comp:?} bar={ipad_bar:?}"
+    );
+    ipad.rt.update(|s, _| s.set_status_bar_visible(false));
+    ipad.settle();
+    let rail = ipad.rect("rail");
+    assert!((rail[1] + rail[3] - 748.0).abs() < 0.5, "rail clears bottom inset when bar hidden: {rail:?}");
+}
+
+#[test]
+fn overview_page_on_phone_shrinks_for_keyboard() {
+    let mut h = Harness::new("pi_overview_kb", PHONE);
+    h.rt.set_safe_area(IPHONE_SAFE);
+    h.tap("menu");
+    h.tap("bot-b1");
+    h.serve();
+    h.tap("overview-toggle");
+    h.rt.set_keyboard_inset(KB);
+    h.settle();
+
+    let scroll = h.rect("overview-scroll");
+    assert!(
+        scroll[1] + scroll[3] <= PHONE.1 - KB + 0.5,
+        "overview-scroll must shrink above keyboard (<= 544): {scroll:?}"
+    );
+}

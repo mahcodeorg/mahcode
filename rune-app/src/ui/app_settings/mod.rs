@@ -84,7 +84,6 @@ pub struct AppSettingsState {
     pub utility_limit_open: bool,
     pub ui_state_loading: bool,
     pub ui_state_saving: bool,
-    pub sidebar_option_saving: bool,
     pub ui_state_error: Option<String>,
     pub confirmed_sidebar_prefs: Option<SidebarPrefs>,
     pub ui_state_saved_usage: Option<UsagePrefs>,
@@ -205,17 +204,35 @@ impl State {
             return false;
         }
         self.ensure_confirmed_sidebar();
-        self.app_settings.sidebar_option_saving = true;
         true
     }
 
     pub(in crate::ui) fn put_ui_state(&mut self, patch: Value) {
+        self.put_ui_state_from(
+            patch,
+            crate::model::settings::types::UiStateSaveOrigin::Other,
+        );
+    }
+
+    pub(in crate::ui) fn put_ui_state_from(
+        &mut self,
+        patch: Value,
+        origin: crate::model::settings::types::UiStateSaveOrigin,
+    ) {
         self.app_settings.ui_state_saving = true;
         self.app_settings.ui_state_error = None;
         self.preferences.send_global(Command::PutUiState {
             base_revision: self.ui_state_revision,
             patch,
+            origin,
         });
+    }
+
+    fn put_sidebar_ui_state(&mut self, patch: Value) {
+        self.put_ui_state_from(
+            patch,
+            crate::model::settings::types::UiStateSaveOrigin::Sidebar,
+        );
     }
 
     pub fn set_sidebar_group_by(&mut self, group_by: &'static str) {
@@ -223,7 +240,7 @@ impl State {
             return;
         }
         self.sidebar.store.ui_state.prefs.sidebar.group_by = group_by.to_owned();
-        self.put_ui_state(json!({ "prefs": { "sidebar": { "group_by": group_by } } }));
+        self.put_sidebar_ui_state(json!({ "prefs": { "sidebar": { "group_by": group_by } } }));
     }
 
     pub fn set_sidebar_sort(&mut self, sort: &'static str) {
@@ -231,7 +248,7 @@ impl State {
             return;
         }
         self.sidebar.store.ui_state.prefs.sidebar.sort = sort.to_owned();
-        self.put_ui_state(json!({ "prefs": { "sidebar": { "sort": sort } } }));
+        self.put_sidebar_ui_state(json!({ "prefs": { "sidebar": { "sort": sort } } }));
     }
 
     pub fn set_sidebar_filter(&mut self, filter: &'static str) {
@@ -239,7 +256,7 @@ impl State {
             return;
         }
         self.sidebar.store.ui_state.prefs.sidebar.filter = filter.to_owned();
-        self.put_ui_state(json!({ "prefs": { "sidebar": { "filter": filter } } }));
+        self.put_sidebar_ui_state(json!({ "prefs": { "sidebar": { "filter": filter } } }));
     }
 
     pub fn toggle_sidebar_show_archived(&mut self) {
@@ -248,7 +265,7 @@ impl State {
         }
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_archived;
         self.sidebar.store.ui_state.prefs.sidebar.show_archived = next;
-        self.put_ui_state(json!({ "prefs": { "sidebar": { "show_archived": next } } }));
+        self.put_sidebar_ui_state(json!({ "prefs": { "sidebar": { "show_archived": next } } }));
     }
 
     pub fn toggle_sidebar_show_external_worktrees(&mut self) {
@@ -268,7 +285,7 @@ impl State {
             .prefs
             .sidebar
             .show_external_worktrees = next;
-        self.put_ui_state(json!({ "prefs": { "sidebar": { "show_external_worktrees": next } } }));
+        self.put_sidebar_ui_state(json!({ "prefs": { "sidebar": { "show_external_worktrees": next } } }));
     }
 
     pub fn toggle_sidebar_show_empty_primary(&mut self) {
@@ -277,7 +294,7 @@ impl State {
         }
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_empty_primary;
         self.sidebar.store.ui_state.prefs.sidebar.show_empty_primary = next;
-        self.put_ui_state(json!({ "prefs": { "sidebar": { "show_empty_primary": next } } }));
+        self.put_sidebar_ui_state(json!({ "prefs": { "sidebar": { "show_empty_primary": next } } }));
     }
 
     pub fn toggle_sidebar_show_models(&mut self) {
@@ -286,7 +303,7 @@ impl State {
         }
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_models;
         self.sidebar.store.ui_state.prefs.sidebar.show_models = next;
-        self.put_ui_state(json!({ "prefs": { "sidebar": { "show_models": next } } }));
+        self.put_sidebar_ui_state(json!({ "prefs": { "sidebar": { "show_models": next } } }));
     }
 
     pub fn toggle_panel_sidebar_open(&mut self) {

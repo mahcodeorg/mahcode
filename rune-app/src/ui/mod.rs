@@ -280,13 +280,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let rail_w = if narrow { 0.0 } else { frame::rail::WIDTH };
     let show_sidebar = app_settings::panels::sidebar_visible(&s.app_prefs, true);
     let sidebar_w = s.sidebar_width(width);
-    let place = overview::place_in_window_with_sidebar(width, narrow, show_sidebar, sidebar_w);
-    // The status bar floats over the room [`status_bar::slot`] keeps at the bottom: nothing the
-    // window lays out may reach into it.
-    let status_h = if status_bar::slot(s, width).is_some() {
-        status_bar::HEIGHT
-    } else {
+    let content_w = (width - theme.insets.left - theme.insets.right).max(0.0);
+    let place = overview::place_in_window_with_sidebar(content_w, narrow, show_sidebar, sidebar_w);
+    // The status bar (and wide bottom safe area) floats over the room [`status_bar::slot`] keeps
+    // at the bottom: nothing the window lays out may reach into it.
+    let status_h = if narrow {
         0.0
+    } else {
+        let bar = if s.sidebar.store.ui_state.prefs.panels.status_bar_visible {
+            status_bar::HEIGHT
+        } else {
+            0.0
+        };
+        bar + theme.insets.bottom
     };
     // What lies under the top bar: on a phone the Mac's strip, on a wide window the header bar.
     let top_h = if narrow {
@@ -462,7 +468,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     )
                     .child(chat_column),
             )
-            .children(status_bar::slot(s, width))
+            .children(status_bar::slot(s, width, theme.insets.bottom))
     };
     let mut root = root
         .child(body)
@@ -505,7 +511,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         && !s.input_blocked(&chat_id)
     {
         // The picker is as wide as the message box it hangs from.
-        let mut chat_width = width;
+        let mut chat_width = (width - theme.insets.left - theme.insets.right).max(0.0);
         if !narrow {
             chat_width -=
                 rail_w + app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar_w);

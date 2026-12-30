@@ -125,8 +125,10 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     }
     let bottom_pad = if theme.insets.keyboard > 0.0 {
         theme.insets.keyboard + space::M
-    } else {
+    } else if narrow {
         theme.insets.bottom.max(space::M)
+    } else {
+        space::M
     };
     col()
         .w_full()

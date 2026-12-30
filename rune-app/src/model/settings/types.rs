@@ -383,6 +383,14 @@ pub struct ModelCatalogItem {
     pub reasoning: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiStateSaveOrigin {
+    Sidebar,
+    Usage,
+    Tabs,
+    Other,
+}
+
 /// Commands executed on the settings background thread.
 pub enum Command {
     PatchBot {
@@ -474,6 +482,7 @@ pub enum Command {
     PutUiState {
         base_revision: u64,
         patch: Value,
+        origin: UiStateSaveOrigin,
     },
     /// `seq`, `days` and `epoch` come back unchanged in the reply: the status bar drops a reply
     /// that no longer matches what it asked for last.
@@ -634,7 +643,10 @@ pub enum Reply {
         poll: Option<u64>,
     },
     UiStateLoaded(Result<UiState, Refusal>),
-    UiStateSaved(Result<UiState, Refusal>),
+    UiStateSaved {
+        origin: UiStateSaveOrigin,
+        result: Result<UiState, Refusal>,
+    },
     UsageOverviewLoaded {
         seq: u64,
         result: Result<UsageOverview, Refusal>,

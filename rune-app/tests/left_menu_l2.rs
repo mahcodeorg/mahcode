@@ -361,13 +361,14 @@ fn options_menu_disabled_before_ui_state_loaded_and_save_error_shows_toast() {
     rt.update(|s: &mut State, _| {
         s.apply_preferences(mahcode_app::model::settings::types::StampedReply {
             generation: 0,
-            reply: mahcode_app::model::settings::types::Reply::UiStateSaved(Err(
-                mahcode_app::model::settings::types::Refusal {
+            reply: mahcode_app::model::settings::types::Reply::UiStateSaved {
+                origin: mahcode_app::model::settings::types::UiStateSaveOrigin::Sidebar,
+                result: Err(mahcode_app::model::settings::types::Refusal {
                     status: 500,
                     code: None,
                     message: "save failed".to_owned(),
-                },
-            )),
+                }),
+            },
         });
     });
     rt.frame(1.0 / 60.0);
@@ -392,13 +393,14 @@ fn options_menu_disabled_before_ui_state_loaded_and_save_error_shows_toast() {
     rt.update(|s: &mut State, _| {
         s.apply_preferences(mahcode_app::model::settings::types::StampedReply {
             generation: 0,
-            reply: mahcode_app::model::settings::types::Reply::UiStateSaved(Err(
-                mahcode_app::model::settings::types::Refusal {
+            reply: mahcode_app::model::settings::types::Reply::UiStateSaved {
+                origin: mahcode_app::model::settings::types::UiStateSaveOrigin::Other,
+                result: Err(mahcode_app::model::settings::types::Refusal {
                     status: 500,
                     code: None,
                     message: "settings save failed".to_owned(),
-                },
-            )),
+                }),
+            },
         });
     });
     assert!(
@@ -408,5 +410,45 @@ fn options_menu_disabled_before_ui_state_loaded_and_save_error_shows_toast() {
     assert_eq!(
         rt.state.app_settings.ui_state_error.as_deref(),
         Some("settings save failed")
+    );
+
+    // Concurrent usage save + sidebar save: usage failure arriving first must not steal the sidebar toast.
+    rt.update(|s: &mut State, _| {
+        s.dismiss_toast();
+        s.set_sidebar_group_by("status");
+        s.set_status_bar_visible(false);
+    });
+    let _cmd1 = pref_rx.try_recv().unwrap();
+    let _cmd2 = pref_rx.try_recv().unwrap();
+    rt.update(|s: &mut State, _| {
+        s.apply_preferences(mahcode_app::model::settings::types::StampedReply {
+            generation: 0,
+            reply: mahcode_app::model::settings::types::Reply::UiStateSaved {
+                origin: mahcode_app::model::settings::types::UiStateSaveOrigin::Usage,
+                result: Err(mahcode_app::model::settings::types::Refusal {
+                    status: 500,
+                    code: None,
+                    message: "usage failed".to_owned(),
+                }),
+            },
+        });
+    });
+    assert!(rt.state.toast.is_none(), "usage save must not trigger sidebar toast");
+    rt.update(|s: &mut State, _| {
+        s.apply_preferences(mahcode_app::model::settings::types::StampedReply {
+            generation: 0,
+            reply: mahcode_app::model::settings::types::Reply::UiStateSaved {
+                origin: mahcode_app::model::settings::types::UiStateSaveOrigin::Sidebar,
+                result: Err(mahcode_app::model::settings::types::Refusal {
+                    status: 500,
+                    code: None,
+                    message: "sidebar failed".to_owned(),
+                }),
+            },
+        });
+    });
+    assert_eq!(
+        rt.state.toast.as_ref().map(|t| t.message.as_str()),
+        Some("sidebar failed")
     );
 }

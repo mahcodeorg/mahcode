@@ -246,9 +246,10 @@ impl State {
                     }
                 }
             }
-            Reply::UiStateSaved(result) => {
+            Reply::UiStateSaved { origin, result } => {
                 self.app_settings.ui_state_saving = false;
-                let from_sidebar = std::mem::take(&mut self.app_settings.sidebar_option_saving);
+                let from_sidebar =
+                    origin == crate::model::settings::types::UiStateSaveOrigin::Sidebar;
                 match result {
                     Ok(doc) => {
                         self.app_settings.ui_state_error = None;
@@ -641,7 +642,7 @@ impl State {
                     | Reply::BotDeleted { .. }
                     | Reply::PrivateSet { .. }
                     | Reply::UiStateLoaded(_)
-                    | Reply::UiStateSaved(_)
+                    | Reply::UiStateSaved { .. }
                     | Reply::UsageOverviewLoaded { .. }
                     | Reply::UsageRefreshedAll { .. }
                     | Reply::UsageProviderRefreshed { .. }
