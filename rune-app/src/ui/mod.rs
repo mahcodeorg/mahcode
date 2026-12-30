@@ -57,6 +57,11 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= s.poll_drawer(clock, tx);
+    if s.drawer.window_width() >= NARROW && s.overview.sheet.is_mounted() {
+        s.overview.sheet.close_now();
+        dirty = true;
+    }
+    dirty |= s.overview.sheet.poll(clock, tx);
     dirty |= transcript::rail::poll(s, clock, tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
@@ -198,6 +203,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 s.close_drawer(tx);
                 return true;
             }
+            if ev.key == rune::Key::Escape && s.overview.sheet.is_open() && !s.overlay_open() {
+                s.overview.sheet.close_now();
+                return true;
+            }
             if app_settings::panels::is_toggle_sidebar_shortcut(&ev.key, ev.mods) {
                 s.toggle_panel_sidebar_open();
                 return true;
@@ -293,14 +302,28 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             frame::drawer::swipe_zone(memories::view(s, &theme, true, reduced_motion))
         } else {
             match s.bot() {
-                Some(bot) if s.overview.open_in(place) => {
-                    let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
-                    overview::panel(s, bot, &theme, place, reduced_motion, max_h)
-                }
                 None if s.managed.is_none() => phone_empty(s, &theme),
                 bot => main_pane(s, bot, &theme, true, place, reduced_motion),
             }
         };
+        let overview_sheet = (s.active_page == ActivePage::Chat && s.overview.sheet.is_mounted())
+            .then(|| s.bot())
+            .flatten()
+            .and_then(|bot| {
+                let max_h = kit::sheet::max_height(height, &theme);
+                let panel = overview::panel(s, bot, &theme, place, reduced_motion, max_h);
+                kit::sheet::view(
+                    &s.overview.sheet,
+                    &theme,
+                    "overview-sheet",
+                    "Bot overview",
+                    panel,
+                    |s: &mut State| s.overview.sheet.close_now(),
+                    move |s: &mut State, drag, tx| {
+                        s.overview.sheet.on_drag(drag, tx, reduced_motion);
+                    },
+                )
+            });
         let content = col()
             .w_full()
             .grow(1.0)
@@ -308,15 +331,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .pl(theme.insets.left)
             .pr(theme.insets.right)
             .child({
-                // Behind the open drawer the chat takes no keys or presses. Not while it moves:
-                // a finger that holds it must not be let go of.
+                // Behind the open drawer or sheet the chat takes no keys or presses. Not while
+                // it moves: a finger that holds it must not be let go of.
                 let chat = col().w_full().h_full().child(inner);
-                if s.drawer.covers_chat() {
+                if s.drawer.covers_chat() || s.overview.sheet.is_open() {
                     chat.inert()
                 } else {
                     chat
                 }
-            });
+            })
+            .children(overview_sheet);
         // The left menu, over the whole window while it is open or moving: from the top edge
         // down, the Mac's strip included; its own content starts below the window buttons.
         let menu = s

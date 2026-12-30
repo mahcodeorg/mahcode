@@ -185,12 +185,18 @@ fn a_medium_window_lays_the_panel_over_the_chat() {
 }
 
 #[test]
-fn a_phone_shows_the_panel_as_a_page_with_a_way_back() {
+fn a_phone_shows_the_panel_as_a_bottom_sheet_over_dimmed_chat() {
     let mut h = Harness::new("o-phone", PHONE);
     h.click("overview-toggle");
-    assert_eq!(h.rect("overview-b1").unwrap()[2], PHONE.0);
-    assert!(h.rect("chat-s1").is_none());
-    h.click("overview-back");
+    let sheet = h.rect("overview-sheet").expect("sheet mounted");
+    assert_eq!(sheet[2], PHONE.0);
+    assert!(sheet[1] > 0.0, "chat remains visible above sheet");
+    assert!(h.rect("overview-sheet-grabber").is_some());
+    assert!(h.rect("overview-sheet-backdrop").is_some());
+    assert!(h.rect("overview-back").is_none());
+    assert!(h.rect("chat-s1").is_some());
+    h.click("overview-toggle");
+    assert!(h.rect("overview-sheet").is_none());
     assert!(h.rect("chat-s1").is_some());
 }
 

@@ -71,6 +71,8 @@ mod overview;
 mod overview_compact;
 #[path = "../phone_insets.rs"]
 mod phone_insets;
+#[path = "../phone_sheet.rs"]
+mod phone_sheet;
 #[path = "../picker.rs"]
 mod picker;
 #[path = "../picture_viewer.rs"]
