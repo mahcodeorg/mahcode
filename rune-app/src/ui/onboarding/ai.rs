@@ -111,8 +111,8 @@ fn words(choice: &Choice, looking: bool) -> (String, bool) {
 
 fn icon(theme: &Theme, id: ChoiceId) -> El {
     match id {
-        ChoiceId::Api => icons::view(&icons::LOCK, 16.0, theme.muted),
-        ChoiceId::Free => icons::view(&icons::SPARK, 16.0, theme.muted),
+        ChoiceId::Api => icons::view(&icons::KEY_ROUND, 16.0, theme.muted),
+        ChoiceId::Free => icons::view(&icons::SPARKLES, 16.0, theme.muted),
         _ => provider_icon(theme, id.as_str(), 16.0).unwrap_or_else(|| el().size(16.0, 16.0)),
     }
 }
@@ -174,7 +174,7 @@ fn card(o: &Onboarding, theme: &Theme, choice: &Choice, reduced_motion: bool, na
         .child(
             text(choice.id.title())
                 .font(theme.text(14.0, 500.0))
-                .color(if choice.usable { theme.fg } else { theme.muted })
+                .color(theme.fg)
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate(),
@@ -243,13 +243,19 @@ pub(super) fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool)
             .label(format!("Model: {name}"))
             .on_press(|s: &mut State, tx: &mut Tx| s.open_setup_picker(tx))
             .child(
+                value
+                    .as_deref()
+                    .and_then(|id| provider_icon(theme, id, 14.0))
+                    .unwrap_or_else(|| icons::view(&icons::CHIP, 14.0, theme.muted)),
+            )
+            .child(
                 text(name)
                     .font(theme.text(13.0, 500.0))
                     .color(theme.fg)
                     .min_w(0.0)
                     .truncate(),
             )
-            .child(icons::view(&icons::CHEVRONS_UP_DOWN, 13.0, theme.muted));
+            .child(icons::view(&icons::CHEVRON_DOWN, 13.0, theme.muted));
         bar = bar.child(
             row()
                 .min_w(250.0)

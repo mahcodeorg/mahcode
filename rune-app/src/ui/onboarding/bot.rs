@@ -281,7 +281,7 @@ fn folder(s: &State, theme: &Theme) -> El {
                     parts::Kind::Secondary,
                     false,
                     44.0,
-                    Some(icons::view(&icons::FOLDER, 16.0, theme.fg)),
+                    Some(icons::view(&icons::FOLDER_OPEN, 16.0, theme.fg)),
                     |s: &mut State| s.setup_browse(),
                 )),
         );

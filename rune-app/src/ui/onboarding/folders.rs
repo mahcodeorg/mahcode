@@ -75,7 +75,7 @@ fn body(theme: &Theme, browser: &Browser, reduced_motion: bool) -> El {
         for (i, folder) in listing.folders.iter().enumerate() {
             let (icon, label) = if folder.git {
                 (
-                    icons::view(&icons::GIT_BRANCH, 16.0, theme.accent),
+                    icons::view(&icons::FOLDER_GIT, 16.0, theme.accent),
                     format!("{} (git repository)", folder.name),
                 )
             } else {

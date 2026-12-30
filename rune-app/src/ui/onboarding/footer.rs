@@ -99,7 +99,7 @@ fn back_button(theme: &Theme, busy: bool) -> El {
         parts::Kind::Ghost,
         busy,
         44.0,
-        Some(icons::view(&icons::BACK, 16.0, theme.muted)),
+        Some(icons::view(&icons::ARROW_LEFT, 16.0, theme.muted)),
         |s: &mut State| s.setup_back(),
     )
 }
