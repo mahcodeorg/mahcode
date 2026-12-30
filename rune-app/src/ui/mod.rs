@@ -559,7 +559,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(dialog);
         root = root.children(sidebar::fork::picker(s, &theme, width, height, narrow));
     }
+    if let Some(dialog) = sidebar::session_dialogs::dialog(s, &theme, narrow) {
+        root = root.child(dialog);
+    }
     if let Some(menu) = sidebar::menu::overlay(s, &theme) {
+        root = root.child(menu);
+    }
+    if let Some(menu) = sidebar::session_menu::overlay(s, &theme) {
         root = root.child(menu);
     }
     if let Some(tab_menu) = tabs::menu::overlay(s, &theme, width, height) {

@@ -1,6 +1,7 @@
 //! Reply handling and shared UI-state/compaction hydration for [`State`].
 
 use super::{Reply, State};
+use crate::model::overview::api::Want;
 use crate::model::picker;
 use crate::model::sidebar::order::sort_by_order;
 use crate::model::sidebar::types::UiState;
@@ -320,30 +321,68 @@ impl State {
                 seq,
                 result,
             } => {
-                if let Some((expected, confirmed)) = self.pin_pending.get_mut(&session_id) {
+                if let Some((expected, confirmed, _)) = self.pin_pending.get_mut(&session_id) {
                     if *expected != seq {
                         // A stale successful reply updates the confirmed baseline so a later
                         // failure rolls back to what the server actually holds.
                         if let Ok(updated) = result {
                             *confirmed = updated.pinned_at;
                         }
-                    } else if let Some((_, prev_pinned_at)) = self.pin_pending.remove(&session_id) {
+                    } else if let Some((_, prev_pinned_at, _)) =
+                        self.pin_pending.remove(&session_id)
+                    {
                         match result {
                             Ok(updated) => {
+                                let pinned_at = updated.pinned_at;
                                 self.overview
                                     .store
-                                    .set_session_pinned_at(&session_id, updated.pinned_at);
+                                    .set_session_pinned_at(&session_id, pinned_at.clone());
+                                self.session_actions
+                                    .recent_confirmed
+                                    .entry(session_id)
+                                    .or_default()
+                                    .pinned_at = Some(pinned_at);
+                                self.mark_post_ok_refresh();
                             }
                             Err(err) => {
                                 self.overview
                                     .store
                                     .set_session_pinned_at(&session_id, prev_pinned_at);
+                                self.request(Want::Sessions);
                                 self.show_toast(err, kit::ToastTone::Error);
                             }
                         }
                     }
                 }
             }
+            Reply::SessionRenamed {
+                session_id,
+                seq,
+                result,
+            } => self.on_session_renamed(session_id, seq, result),
+            Reply::SessionArchived {
+                session_id,
+                archived,
+                seq,
+                result,
+            } => self.on_session_archived(session_id, archived, seq, result),
+            Reply::SessionMoved {
+                session_id,
+                seq,
+                result,
+            } => self.on_session_moved(session_id, seq, result),
+            Reply::SessionReadSet {
+                session_id,
+                unread,
+                seq,
+                result,
+            } => self.on_session_read_set(session_id, unread, seq, result),
+            Reply::SessionForked { seq, result } => self.on_session_forked(seq, result),
+            Reply::SessionDeleted {
+                session_id,
+                bulk_id,
+                result,
+            } => self.on_session_deleted_reply(session_id, bulk_id, result),
             Reply::ModelSet {
                 session_id,
                 model,

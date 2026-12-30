@@ -4,6 +4,7 @@ pub mod api;
 pub mod bot_sessions;
 pub mod model_info;
 pub mod order;
+pub mod selection;
 pub mod status;
 pub mod store;
 pub mod time;
@@ -19,6 +20,8 @@ mod bot_sessions_tests;
 mod model_info_tests;
 #[cfg(test)]
 mod order_tests;
+#[cfg(test)]
+mod selection_tests;
 #[cfg(test)]
 mod status_tests;
 #[cfg(test)]

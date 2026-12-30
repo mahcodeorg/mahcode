@@ -149,6 +149,8 @@ mod servers_transport;
 mod servers_ui;
 #[path = "../session_chat.rs"]
 mod session_chat;
+#[path = "../session_menu.rs"]
+mod session_menu;
 #[path = "../session_reopen.rs"]
 mod session_reopen;
 #[path = "../settings_automations.rs"]

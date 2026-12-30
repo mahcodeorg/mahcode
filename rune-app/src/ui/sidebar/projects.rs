@@ -2,6 +2,7 @@
 //! `ProjectGroupSection.tsx`, `WorkspaceCard.tsx` and `BotSection.tsx`.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use rune::{El, col, el};
 
@@ -16,6 +17,23 @@ use crate::model::sidebar::tree::{
 };
 use crate::model::sidebar::types::WorkspaceKind;
 use crate::model::types::Bot;
+
+pub fn ordered_session_ids(s: &State, groups: &[SidebarGroup]) -> Rc<[String]> {
+    let mut out = Vec::new();
+    for group in groups {
+        if s.sidebar.collapsed.contains(&group.key) {
+            continue;
+        }
+        for node in &group.workspaces {
+            for session in pinned_first(&node.sessions) {
+                if !s.is_session_hidden(&session.id) {
+                    out.push(session.id.clone());
+                }
+            }
+        }
+    }
+    Rc::from(out)
+}
 
 pub fn build_view_groups(s: &State, maps: &SidebarMaps<'_>) -> Vec<SidebarGroup> {
     let store = &s.sidebar.store;
@@ -108,7 +126,11 @@ fn bots_block(s: &State, mut body: El, project_id: &str, bots: &[&Bot], cx: &Ctx
 
 /// One workspace's sessions: the first few, what needs a look, and "Show more".
 fn session_list(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> Vec<El> {
-    let ordered: Vec<Session> = pinned_first(&node.sessions).into_iter().cloned().collect();
+    let ordered: Vec<Session> = pinned_first(&node.sessions)
+        .into_iter()
+        .filter(|sess| !s.is_session_hidden(&sess.id))
+        .cloned()
+        .collect();
     let key = expanded_key(&node.workspace.id);
     let expanded = s.sidebar.collapsed.contains(&key);
     let (visible, hidden, can_collapse) =
@@ -153,7 +175,12 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
             insertions: g.insertions,
             deletions: g.deletions,
         });
-    let count: usize = group.workspaces.iter().map(|w| w.sessions.len()).sum();
+    let count = group
+        .workspaces
+        .iter()
+        .flat_map(|node| &node.sessions)
+        .filter(|session| !s.is_session_hidden(&session.id))
+        .count();
     // A folded card still says that something inside wants a look.
     let mark = inline
         .filter(|node| !open && !matches!(node.state, SessionUiState::Idle | SessionUiState::Done))

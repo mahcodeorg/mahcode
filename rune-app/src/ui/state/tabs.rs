@@ -389,6 +389,9 @@ impl State {
     /// Removes any pinned tab and layout tab referencing a deleted session.
     /// `remote == true` (live WS event) closes locally without writing back to the server.
     pub(in crate::ui) fn on_session_deleted(&mut self, session_id: &str, remote: bool) {
+        if self.reopen_managed.as_deref() == Some(session_id) {
+            self.reopen_managed = None;
+        }
         if !remote {
             let next_pins = remove_pinned_session(self.pinned_tabs(), session_id);
             if next_pins != self.sidebar.store.ui_state.pinned_tabs {
