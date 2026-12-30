@@ -8,7 +8,7 @@ use mahcode_app::model::sidebar::api::{Data, Want};
 use mahcode_app::model::sidebar::types::{Project, Workspace, WorkspaceKind};
 use mahcode_app::ui::kit::MenuAnchor;
 use mahcode_app::ui::{self, State};
-use rune::{App, AppSpec};
+use rune::{App, AppSpec, Cx, El};
 
 fn sample_session(id: &str, title: &str, ws_id: &str, pinned: bool, unread: bool) -> Session {
     Session {
@@ -29,7 +29,7 @@ fn sample_session(id: &str, title: &str, ws_id: &str, pinned: bool, unread: bool
     }
 }
 
-fn base_state(scene: &str, narrow: bool) -> State {
+fn base_state(scene: &str) -> State {
     let (tx, _rx) = mpsc::channel();
     let mut state = State::new("http://127.0.0.1:4141".to_owned(), tx);
     state.bots_loaded = true;
@@ -72,10 +72,6 @@ fn base_state(scene: &str, narrow: bool) -> State {
     );
     state.sidebar.store.ui_state_loaded = true;
 
-    if narrow {
-        state.drawer.snap_open();
-    }
-
     match scene {
         "menu" => {
             state.open_session_menu(
@@ -108,6 +104,10 @@ fn base_state(scene: &str, narrow: bool) -> State {
     state
 }
 
+fn phone_view(state: &State, cx: &mut Cx<State>) -> El {
+    ui::view(state, cx).on_mount(|state: &mut State, tx| state.open_drawer(tx))
+}
+
 fn main() {
     let scene = std::env::var("SNAP_SCENE").unwrap_or_else(|_| "menu".into());
     let narrow = std::env::var("SNAP_NARROW").is_ok_and(|v| v == "1");
@@ -116,10 +116,11 @@ fn main() {
     } else {
         (1200.0, 820.0)
     };
-    let mut spec = AppSpec::without_init("snap-session-menu", size, ui::view);
+    let view = if narrow { phone_view } else { ui::view };
+    let mut spec = AppSpec::without_init("snap-session-menu", size, view);
     spec.poll = Some(ui::poll);
     App::new(spec)
-        .init(move || base_state(&scene, narrow))
+        .init(move || base_state(&scene))
         .app_id("mahcode-snap-session-menu")
         .run();
 }

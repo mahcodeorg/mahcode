@@ -186,6 +186,7 @@ fn rename_dialog(theme: &Theme, session_id: &str, title: &TextEdit, narrow: bool
     let body = col()
         .w_full()
         .px(space::L)
+        .pt(if narrow { space::L } else { 0.0 })
         .pb(space::M)
         .gap(space::XS)
         .child(
@@ -349,6 +350,7 @@ fn move_dialog(
             .w_full()
             .max_h(288.0)
             .px(space::M)
+            .pt(if narrow { space::L } else { 0.0 })
             .pb(space::M)
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -377,16 +379,21 @@ fn delete_dialog(
     narrow: bool,
 ) -> El {
     let sid = session.id.clone();
-    let body = col().w_full().px(space::L).pb(space::M).child(
-        text(format!(
-            "Delete ‘{}’? This permanently removes the session and its subagent history.",
-            session.label()
-        ))
-        .font(theme.text(size::SMALL, 450.0))
-        .color(theme.fg)
-        .wrap()
-        .w_full(),
-    );
+    let body = col()
+        .w_full()
+        .px(space::L)
+        .pt(if narrow { space::L } else { 0.0 })
+        .pb(space::M)
+        .child(
+            text(format!(
+                "Delete ‘{}’? This permanently removes the session and its subagent history.",
+                session.label()
+            ))
+            .font(theme.text(size::SMALL, 450.0))
+            .color(theme.fg)
+            .wrap()
+            .w_full(),
+        );
 
     let footer = row()
         .w_full()
@@ -436,15 +443,20 @@ fn bulk_delete_dialog(theme: &Theme, session_ids: &[String], narrow: bool) -> El
     let title = format!("Delete {count} {noun}");
     let ids = session_ids.to_vec();
 
-    let body = col().w_full().px(space::L).pb(space::M).child(
-        text(format!(
-            "Permanently delete {count} selected {noun} and their subagent history?"
-        ))
-        .font(theme.text(size::SMALL, 450.0))
-        .color(theme.fg)
-        .wrap()
-        .w_full(),
-    );
+    let body = col()
+        .w_full()
+        .px(space::L)
+        .pt(if narrow { space::L } else { 0.0 })
+        .pb(space::M)
+        .child(
+            text(format!(
+                "Permanently delete {count} selected {noun} and their subagent history?"
+            ))
+            .font(theme.text(size::SMALL, 450.0))
+            .color(theme.fg)
+            .wrap()
+            .w_full(),
+        );
 
     let footer = row()
         .w_full()

@@ -385,6 +385,7 @@ impl State {
                 self.overview
                     .store
                     .set_session_title(&session_id, prev_title);
+                self.request(Want::Sessions);
                 self.show_toast(format!("Could not rename session: {err}"), ToastTone::Error);
             }
         }
@@ -431,6 +432,7 @@ impl State {
                     .store
                     .set_session_archived_at(&session_id, prev_archived_at);
                 let verb = if archived { "archive" } else { "unarchive" };
+                self.request(Want::Sessions);
                 self.show_toast(format!("Could not {verb} session: {err}"), ToastTone::Error);
             }
         }
@@ -471,6 +473,7 @@ impl State {
                 self.overview
                     .store
                     .set_session_unread(&session_id, prev_unread, prev_marked);
+                self.request(Want::Sessions);
                 self.show_toast(
                     format!("Could not update read state: {err}"),
                     ToastTone::Error,
@@ -521,6 +524,7 @@ impl State {
                 if self.focused_session_id() == Some(session_id.as_str()) {
                     self.sync_layout_workspace();
                 }
+                self.request(Want::Sessions);
                 self.show_toast(format!("Could not move session: {err}"), ToastTone::Error);
             }
         }
@@ -560,6 +564,7 @@ impl State {
                 Err(err) => {
                     batch.failed += 1;
                     batch.last_error = Some(err);
+                    self.request(Want::Sessions);
                 }
             }
             if batch.remaining > 0 {
@@ -587,6 +592,7 @@ impl State {
         match result {
             Ok(()) => self.finalize_session_delete(&session_id),
             Err(err) => {
+                self.request(Want::Sessions);
                 self.show_toast(format!("Could not delete session: {err}"), ToastTone::Error);
             }
         }

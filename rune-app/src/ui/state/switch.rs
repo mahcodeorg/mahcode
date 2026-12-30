@@ -48,10 +48,7 @@ impl State {
             .as_deref()
             .and_then(|id| self.servers.servers.iter().find(|s| s.id == id))
         {
-            return Some(match server.relay_info() {
-                Some(info) => info.relay_url,
-                None => server.base_url.clone(),
-            });
+            return Some(server.base_url.clone());
         }
         if self.source_name.starts_with("http://") || self.source_name.starts_with("https://") {
             return Some(self.source_name.clone());

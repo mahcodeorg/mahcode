@@ -175,7 +175,12 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
             insertions: g.insertions,
             deletions: g.deletions,
         });
-    let count: usize = group.workspaces.iter().map(|w| w.sessions.len()).sum();
+    let count = group
+        .workspaces
+        .iter()
+        .flat_map(|node| &node.sessions)
+        .filter(|session| !s.is_session_hidden(&session.id))
+        .count();
     // A folded card still says that something inside wants a look.
     let mark = inline
         .filter(|node| !open && !matches!(node.state, SessionUiState::Idle | SessionUiState::Done))

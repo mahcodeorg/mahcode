@@ -116,12 +116,6 @@ impl Drawer {
         };
     }
 
-    /// Opens the drawer immediately at 390px width for headless snapshot scenes.
-    pub fn snap_open(&mut self) {
-        self.open = true;
-        self.place(358.8, 1.0);
-    }
-
     fn place(&self, width: f32, fraction: f32) {
         self.x.snap([-width * (1.0 - fraction), 0.0]);
         self.dim.snap(backdrop(fraction));

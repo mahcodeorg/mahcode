@@ -1,6 +1,7 @@
 //! Reply handling and shared UI-state/compaction hydration for [`State`].
 
 use super::{Reply, State};
+use crate::model::overview::api::Want;
 use crate::model::picker;
 use crate::model::sidebar::order::sort_by_order;
 use crate::model::sidebar::types::UiState;
@@ -342,6 +343,7 @@ impl State {
                                 self.overview
                                     .store
                                     .set_session_pinned_at(&session_id, prev_pinned_at);
+                                self.request(Want::Sessions);
                                 self.show_toast(err, kit::ToastTone::Error);
                             }
                         }

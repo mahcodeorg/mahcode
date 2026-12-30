@@ -572,32 +572,29 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
             .drag_preview_opacity(0.8);
     }
 
-    let menu_btn_key = format!("sess-menu-{}", session.id);
-    let btn_sid = session.id.clone();
-    let btn_anchor_key = menu_btn_key.clone();
-    let btn_return_key = menu_btn_key.clone();
-    let mut menu_btn = kit::focusable(row(), theme)
-        .key(menu_btn_key)
-        .pin(None, Some(5.0), Some(6.0), None)
-        .size(20.0, 20.0)
-        .center()
-        .radius(radius::S)
-        .role("button")
-        .label(format!("Actions for {title}"))
-        .cursor(Cursor::Pointer)
-        .hover_fill(theme.raised)
-        .opacity(if show_menu_btn { 1.0 } else { 0.0 })
-        .on_press(move |st: &mut State, _tx: &mut Tx| {
-            st.open_session_menu(
-                btn_sid.clone(),
-                MenuAnchor::Key(btn_anchor_key.clone()),
-                Some(btn_return_key.clone()),
-            );
-        })
-        .child(icons::view(&icons::MORE_HORIZONTAL, 13.0, theme.muted));
-    if !show_menu_btn {
-        menu_btn = menu_btn.inert();
-    }
+    let menu_btn = show_menu_btn.then(|| {
+        let menu_btn_key = format!("sess-menu-{}", session.id);
+        let btn_sid = session.id.clone();
+        let btn_anchor_key = menu_btn_key.clone();
+        kit::focusable(row(), theme)
+            .key(menu_btn_key)
+            .pin(None, Some(5.0), Some(6.0), None)
+            .size(20.0, 20.0)
+            .center()
+            .radius(radius::S)
+            .role("button")
+            .label(format!("Actions for {title}"))
+            .cursor(Cursor::Pointer)
+            .hover_fill(theme.raised)
+            .on_press(move |st: &mut State, _tx: &mut Tx| {
+                st.open_session_menu(
+                    btn_sid.clone(),
+                    MenuAnchor::Key(btn_anchor_key.clone()),
+                    Some(btn_anchor_key.clone()),
+                );
+            })
+            .child(icons::view(&icons::MORE_HORIZONTAL, 13.0, theme.muted))
+    });
 
     let hover_id = session.id.clone();
     let focus_id = session.id.clone();
@@ -640,7 +637,7 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
             st.open_session_menu(lp_id.clone(), MenuAnchor::Point([p.x, p.y]), ret);
         })
         .child(inner)
-        .child(menu_btn)
+        .children(menu_btn)
 }
 
 pub fn worktree_row_el(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
