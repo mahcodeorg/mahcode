@@ -111,12 +111,13 @@ pub fn view(s: &State, theme: &Rc<Theme>, narrow: bool) -> El {
         ));
     let mut below = chat::column(narrow).gap(space::S);
     if let Some(why) = s.new_sessions.failed.get(&key) {
-        below = below.child(row().w_full().justify_center().child(kit::banner(
+        // A notice, not a pill: the daemon's reason wraps instead of being cut.
+        below = below.child(kit::notice(
             theme,
             "new-session-failed",
             Tone::Danger,
-            why,
-        )));
+            why.clone(),
+        ));
     }
     if s.lost {
         below = below.child(row().w_full().justify_center().child(kit::banner(
