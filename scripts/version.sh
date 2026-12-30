@@ -22,6 +22,9 @@ WEBSITE_PKG="$PROJECT_ROOT/website/package.json"
 WEBSITE_LOCK="$PROJECT_ROOT/website/package-lock.json"
 ANDROID_GRADLE="$PROJECT_ROOT/frontend/android/app/build.gradle"
 IOS_PBXPROJ="$PROJECT_ROOT/frontend/ios/App/App.xcodeproj/project.pbxproj"
+RUNE_APP_CARGO_TOML="$PROJECT_ROOT/rune-app/Cargo.toml"
+RUNE_APP_CARGO_LOCK="$PROJECT_ROOT/rune-app/Cargo.lock"
+RUNE_APP_MANIFEST="$PROJECT_ROOT/rune-app/AndroidManifest.xml"
 
 usage() {
     cat <<'EOF'
@@ -151,6 +154,33 @@ sync_ios_pbxproj() {
     ' "$IOS_PBXPROJ" | rewrite_file "$IOS_PBXPROJ"
 }
 
+# The native app has its own workspace. Its lock file is edited here: `cargo metadata` would
+# have to fetch the UI framework from the network first.
+sync_rune_app() {
+    local ver="$1"
+    local build="$2"
+    [[ -f "$RUNE_APP_CARGO_TOML" ]] || return 0
+    awk -v ver="$ver" '
+        /^\[package\]/ { in_pkg=1; print; next }
+        /^\[/ { in_pkg=0; print; next }
+        in_pkg && /^version[[:space:]]*=/ {
+            print "version = \"" ver "\""
+            next
+        }
+        { print }
+    ' "$RUNE_APP_CARGO_TOML" | rewrite_file "$RUNE_APP_CARGO_TOML"
+    awk -v ver="$ver" '
+        own && /^version = / { $0 = "version = \"" ver "\""; own=0 }
+        /^name = / { own = ($0 == "name = \"mahcode-app\"") }
+        { print }
+    ' "$RUNE_APP_CARGO_LOCK" | rewrite_file "$RUNE_APP_CARGO_LOCK"
+    awk -v ver="$ver" -v build="$build" '
+        { sub(/android:versionCode="[^"]*"/, "android:versionCode=\"" build "\"") }
+        { sub(/android:versionName="[^"]*"/, "android:versionName=\"" ver "\"") }
+        { print }
+    ' "$RUNE_APP_MANIFEST" | rewrite_file "$RUNE_APP_MANIFEST"
+}
+
 cmd_sync() {
     local ver build
     ver="$(read_version)"
@@ -164,6 +194,7 @@ cmd_sync() {
     sync_package_lock "$WEBSITE_LOCK" "$ver"
     sync_android_gradle "$ver" "$build"
     sync_ios_pbxproj "$ver" "$build"
+    sync_rune_app "$ver" "$build"
 
     if command -v cargo >/dev/null 2>&1; then
         (cd "$PROJECT_ROOT" && cargo metadata --format-version 1 >/dev/null)
@@ -327,6 +358,47 @@ check_ios_pbxproj() {
     return "$bad"
 }
 
+check_rune_app() {
+    local ver="$1"
+    local build="$2"
+    local bad=0
+    local toml lock code name
+    [[ -f "$RUNE_APP_CARGO_TOML" ]] || return 0
+    toml="$(awk '
+        /^\[package\]/ { in_pkg=1; next }
+        /^\[/ { in_pkg=0; next }
+        in_pkg && /^version[[:space:]]*=/ {
+            gsub(/.*=[[:space:]]*"|".*/, "")
+            print
+            exit
+        }
+    ' "$RUNE_APP_CARGO_TOML")"
+    lock="$(awk '
+        own && /^version = / { gsub(/.*=[[:space:]]*"|".*/, ""); print; exit }
+        /^name = / { own = ($0 == "name = \"mahcode-app\"") }
+    ' "$RUNE_APP_CARGO_LOCK")"
+    code="$(sed -nE 's/.*android:versionCode="([^"]*)".*/\1/p' "$RUNE_APP_MANIFEST" | head -n 1)"
+    name="$(sed -nE 's/.*android:versionName="([^"]*)".*/\1/p' "$RUNE_APP_MANIFEST" | head -n 1)"
+    if [[ "$toml" != "$ver" ]]; then
+        echo "OUT OF SYNC: rune-app/Cargo.toml version is '$toml' (expected '$ver')" >&2
+        bad=1
+    fi
+    if [[ "$lock" != "$ver" ]]; then
+        echo "OUT OF SYNC: rune-app/Cargo.lock mahcode-app is '$lock' (expected '$ver')" >&2
+        bad=1
+    fi
+    if [[ "$code" != "$build" ]]; then
+        echo "OUT OF SYNC: rune-app/AndroidManifest.xml versionCode is '$code' (expected '$build')" >&2
+        bad=1
+    fi
+    if [[ "$name" != "$ver" ]]; then
+        echo "OUT OF SYNC: rune-app/AndroidManifest.xml versionName is '$name' (expected '$ver')" >&2
+        bad=1
+    fi
+
+    return "$bad"
+}
+
 cmd_check() {
     local ver build failed=0
     ver="$(read_version)"
@@ -341,6 +413,7 @@ cmd_check() {
     check_package_lock "$WEBSITE_LOCK" "$ver" || failed=1
     check_android_gradle "$ver" "$build" || failed=1
     check_ios_pbxproj "$ver" "$build" || failed=1
+    check_rune_app "$ver" "$build" || failed=1
 
     if [[ "$failed" -ne 0 ]]; then
         echo "Version check failed. Run ./scripts/version.sh sync to fix." >&2
