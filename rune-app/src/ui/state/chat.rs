@@ -86,6 +86,9 @@ pub struct Chat {
     pub(in crate::ui) running: bool,
     /// Last visible row range reported by Rune's virtual list (used to order diff prefetch).
     pub visible_rows: Option<std::ops::Range<usize>>,
+    /// Row keys currently playing a one-shot entrance animation, mapped to their settle deadline
+    /// (`None` until the first `poll` after insertion). Cleared after settling for zero overhead.
+    pub entering: HashMap<String, Option<f64>>,
 }
 
 impl Default for Chat {
@@ -131,11 +134,25 @@ impl Default for Chat {
             unseen: false,
             running: false,
             visible_rows: None,
+            entering: HashMap::new(),
         }
     }
 }
 
 impl Chat {
+    /// Marks a row key to play the one-shot entrance animation when next rendered.
+    /// Ignored before the chat's initial history has loaded or if already animating.
+    pub fn mark_entering(&mut self, key: &str) {
+        if self.loaded && !self.entering.contains_key(key) {
+            self.entering.insert(key.to_owned(), None);
+        }
+    }
+
+    /// Returns `true` if `key` is currently playing its one-shot entrance animation.
+    pub fn is_entering(&self, key: &str) -> bool {
+        self.entering.contains_key(key)
+    }
+
     /// Records a process's status for its starting tool call; a finished process never
     /// reverts to `"running"`. Bumps `revision` when the entry changes so virtualized rows redraw.
     pub fn record_process(

@@ -66,6 +66,7 @@ impl State {
         if opened {
             chat.at_bottom = true;
             chat.unseen = false;
+            chat.entering.clear();
         }
         if opened || !chat.loaded || chat.error.is_some() {
             chat.error = None;
