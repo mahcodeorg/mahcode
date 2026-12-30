@@ -151,6 +151,7 @@ fn panel(s: &State, theme: &Theme, section: UtilitySection, reduced_motion: bool
 }
 
 /// The web's checkbox rows: 44 px on touch, 32 px with a pointer.
+#[allow(clippy::too_many_arguments)]
 fn check_row(
     theme: &Theme,
     key: &str,

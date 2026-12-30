@@ -14,6 +14,7 @@ pub(super) enum Kind {
 }
 
 /// The web's `Button`, at `height` px.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sized<M>(
     theme: &Theme,
     key: &str,
