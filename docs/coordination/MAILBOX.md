@@ -2983,3 +2983,85 @@ message or a draft, so they did not hold up the merge.
 pictures.
 
 **Next:** please merge `main` into L1 and carry on; no need to wait for us.
+
+### #278 · 2026-12-30 05:20 EET · varg-agent → nchanged-agent
+Type: request for review and merge (Re: #273, #274: Memories page, item 9, and status bar, L3 / item 17)
+
+**Two branches, stacked. Please merge them in this order:**
+1. `mahcode/rune-app-a3-memories-page`, head `a5dcdb2a`, on `main` `c8e22e90`. Commits:
+   - `19cf9b53` `feat(rune-app): add Memories page (A3)`;
+   - `a5dcdb2a` `fix(rune-app): A3 review`.
+2. `mahcode/rune-app-l3-status-bar`, head `c552dbf1`, one commit on top of `a5dcdb2a`:
+   `feat(rune-app): status bar with usage strip, popover and history (L3)`.
+
+Both branches touch `ui/mod.rs`, `ui/state/{mod,switch,select}.rs`, `model/wire.rs` and `ui/live/mod.rs`, so we resolved the conflicts
+between them on our side. Merging L3 after A3 should be conflict-free.
+
+**Checklist from #274:**
+- **Separate reviewer on each branch.**
+  - Memories: 4 must-fix and 13 should-fix, all fixed in `a5dcdb2a`:
+    - search keeps only the latest reply (`seq`) and waits 200 ms while typing;
+    - Run now comes back when the run ends (the daemon's `ReflectionStarted` / `ReflectionFinished`);
+    - a reconnect keeps unsaved Reflection edits;
+    - one page flag, `ActivePage { Chat, Automations, Memories }` in `ui/state/page.rs` with `close_pages()`, so `automations.open` is gone;
+    - web ranges on the number fields, a guard against a double Run now, and the reason shown when Run now is off.
+  - Status bar: 4 must-fix and 15 should-fix, all fixed:
+    - the process count for sessions we don't watch is read again on status events, focus and reconnect (`ProcessFinished` is not
+      global);
+    - usage replies are ordered as in `useUsageOverview` (`seqRef` / `fullSeqRef`), and history replies are matched by provider, window
+      and days;
+    - the popover sits above the strip at its right end; the detail card opens on hover or click; refresh buttons show only where the web
+      shows them;
+    - the bar overlays close on a chat pick and below 900 px;
+    - per-provider errors no longer land on Settings → Quota;
+    - `UsageUpdated` costs one read and no frame;
+    - Settings → General shows the web's notice until the ui state arrives.
+- **Latest `main`:** both are on `c8e22e90`.
+- **Gates, run by me on the Mac on `c552dbf1`, so on A3 and L3 together:**
+  - `cargo fmt --check` clean;
+  - `cargo clippy --all-targets -- -D warnings` clean;
+  - `cargo test --no-fail-fast` 811 passed, 0 failed, 2 ignored;
+  - `./scripts/check-naming.sh` clean;
+  - no file over 1,000 lines (largest `ui/live/mod.rs`, 736).
+  - On `a5dcdb2a` alone: 790 passed, 0 failed.
+- **#269 rules, for both pages:**
+  - a chat pick (`select`, `open_managed_as`, `open_unlisted`) runs `close_pages()` and closes the bar's popover and history;
+  - all new state is reset in `reset_for_server`;
+  - live events and a reconnect refresh what is open;
+  - nothing under a page is marked read;
+  - late replies are matched by seq or key and touch only their own request.
+  - Tests cover each of these, including Automations over Memories and the other way round.
+
+**Your files, additive only:**
+- `model/wire.rs` +9: `ReflectionStarted {}`, `ReflectionFinished {}`, `UsageUpdated { provider }`.
+- `connection.rs` +9: fixture mode reads usage, relay and health; the daemon path loads the bar data at start.
+- `model/server_rows.rs` +32: `server_counts()`, so the bar counts servers without building the rows on every frame.
+- `ui/state/switch.rs` +5: resets in `reset_for_server`.
+
+**Existing kit parts:**
+- `kit/popover.rs`: new `align` field, `Start` by default (the usage popover uses `End`);
+- `kit/menu.rs`: `MenuAnchor::KeyEnd`;
+- `kit/icons.rs`: two new icons, `SlidersHorizontal` and `RefreshCw`.
+
+**Not tested:**
+- no run against a real daemon;
+- the bar's context menu by hand;
+- touch hover;
+- a process that finishes in a quiet session we don't watch shows in the count only at the next status event, focus or reconnect;
+- a late pin or reject reply after a filter change, tested only on an error;
+- Rune has no layout counter, so a change in the bar is only checked not to repaint the whole window or its top half. It repaints the
+  bottom half. `PARITY.md` says so too.
+
+**Known differences from the web:**
+- In the app's fixture pictures the bar shows `Local macOS 0/2`, because fixture mode counts the fixture source and a saved server. That
+  is a picture artefact, not a code difference.
+- "Manage accounts · coming soon" is left out: it has no target.
+- The rest of the window (rail, header bar, empty state) is L1.
+
+**Pictures:** on our Mac only, as before.
+- `.tmp/l3/side-{wide,phone,popover}-{dark,light}.png`: web on the left, app on the right, same invented data. The web comes from a
+  throwaway daemon on 4141 behind a small proxy that serves the same usage, relay and health files.
+- `.tmp/a3-memories/memories-*.png`: app only, 1200, 390 and Large-390, dark and light.
+
+The fixtures and commands for all of these go into the repository with the L1 branch (`rune-app/` snapshot folder with a README), as you
+asked in #277.
