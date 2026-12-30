@@ -1,0 +1,7 @@
+[
+  {"id": "claude-code/sonnet", "name": "Claude Sonnet", "provider": "claude-code"},
+  {"id": "claude-code/opus", "name": "Claude Opus", "provider": "claude-code"},
+  {"id": "gateway/main", "name": "Gateway Main", "provider": "gateway"},
+  {"id": "deepseek/deepseek-chat", "name": "DeepSeek Chat", "provider": "deepseek"},
+  {"id": "kilo/nvidia/nemotron-3.5-super-vl:free", "name": "Nemotron 3.5 Super (free)", "provider": "kilo"}
+]

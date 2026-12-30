@@ -54,6 +54,54 @@ fn switch_row(
     }
 }
 
+/// "Set up mahcode": closes Settings and opens the first-start guide.
+fn setup_row(theme: &Theme, phone: bool) -> El {
+    const TITLE: &str = "Set up mahcode";
+    const HINT: &str = "Choose your AI and the utility models, and make a bot.";
+    let open = kit::small_button(
+        theme,
+        "app-settings-setup-open",
+        None,
+        "Open",
+        kit::Look::Quiet,
+        |s: &mut State| {
+            s.close_app_settings();
+            s.open_setup();
+        },
+    );
+    if phone {
+        row()
+            .w_full()
+            .px(space::L)
+            .py(space::M + 2.0)
+            .gap(space::M)
+            .center_y()
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(space::HAIR)
+                    .child(
+                        text(TITLE)
+                            .font(theme.text(size::CARD, 500.0))
+                            .color(theme.fg)
+                            .wrap()
+                            .w_full(),
+                    )
+                    .child(
+                        text(HINT)
+                            .font(theme.text(size::SMALL, 400.0))
+                            .color(theme.muted)
+                            .wrap()
+                            .w_full(),
+                    ),
+            )
+            .child(open)
+    } else {
+        kit::setting_row(theme, TITLE, Some(HINT), Some(open))
+    }
+}
+
 pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
     let send_options = [
         Segment::new(true, "Enter"),
@@ -141,7 +189,9 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
         )
     };
 
-    // First steps ("Set up mahcode") stays left out until the setup wizard exists (no dead button).
+    let first_steps =
+        kit::settings_group(theme, "First steps", None, vec![setup_row(theme, phone)]);
+
     col()
         .w_full()
         .gap(space::XL)
@@ -152,5 +202,6 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
             !phone,
         ))
         .child(input_box)
+        .child(first_steps)
         .child(status_bar_group)
 }

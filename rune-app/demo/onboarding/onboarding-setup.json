@@ -1,0 +1,10 @@
+{
+  "engines": [
+    {"id": "claude-code", "status": "ready"},
+    {"id": "codex", "status": "signed_out", "login_command": "codex login"},
+    {"id": "antigravity", "status": "not_found"}
+  ],
+  "default_model": "gateway/main",
+  "utility_model": null,
+  "free_models": ["kilo/nvidia/nemotron-3.5-super-vl:free"]
+}

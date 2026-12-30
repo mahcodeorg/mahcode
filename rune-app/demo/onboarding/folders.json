@@ -1,0 +1,12 @@
+{
+  "path": "/home/sam/code",
+  "parent": "/home/sam",
+  "git": false,
+  "folders": [
+    {"name": "greenhouse", "path": "/home/sam/code/greenhouse", "git": true},
+    {"name": "lighthouse", "path": "/home/sam/code/lighthouse", "git": true},
+    {"name": "notes", "path": "/home/sam/code/notes", "git": false},
+    {"name": "sketches", "path": "/home/sam/code/sketches", "git": false}
+  ],
+  "truncated": false
+}

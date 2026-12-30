@@ -310,3 +310,26 @@ fn tab_walks_from_the_name_to_the_purpose() {
     h.press(Key::Tab);
     assert!(!h.rt.state.onboarding.purpose.focused);
 }
+
+#[test]
+fn settings_opens_the_guide_again_after_skip() {
+    let (server, _, mut h) = open("bot_settings", at_step_3(), WIDE);
+    h.click("setup-skip");
+    assert!(!h.rt.state.onboarding.open);
+    h.rt.update(|state, _| {
+        state.open_app_settings(Some(
+            mahcode_app::model::app_prefs::SettingsSection::General,
+        ));
+    });
+    h.serve();
+    assert!(h.shows("FIRST STEPS"), "{}", h.text());
+    h.click("app-settings-setup-open");
+    assert!(!h.rt.state.app_settings.open);
+    assert!(h.rt.state.onboarding.open);
+    // Skipped, so the draft is gone: the guide starts over.
+    assert!(h.shows("Step 1 of 3"), "{}", h.text());
+    assert_eq!(
+        server.calls("PUT /api/onboarding").last().unwrap().json(),
+        json!({"state": "skipped"})
+    );
+}
