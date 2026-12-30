@@ -248,6 +248,7 @@ impl State {
             }
             Reply::UiStateSaved(result) => {
                 self.app_settings.ui_state_saving = false;
+                let from_sidebar = std::mem::take(&mut self.app_settings.sidebar_option_saving);
                 match result {
                     Ok(doc) => {
                         self.app_settings.ui_state_error = None;
@@ -262,7 +263,9 @@ impl State {
                             self.sidebar.store.ui_state.prefs.usage = saved;
                         }
                         self.app_settings.ui_state_error = Some(err.message.clone());
-                        self.show_toast(err.message, crate::ui::kit::ToastTone::Error);
+                        if from_sidebar {
+                            self.show_toast(err.message, crate::ui::kit::ToastTone::Error);
+                        }
                     }
                 }
             }

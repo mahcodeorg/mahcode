@@ -692,14 +692,18 @@ fn drawer_resize_narrow_to_wide_to_narrow_and_width_follows_92_percent_max_480()
 
 #[test]
 fn footer_retry_sends_sidebar_refresh_all() {
-    let mut state = fixture_state(
-        vec![sample_project()],
-        vec![sample_workspace()],
-        vec![sample_bot()],
-        vec![],
-    );
+    let (req_tx, req_rx) = mpsc::channel();
+    let mut state = State::new("local".into(), req_tx);
+    state.bots = vec![sample_bot()];
+    state.bots_loaded = true;
     let (sb_tx, sb_rx) = mpsc::channel();
     state.sidebar.connect(sb_tx);
+    state.apply_sidebar(&Want::Projects, Ok(Data::Projects(vec![sample_project()])));
+    state.apply_sidebar(
+        &Want::Workspaces("p1".into()),
+        Ok(Data::Workspaces(vec![sample_workspace()])),
+    );
+    state.apply_sidebar(&Want::Sessions, Ok(Data::Sessions(vec![])));
     state.apply_sidebar(&Want::Projects, Err("projects failed".to_owned()));
 
     let mut rt = Runtime::new(state, ui::view, (1200.0, 900.0), Env::new(true, 1.0));
@@ -714,6 +718,21 @@ fn footer_retry_sends_sidebar_refresh_all() {
         cmd,
         mahcode_app::model::sidebar::worker::Command::RefreshAll
     ));
+    let reqs: Vec<_> = req_rx.try_iter().collect();
+    assert!(
+        reqs.iter()
+            .any(|r| matches!(r, mahcode_app::ui::Request::Bots))
+            && reqs
+                .iter()
+                .any(|r| matches!(r, mahcode_app::ui::Request::Health))
+            && reqs
+                .iter()
+                .any(|r| matches!(r, mahcode_app::ui::Request::BotOrder))
+            && reqs
+                .iter()
+                .any(|r| matches!(r, mahcode_app::ui::Request::Models)),
+        "footer-retry must also send State::retry requests: {reqs:?}"
+    );
 }
 
 #[test]
@@ -745,11 +764,11 @@ fn options_menu_disabled_before_ui_state_loaded_and_save_error_shows_toast() {
         "must not save before ui_state_loaded"
     );
 
-    // Once ui_state_loaded is true, changing an option sends PutUiState, and a failed save
-    // rolls back and shows an error toast.
+    // Real Want::UiState reply sets ui_state_loaded = true.
     rt.update(|s: &mut State, _| {
-        s.sidebar.store.ui_state_loaded = true;
+        s.apply_sidebar(&Want::UiState, Ok(Data::UiState(Box::default())));
     });
+    assert!(rt.state.sidebar.store.ui_state_loaded);
     rt.frame(1.0 / 60.0);
     rt.click("opt-group-status");
     rt.frame(1.0 / 60.0);
@@ -783,6 +802,33 @@ fn options_menu_disabled_before_ui_state_loaded_and_save_error_shows_toast() {
         .expect("error toast on save failure");
     assert_eq!(toast.message, "save failed");
     assert_eq!(toast.tone, mahcode_app::ui::kit::ToastTone::Error);
+
+    // Settings-originated UiStateSaved failure does NOT show a toast (Settings shows ui_state_error inline).
+    rt.update(|s: &mut State, _| {
+        s.dismiss_toast();
+        s.set_status_bar_visible(false);
+    });
+    assert!(pref_rx.try_recv().is_ok());
+    rt.update(|s: &mut State, _| {
+        s.apply_preferences(mahcode_app::model::settings::types::StampedReply {
+            generation: 0,
+            reply: mahcode_app::model::settings::types::Reply::UiStateSaved(Err(
+                mahcode_app::model::settings::types::Refusal {
+                    status: 500,
+                    code: None,
+                    message: "settings save failed".to_owned(),
+                },
+            )),
+        });
+    });
+    assert!(
+        rt.state.toast.is_none(),
+        "Settings UiStateSaved failure must not show a toast"
+    );
+    assert_eq!(
+        rt.state.app_settings.ui_state_error.as_deref(),
+        Some("settings save failed")
+    );
 }
 
 #[test]
@@ -845,5 +891,82 @@ fn two_quick_failing_pin_toggles_roll_back_to_confirmed_value() {
             .pinned_at
             .is_none(),
         "must roll back to last confirmed value (unpinned)"
+    );
+
+    // Case B: seq1 succeeds (pinned), then seq2 fails -> must roll back to seq1's server value!
+    state.toggle_pin_session("ses-pin");
+    state.toggle_pin_session("ses-pin");
+    let reqs_b: Vec<_> = req_rx.try_iter().collect();
+    let seq_b1 = match &reqs_b[0] {
+        mahcode_app::ui::Request::PinSession { seq, .. } => *seq,
+        other => panic!("unexpected request: {other:?}"),
+    };
+    let seq_b2 = match &reqs_b[1] {
+        mahcode_app::ui::Request::PinSession { seq, .. } => *seq,
+        other => panic!("unexpected request: {other:?}"),
+    };
+    let updated_b1 = Session {
+        id: "ses-pin".to_owned(),
+        pinned_at: Some("2026-12-30T09:00:00Z".to_owned()),
+        ..Default::default()
+    };
+    state.apply(Reply::SessionPinned {
+        session_id: "ses-pin".to_owned(),
+        seq: seq_b1,
+        result: Ok(Box::new(updated_b1)),
+    });
+    state.apply(Reply::SessionPinned {
+        session_id: "ses-pin".to_owned(),
+        seq: seq_b2,
+        result: Err("second failed".to_owned()),
+    });
+    assert_eq!(
+        state
+            .overview
+            .store
+            .session("ses-pin")
+            .expect("session")
+            .pinned_at
+            .as_deref(),
+        Some("2026-12-30T09:00:00Z"),
+        "stale seq1 success must update confirmed value before seq2 fails"
+    );
+
+    // Case C: seq1 fails, then seq2 succeeds -> ends at seq2's server value.
+    state.toggle_pin_session("ses-pin");
+    state.toggle_pin_session("ses-pin");
+    let reqs_c: Vec<_> = req_rx.try_iter().collect();
+    let seq_c1 = match &reqs_c[0] {
+        mahcode_app::ui::Request::PinSession { seq, .. } => *seq,
+        other => panic!("unexpected request: {other:?}"),
+    };
+    let seq_c2 = match &reqs_c[1] {
+        mahcode_app::ui::Request::PinSession { seq, .. } => *seq,
+        other => panic!("unexpected request: {other:?}"),
+    };
+    state.apply(Reply::SessionPinned {
+        session_id: "ses-pin".to_owned(),
+        seq: seq_c1,
+        result: Err("first failed".to_owned()),
+    });
+    let updated_c2 = Session {
+        id: "ses-pin".to_owned(),
+        pinned_at: Some("2026-12-30T09:05:00Z".to_owned()),
+        ..Default::default()
+    };
+    state.apply(Reply::SessionPinned {
+        session_id: "ses-pin".to_owned(),
+        seq: seq_c2,
+        result: Ok(Box::new(updated_c2)),
+    });
+    assert_eq!(
+        state
+            .overview
+            .store
+            .session("ses-pin")
+            .expect("session")
+            .pinned_at
+            .as_deref(),
+        Some("2026-12-30T09:05:00Z")
     );
 }

@@ -241,7 +241,7 @@ pub fn overlay(s: &State, theme: &Theme, _width: f32, height: f32) -> Option<El>
             theme,
             "opt-ui-state-notice",
             kit::Tone::Neutral,
-            "Sidebar and panel layout options appear once connected.",
+            "Display options are synced from the daemon and can be changed once connected.",
         ))
     });
 

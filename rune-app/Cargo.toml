@@ -48,14 +48,17 @@ rcgen = "0.13"
 name = "all"
 path = "tests/all/main.rs"
 
+# Tight frame-time limits; kept in its own binary to avoid parallel CPU contention.
 [[test]]
 name = "frame_perf"
 path = "tests/frame_perf.rs"
 
+# Sets XDG_STATE_HOME for the whole process.
 [[test]]
 name = "relay_server"
 path = "tests/relay_server.rs"
 
+# Sets XDG_STATE_HOME for the whole process.
 [[test]]
 name = "servers_switch"
 path = "tests/servers_switch.rs"

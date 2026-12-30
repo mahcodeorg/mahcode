@@ -247,23 +247,26 @@ impl State {
                 seq,
                 result,
             } => {
-                if self
-                    .pin_pending
-                    .get(&session_id)
-                    .is_some_and(|(expected, _)| *expected == seq)
-                    && let Some((_, prev_pinned_at)) = self.pin_pending.remove(&session_id)
-                {
-                    match result {
-                        Ok(updated) => {
-                            self.overview
-                                .store
-                                .set_session_pinned_at(&session_id, updated.pinned_at);
+                if let Some((expected, confirmed)) = self.pin_pending.get_mut(&session_id) {
+                    if *expected != seq {
+                        // A stale successful reply updates the confirmed baseline so a later
+                        // failure rolls back to what the server actually holds.
+                        if let Ok(updated) = result {
+                            *confirmed = updated.pinned_at;
                         }
-                        Err(err) => {
-                            self.overview
-                                .store
-                                .set_session_pinned_at(&session_id, prev_pinned_at);
-                            self.show_toast(err, kit::ToastTone::Error);
+                    } else if let Some((_, prev_pinned_at)) = self.pin_pending.remove(&session_id) {
+                        match result {
+                            Ok(updated) => {
+                                self.overview
+                                    .store
+                                    .set_session_pinned_at(&session_id, updated.pinned_at);
+                            }
+                            Err(err) => {
+                                self.overview
+                                    .store
+                                    .set_session_pinned_at(&session_id, prev_pinned_at);
+                                self.show_toast(err, kit::ToastTone::Error);
+                            }
                         }
                     }
                 }
