@@ -164,6 +164,7 @@ impl State {
             chat.summary_progress = crate::model::compaction::SummaryProgress::default();
             chat.summary_started_at_ms = None;
             chat.summary_words = 0;
+            chat.awaiting_status = None;
             chat.phase = None;
             chat.last_event_at_ms = None;
             chat.turn_started_at_ms = None;
@@ -215,9 +216,15 @@ impl State {
         let Some(out) = self.outbox.take(id) else {
             return;
         };
+        // The message starts a turn whose status has not arrived: "Working" waits for it.
+        let starts =
+            !out.steer && out.state == SendState::Sending && !self.running(&out.session_id);
         let chat = self.chats.entry(out.session_id.clone()).or_default();
         if !chat.transcript.contains(id) {
             chat.transcript.merge_latest(vec![out.message()]);
+        }
+        if starts {
+            chat.awaiting_status = Some(None);
         }
         after.rebuild.insert(out.session_id);
         after.save = true;
@@ -283,6 +290,7 @@ impl State {
                     session_id
                 };
                 if let Some(chat) = self.chats.get_mut(&at) {
+                    chat.awaiting_status = None;
                     chat.attention = Some(Attention::Permission {
                         call_id,
                         tool: tool_name,
@@ -308,6 +316,7 @@ impl State {
             self.accepted(&id, after);
         }
         let chat = self.chats.get_mut(session_id)?;
+        chat.awaiting_status = None;
         chat.retrying = None;
         after.rebuild.insert(session_id.to_owned());
         Some(chat)
@@ -340,6 +349,7 @@ impl State {
                 options,
             } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.awaiting_status = None;
                     chat.attention = Some(Attention::Question {
                         call_id,
                         question,
@@ -360,6 +370,7 @@ impl State {
                     .is_some_and(|b| b.running())
                     || self.chats.get(&session_id).is_some_and(|c| c.running);
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.awaiting_status = None;
                     chat.stopping = false;
                     chat.retrying = None;
                     chat.activity_retry = None;
@@ -434,6 +445,7 @@ impl State {
             } => {
                 let err_msg = message.clone();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.awaiting_status = None;
                     chat.failure = Some(message);
                     chat.summary_progress = crate::model::compaction::SummaryProgress::default();
                     chat.summary_started_at_ms = None;
@@ -462,6 +474,9 @@ impl State {
             } => {
                 let is_open = self.chat_id().as_deref() == Some(session_id.as_str());
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    if role != "user" {
+                        chat.awaiting_status = None;
+                    }
                     let is_new = !chat.transcript.contains(&message_id);
                     let step = chat.transcript.step_mut(&message_id, &now());
                     step.role = match role.as_str() {
@@ -489,7 +504,15 @@ impl State {
                 self.accepted(&message_id, after);
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.waiting.retain(|m| m.id != message_id);
-                    if !chat.transcript.contains(&message_id) {
+                    if chat.transcript.contains(&message_id) {
+                        // Put there from the waiting list, which may know less of its origin.
+                        chat.transcript.fill_origin(
+                            &message_id,
+                            origin_session_id,
+                            origin_title,
+                            via,
+                        );
+                    } else {
                         if is_open {
                             chat.mark_entering(&message_id);
                         }

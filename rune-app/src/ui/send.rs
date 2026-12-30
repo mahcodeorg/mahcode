@@ -3,6 +3,7 @@
 use super::state::{Request, State};
 use crate::model::outbox::{Outgoing, SendState};
 use crate::model::wire::Command;
+use rune::{ScrollPos, ScrollSource, Tx};
 
 const OFFLINE: &str = "Not connected to mahcode";
 
@@ -312,6 +313,19 @@ impl State {
         if focused {
             self.mark_read_if_unread();
             self.status_bar_refocused();
+        }
+    }
+
+    /// The chat's view moved. Any scroll up by the reader stops it following its end, as in the
+    /// web app; Rune follows again once they are back within 16 px of it.
+    pub(super) fn reader_scrolled(&mut self, session_id: &str, pos: ScrollPos, tx: &mut Tx) {
+        let Some(chat) = self.chats.get_mut(session_id) else {
+            return;
+        };
+        let before = std::mem::replace(&mut chat.scrolled_to, pos.offset[1]);
+        let by_reader = matches!(pos.source, ScrollSource::Direct | ScrollSource::Momentum);
+        if by_reader && pos.offset[1] < before && pos.max[1] - pos.offset[1] > 1.0 {
+            tx.release_stick_bottom(format!("chat-{session_id}"));
         }
     }
 

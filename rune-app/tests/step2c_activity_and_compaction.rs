@@ -547,6 +547,7 @@ fn point13_clock_text_advances_from_0s_to_5s_with_and_without_reduced_motion() {
                 forcing: false,
                 after_compaction: true,
                 hold_reason: None,
+                ..Default::default()
             }],
         });
         let start_text = h.a11y_text();

@@ -1,6 +1,6 @@
 //! Builds the quiet status line and its expandable details drawer at the end of a transcript.
 
-use rune::{El, Tx, col, row, text};
+use rune::{El, Tx, WakeKey, col, row, text};
 
 use super::kit::{self, Theme, size, space};
 use super::{Attention, Chat, State, chat};
@@ -9,6 +9,36 @@ use crate::model::activity::{
     display_name, pretty_json,
 };
 use crate::model::types::Bot;
+
+/// Above the line, inside `chat::TAIL`: the web app's 20 px, less on a phone when the line is a
+/// 32 px button, so that its text stands in the same place.
+const LINE_TOP: f32 = 20.0;
+const BUTTON_TOP: f32 = 14.0;
+/// How long "Working" waits for a status that may never come.
+const AWAIT_SECS: f64 = 5.0;
+const AWAIT_WAKE: WakeKey = WakeKey::new(0x6177_6169_7473_u64);
+
+/// Ends the waits for a turn's status that have run out.
+pub(super) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let mut dirty = false;
+    let mut next: Option<f64> = None;
+    for chat in s.chats.values_mut() {
+        let Some(limit) = &mut chat.awaiting_status else {
+            continue;
+        };
+        let due = *limit.get_or_insert(clock + AWAIT_SECS);
+        if clock >= due {
+            chat.awaiting_status = None;
+            dirty = true;
+        } else {
+            next = Some(next.map_or(due, |n| n.min(due)));
+        }
+    }
+    if let Some(due) = next {
+        tx.wake_at_key(AWAIT_WAKE, due);
+    }
+    dirty
+}
 
 pub(super) fn view(
     chat: &Chat,
@@ -37,7 +67,7 @@ pub(super) fn view(
         },
     );
     let source = ActivitySource {
-        running: turn_running || compacting,
+        running: turn_running || compacting || chat.awaiting_status.is_some(),
         summarizing,
         compacting,
         compacting_since_ms: chat.summary_started_at_ms,
@@ -95,9 +125,12 @@ pub(super) fn view(
         reduced_motion,
         ids,
     );
-    let mut block = chat::column(narrow).child(line);
+    let button = narrow && (expandable || act.kind == ActivityKind::Compacting);
+    let mut block = chat::column(narrow).child(line.pt(if button { BUTTON_TOP } else { LINE_TOP }));
     if details_open {
-        block = block.child(details_drawer(chat, session, theme, act.kind, now_ms));
+        block = block
+            .child(details_drawer(chat, session, theme, act.kind, now_ms))
+            .pb(space::M);
     }
     Some(row().w_full().justify_center().child(block))
 }

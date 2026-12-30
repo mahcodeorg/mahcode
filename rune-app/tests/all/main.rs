@@ -41,6 +41,8 @@ mod diff_perf;
 mod diff_transcript;
 #[path = "../diff_transcript_behavior.rs"]
 mod diff_transcript_behavior;
+#[path = "../follow_scroll.rs"]
+mod follow_scroll;
 #[path = "../frame_phone.rs"]
 mod frame_phone;
 #[path = "../frame_phone_more.rs"]
@@ -67,6 +69,8 @@ mod live_rows;
 mod living_avatars;
 #[path = "../macos_chrome.rs"]
 mod macos_chrome;
+#[path = "../mail_card_live.rs"]
+mod mail_card_live;
 #[path = "../memories_load_guard.rs"]
 mod memories_load_guard;
 #[path = "../memories_page.rs"]
@@ -197,6 +201,8 @@ mod step3_compaction_fixes;
 mod step3_compaction_live;
 #[path = "../tab_strip.rs"]
 mod tab_strip;
+#[path = "../tall_mail_card.rs"]
+mod tall_mail_card;
 #[path = "../telemetry.rs"]
 mod telemetry;
 #[path = "../text_selection.rs"]
@@ -205,3 +211,5 @@ mod text_selection;
 mod tool_groups;
 #[path = "../waiting_banner.rs"]
 mod waiting_banner;
+#[path = "../working_line.rs"]
+mod working_line;

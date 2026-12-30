@@ -16,8 +16,13 @@ use crate::model::types::Bot;
 
 /// The widest the reading column gets.
 pub const COLUMN: f32 = 780.0;
+/// A reader this close to the end is at it (the web app's `useTranscriptScroll`).
+const FOLLOW_ZONE: f32 = 16.0;
 /// How close to the oldest loaded row the view gets before the next page is asked for.
 const PREFETCH_ROWS: usize = 8;
+/// The room under the last row. It is always there, and the activity line is drawn inside it, so
+/// nothing moves when "Working" comes or goes.
+pub(super) const TAIL: f32 = 46.0;
 
 /// The centred reading column shared by the transcript and the composer.
 pub fn column(narrow: bool) -> El {
@@ -629,8 +634,7 @@ pub(super) fn body(
                 .color(theme.faint),
         )
     };
-    // The last message stays clear of the composer.
-    let mut content = col().w_full().pt(space::M).pb(space::XL);
+    let mut content = col().w_full().pt(space::M);
     if let Some(older) = older {
         content = content.child(row().w_full().pb(8.0).justify_center().child(older));
     }
@@ -643,15 +647,24 @@ pub(super) fn body(
         .h_full()
         .min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: true })
-        .maintain_visible_content_position(MaintainVisibleContentPosition::follow_bottom(48.0))
+        .maintain_visible_content_position(MaintainVisibleContentPosition::follow_bottom(
+            FOLLOW_ZONE,
+        ))
         .on_at_bottom(move |s: &mut State, at_bottom| s.at_bottom(&end_session, at_bottom))
         .on_scroll_offset_state(move |s: &mut State, pos, tx| {
+            s.reader_scrolled(&scroll_session, pos, tx);
             transcript::rail::on_scroll_offset(s, &scroll_session, pos, tx);
         })
         .on_scroll_end_state(move |s: &mut State, pos, tx| {
             transcript::rail::on_scroll_end(s, &settle_session, pos, tx);
         })
-        .child(content.child(rows).children(activity));
+        // The tail also keeps the last message clear of the composer.
+        .child(
+            content
+                .child(rows)
+                // Keyed: the "Beginning of the chat" line before it comes and goes.
+                .child(col().key("tail").w_full().min_h(TAIL).children(activity)),
+        );
     let scrolled = theme.kit.scroll_bar(viewport);
     col()
         .key("chat-scroll-wrap")

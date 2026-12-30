@@ -125,6 +125,21 @@ impl Transcript {
         }
     }
 
+    /// Fills in where the held message `id` came from. What is already known stays.
+    pub fn fill_origin(
+        &mut self,
+        id: &str,
+        origin_session_id: Option<String>,
+        origin_title: Option<String>,
+        via: Option<String>,
+    ) {
+        if let Some(held) = self.messages.iter_mut().rev().find(|m| m.id == id) {
+            held.origin_session_id = held.origin_session_id.take().or(origin_session_id);
+            held.origin_title = held.origin_title.take().or(origin_title);
+            held.via = held.via.take().or(via);
+        }
+    }
+
     pub fn contains(&self, id: &str) -> bool {
         self.ids.contains(id)
     }

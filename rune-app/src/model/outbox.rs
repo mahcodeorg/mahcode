@@ -102,6 +102,9 @@ impl Outgoing {
             id: entry.id.clone(),
             role: Role::User,
             content: entry.content.clone(),
+            origin_session_id: entry.origin_session_id.clone(),
+            origin_title: entry.origin_title.clone(),
+            via: entry.via.clone(),
             ..Message::default()
         }
     }

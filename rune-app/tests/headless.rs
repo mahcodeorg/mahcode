@@ -136,7 +136,7 @@ fn selecting_a_bot_opens_its_chat_at_the_bottom() {
     let viewport = h.span("chat-s1").expect("chat is shown");
     let last = h.span("m149").expect("the newest row is mounted");
     assert!(
-        last.1 <= viewport.1 + 0.5 && last.1 > viewport.1 - 40.0,
+        last.1 <= viewport.1 + 0.5 && last.1 > viewport.1 - 60.0,
         "{last:?} {viewport:?}"
     );
     assert!(h.span("m090").is_none_or(|(_, bottom)| bottom < viewport.0));

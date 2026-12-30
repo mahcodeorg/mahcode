@@ -219,6 +219,8 @@ fn jump_to_turn(s: &mut State, session_id: &str, turns: &[RailTurn], idx: usize,
     if target == last {
         tx.scroll_to_bottom_instant(format!("chat-{session_id}"));
     } else {
+        // The reader asked for an earlier turn: the chat stays there.
+        tx.release_stick_bottom(format!("chat-{session_id}"));
         tx.scroll_key_to(turns[target].key.clone(), 0.0);
     }
 }

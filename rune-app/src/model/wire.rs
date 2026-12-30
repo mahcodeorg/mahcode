@@ -109,6 +109,9 @@ pub struct WaitingMessage {
     pub forcing: bool,
     pub after_compaction: bool,
     pub hold_reason: Option<String>,
+    pub origin_session_id: Option<String>,
+    pub origin_title: Option<String>,
+    pub via: Option<String>,
 }
 
 impl WaitingMessage {

@@ -462,7 +462,11 @@ fn chat_scroll_stays_put_when_picture_arrives_above_or_at_bottom() {
     rt.frame(1.0 / 60.0);
     let mid_key = (0..30)
         .map(|i| format!("md-m{i}"))
-        .find(|k| rt.presented(k).is_some())
+        // One that is in the view, not merely mounted beyond its edge.
+        .find(|k| {
+            rt.presented(k)
+                .is_some_and(|r| r.0[1] >= vp_rect[1] && r.0[1] < vp_rect[1] + vp_rect[3])
+        })
         .expect("visible markdown row in middle");
     let before_y = rt.presented(&mid_key).unwrap().0[1];
 
