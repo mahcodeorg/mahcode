@@ -49,6 +49,8 @@ mod frame_wide;
 mod headless;
 #[path = "../layout_ops.rs"]
 mod layout_ops;
+#[path = "../layout_sync.rs"]
+mod layout_sync;
 #[path = "../left_menu_l2.rs"]
 mod left_menu_l2;
 #[path = "../left_menu_l2_resize.rs"]

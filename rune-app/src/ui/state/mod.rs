@@ -134,6 +134,15 @@ pub enum Request {
     MarkRead {
         session_id: String,
     },
+    WorkspaceLayout {
+        workspace_id: String,
+        seq: u64,
+    },
+    SaveWorkspaceLayout {
+        workspace_id: String,
+        seq: u64,
+        request: crate::model::layout::PutLayoutRequest,
+    },
     Save(Saved),
 }
 
@@ -212,6 +221,19 @@ pub enum Reply {
         before: Option<String>,
         page: Result<Page, String>,
     },
+    WorkspaceLayout {
+        workspace_id: String,
+        seq: u64,
+        result: Result<crate::model::layout::LayoutDocument, String>,
+    },
+    WorkspaceLayoutSaved {
+        workspace_id: String,
+        seq: u64,
+        result: Result<
+            Result<crate::model::layout::LayoutDocument, crate::model::layout::LayoutDocument>,
+            String,
+        >,
+    },
 }
 
 /// What the bot waits for the person to answer.
@@ -275,7 +297,9 @@ pub struct State {
     pub picker: PickerState,
     /// Workspace tab & split layout; the active tab of `active_group_id` is the focused chat.
     pub layout: Option<crate::model::layout::WorkspaceLayout>,
+    pub layout_sync: crate::model::layout::sync::LayoutSync,
     pub(super) layout_seq: u64,
+    pub(super) clock_now: f64,
     pub overview: overview::Overview,
     pub preferences: preferences::Preferences,
     pub app_prefs: AppPrefs,
@@ -403,7 +427,9 @@ impl State {
             engines: Vec::new(),
             picker: PickerState::default(),
             layout: None,
+            layout_sync: crate::model::layout::sync::LayoutSync::default(),
             layout_seq: 0,
+            clock_now: 0.0,
             overview: overview::Overview::default(),
             preferences: preferences::Preferences::default(),
             app_prefs: AppPrefs::default(),

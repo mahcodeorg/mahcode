@@ -1,6 +1,7 @@
 //! Pure tab & binary split-pane layout model matching `frontend/src/layout/model.ts`.
 
 pub mod ops;
+pub mod sync;
 
 use std::collections::HashMap;
 

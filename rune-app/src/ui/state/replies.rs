@@ -27,7 +27,57 @@ impl State {
             Some(self.sidebar.store.ui_state.prefs.sidebar.clone());
         self.sidebar.seed_collapsed();
         self.sort_bots();
+        self.sync_layout_workspace();
         true
+    }
+
+    pub(in crate::ui) fn sync_layout_workspace(&mut self) {
+        let anchor = self.sidebar.store.ui_state.active_workspace_id.as_deref();
+        let active_sid = self.focused_session_id().map(str::to_owned);
+        let active_ws = active_sid
+            .as_deref()
+            .and_then(|sid| self.overview.store.session(sid))
+            .and_then(|s| s.workspace_id.as_deref());
+        let layout_sids: std::collections::HashSet<String> = self
+            .layout
+            .as_ref()
+            .map(|l| {
+                crate::model::layout::ops::session_refs(l)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let target_ws = crate::model::layout::sync::resolve_layout_workspace_id(
+            anchor,
+            active_sid.as_deref(),
+            active_ws,
+            &layout_sids,
+        );
+        if let Some((ws_id, seq)) = self.layout_sync.ensure_workspace(target_ws.as_deref()) {
+            self.ask(super::Request::WorkspaceLayout {
+                workspace_id: ws_id,
+                seq,
+            });
+        }
+    }
+
+    pub(in crate::ui) fn poll_layout_sync(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        self.clock_now = clock;
+        if let Some((ws_id, seq, request)) = self
+            .layout_sync
+            .poll_flush(clock, self.layout.as_ref())
+        {
+            self.ask(super::Request::SaveWorkspaceLayout {
+                workspace_id: ws_id,
+                seq,
+                request,
+            });
+        }
+        if let Some(due) = self.layout_sync.debounce_due {
+            tx.wake_at_key(crate::ui::LAYOUT_SYNC_WAKE, due);
+        }
+        false
     }
 
     /// Puts the bots in the daemon's order, then the person's (with pending moves replayed).
@@ -356,6 +406,60 @@ impl State {
                 before,
                 page,
             } => self.page(session_id, before, page),
+            Reply::WorkspaceLayout {
+                workspace_id,
+                seq,
+                result,
+            } => {
+                let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+                let fallback = self.focused_session_id().map(str::to_owned);
+                if let Some(next) = self.layout_sync.apply_get_reply(
+                    &workspace_id,
+                    seq,
+                    result,
+                    fallback.as_deref(),
+                    now_ms,
+                    self.clock_now,
+                ) {
+                    let prev_sid = self.focused_session_id().map(str::to_owned);
+                    let next_sid =
+                        crate::model::layout::ops::focused_session_id(Some(&next)).map(str::to_owned);
+                    if prev_sid != next_sid {
+                        self.swap_draft(next_sid.as_deref());
+                    }
+                    self.layout = Some(next);
+                }
+            }
+            Reply::WorkspaceLayoutSaved {
+                workspace_id,
+                seq,
+                result,
+            } => {
+                match self
+                    .layout_sync
+                    .apply_put_reply(&workspace_id, seq, result, self.clock_now)
+                {
+                    crate::model::layout::sync::PutOutcome::Ignored => {}
+                    crate::model::layout::sync::PutOutcome::Saved(Some(next)) => {
+                        self.layout = Some(next);
+                    }
+                    crate::model::layout::sync::PutOutcome::Saved(None) => {}
+                    crate::model::layout::sync::PutOutcome::RetryConflict {
+                        workspace_id,
+                        seq,
+                        request,
+                        rebased,
+                    } => {
+                        self.layout = Some(rebased);
+                        self.ask(super::Request::SaveWorkspaceLayout {
+                            workspace_id,
+                            seq,
+                            request,
+                        });
+                    }
+                    crate::model::layout::sync::PutOutcome::Failed => {}
+                }
+            }
         }
     }
 

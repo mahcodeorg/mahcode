@@ -110,7 +110,7 @@ impl Workspace {
 }
 
 /// A pinned tab entry from `GET /api/ui-state`.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct PinnedTabItem {
     pub id: String,
@@ -118,8 +118,11 @@ pub struct PinnedTabItem {
     pub kind: String,
     #[serde(rename = "ref", deserialize_with = "nullable")]
     pub target: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
 }
 

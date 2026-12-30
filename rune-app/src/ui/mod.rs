@@ -46,6 +46,8 @@ pub const NARROW: f32 = 900.0;
 pub const CLOCK_WAKE: rune::WakeKey = rune::WakeKey::new(0x636c_6f63_6b31_u64);
 /// Key for removing closed compaction card slots after `slide_in` settles.
 const COMPACTION_HIDE_WAKE: rune::WakeKey = rune::WakeKey::new(0x636d_7068_6964_u64);
+/// Key for debounced workspace layout PUTs.
+pub const LAYOUT_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x6c61_7973_796e_u64);
 
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
@@ -54,6 +56,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.diff_ui.poll(clock);
     dirty |= s.poll_compaction_live(clock, tx);
     dirty |= s.poll_memories_search(clock, tx);
+    dirty |= s.poll_layout_sync(clock, tx);
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= s.poll_drawer(clock, tx);
