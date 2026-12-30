@@ -2,9 +2,9 @@
 
 use rune::{Color, El, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 
+use crate::model::answer::{compose_answer, initial_selected};
 use crate::ui::kit::{self, Theme, Tone, icons, radius, size, space};
 use crate::ui::state::{PendingQuestion, QuestionDraft, State};
-use crate::model::answer::{compose_answer, initial_selected};
 
 pub(super) fn card(
     session_id: &str,
@@ -27,11 +27,11 @@ pub(super) fn card(
     let header = row()
         .w_full()
         .gap(space::S)
-        .child(
-            el().pt(2.0)
-                .shrink_by(0.0)
-                .child(icons::view(&icons::HELP_CIRCLE, 16.0, theme.accent)),
-        )
+        .child(el().pt(2.0).shrink_by(0.0).child(icons::view(
+            &icons::HELP_CIRCLE,
+            16.0,
+            theme.accent,
+        )))
         .child(
             col()
                 .grow(1.0)
@@ -243,11 +243,7 @@ fn option_indicator(theme: &Theme, multi: bool, on: bool) -> El {
         .center()
         .radius(outer_radius)
         .border(1.0, if on { theme.accent } else { theme.faint })
-        .fill(if on {
-            theme.accent
-        } else {
-            Color::TRANSPARENT
-        });
+        .fill(if on { theme.accent } else { Color::TRANSPARENT });
     if on {
         let inner = if multi {
             el().size(8.0, 8.0).radius(2.0).fill(theme.accent_fg)

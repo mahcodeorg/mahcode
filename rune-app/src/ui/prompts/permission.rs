@@ -2,9 +2,9 @@
 
 use rune::{El, ScrollSpec, col, el, row, text};
 
+use crate::model::wire::{PermissionCapability, PermissionDecision};
 use crate::ui::kit::{self, Theme, Tone, icons, radius, size, space};
 use crate::ui::state::{PendingPermission, State};
-use crate::model::wire::{PermissionCapability, PermissionDecision};
 
 pub(super) fn card(prompt: &PendingPermission, theme: &Theme, narrow: bool) -> El {
     let shades = theme.shades(Tone::Warn);
@@ -96,11 +96,11 @@ pub(super) fn card(prompt: &PendingPermission, theme: &Theme, narrow: bool) -> E
     let header = row()
         .w_full()
         .gap(space::S)
-        .child(
-            el().pt(2.0)
-                .shrink_by(0.0)
-                .child(icons::view(&icons::SHIELD_ALERT, 16.0, theme.warn)),
-        )
+        .child(el().pt(2.0).shrink_by(0.0).child(icons::view(
+            &icons::SHIELD_ALERT,
+            16.0,
+            theme.warn,
+        )))
         .child(body);
 
     let mut card = col()

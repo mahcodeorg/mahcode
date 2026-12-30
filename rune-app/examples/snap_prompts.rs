@@ -121,18 +121,21 @@ fn make_state(scene: &str) -> State {
             }
         }
         "permission" => {
-            state.live(Incoming::Messages(vec![ServerMessage::PermissionRequested {
-                request_id: "r1".into(),
-                session_id: "s1".into(),
-                prompt_session_id: "s1".into(),
-                message_id: "m2".into(),
-                call_id: "c1".into(),
-                tool_name: "write_file".into(),
-                canonical_target: "/Users/varg/greenhouse-configs/schedules/tomatoes.json".into(),
-                suggested_directory: "/Users/varg/greenhouse-configs/schedules".into(),
-                capability: PermissionCapability::Write,
-                detail: None,
-            }]));
+            state.live(Incoming::Messages(vec![
+                ServerMessage::PermissionRequested {
+                    request_id: "r1".into(),
+                    session_id: "s1".into(),
+                    prompt_session_id: "s1".into(),
+                    message_id: "m2".into(),
+                    call_id: "c1".into(),
+                    tool_name: "write_file".into(),
+                    canonical_target: "/Users/varg/greenhouse-configs/schedules/tomatoes.json"
+                        .into(),
+                    suggested_directory: "/Users/varg/greenhouse-configs/schedules".into(),
+                    capability: PermissionCapability::Write,
+                    detail: None,
+                },
+            ]));
         }
         "automation" => {
             state.live(Incoming::Messages(vec![ServerMessage::PermissionRequested {

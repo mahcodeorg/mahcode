@@ -149,11 +149,7 @@ impl State {
                         chat.phase =
                             Some(crate::model::activity::StreamPhase::Model { since_ms: now_ms });
                     }
-                    if chat
-                        .question
-                        .as_ref()
-                        .is_some_and(|q| q.call_id == call_id)
-                    {
+                    if chat.question.as_ref().is_some_and(|q| q.call_id == call_id) {
                         chat.question = None;
                         chat.question_draft = None;
                     }

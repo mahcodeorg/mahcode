@@ -10,12 +10,7 @@ use super::state::State;
 use crate::model::answer::{compose_answer, initial_selected, toggle_option};
 use crate::model::wire::{Command, PermissionDecision};
 
-pub(super) fn cards(
-    s: &State,
-    session_id: &str,
-    theme: &Theme,
-    narrow: bool,
-) -> Vec<El> {
+pub(super) fn cards(s: &State, session_id: &str, theme: &Theme, narrow: bool) -> Vec<El> {
     let Some(chat) = s.chats.get(session_id) else {
         return Vec::new();
     };
@@ -27,7 +22,9 @@ pub(super) fn cards(
         out.push(question::card(
             session_id,
             q,
-            chat.question_draft.as_ref().filter(|d| d.call_id == q.call_id),
+            chat.question_draft
+                .as_ref()
+                .filter(|d| d.call_id == q.call_id),
             theme,
             narrow,
         ));
