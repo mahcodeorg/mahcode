@@ -165,7 +165,8 @@ pub fn view(
                     .key("session-child-view-only")
                     .w_full()
                     .justify_center()
-                    .py(space::S)
+                    .pt(space::S)
+                    .pb(space::S.max(theme.insets.bottom))
                     .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
                     .child(kit::meta_line(
                         theme,

@@ -401,7 +401,12 @@ pub fn dialog(
     } else {
         760.0_f32.min((width - 32.0).max(280.0))
     };
-    let modal_h = height * if sheet { 0.90 } else { 0.80 };
+    let avail_h = if sheet {
+        (height - theme.insets.top - theme.insets.bottom).max(200.0)
+    } else {
+        height
+    };
+    let modal_h = avail_h * if sheet { 0.90 } else { 0.80 };
 
     let title = command_label(&process.command);
     let sub = subtitle(&process, now_ms);

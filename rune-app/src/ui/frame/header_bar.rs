@@ -17,6 +17,7 @@ pub struct Bar<'a> {
     pub sidebar_open: bool,
     /// Room to leave on the left for the window's own buttons, and the bar's height there.
     pub inset: f32,
+    pub top_inset: f32,
     pub height: f32,
 }
 
@@ -56,6 +57,7 @@ pub fn view(_s: &State, theme: &Theme, bar: Bar<'_>) -> El {
         .w_full()
         .h(bar.height)
         .shrink_by(0.0)
+        .pt(bar.top_inset)
         .pl(10.0 + bar.inset)
         .pr(10.0)
         .gap(8.0)

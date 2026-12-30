@@ -208,8 +208,12 @@ impl State {
             .set_session_pinned_at(session_id, optimistic);
         self.pin_seq = self.pin_seq.wrapping_add(1);
         let seq = self.pin_seq;
+        let confirmed_pinned_at = match self.pin_pending.get(session_id) {
+            Some((_, confirmed)) => confirmed.clone(),
+            None => prev_pinned_at,
+        };
         self.pin_pending
-            .insert(session_id.to_owned(), (seq, prev_pinned_at));
+            .insert(session_id.to_owned(), (seq, confirmed_pinned_at));
         self.ask(crate::ui::Request::PinSession {
             session_id: session_id.to_owned(),
             pinned: next_pinned,

@@ -156,6 +156,28 @@ pub struct Shades {
     pub wash_border: Color,
 }
 
+/// Platform safe-area and software-keyboard insets in logical view points.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Insets {
+    /// Full-window top safe area (for overlays starting at `y = 0`).
+    pub top: f32,
+    /// Phone top safe-area inset remaining below any native titlebar strip (always 0 on macOS
+    /// where `safe_area()` is `[0; 4]`, and guarded for any platform that reports both).
+    pub strip_top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+    pub keyboard: f32,
+}
+
+impl Insets {
+    /// Bottom clearance: the larger of the hardware safe-area inset and the on-screen keyboard.
+    pub fn bottom_or_keyboard(self) -> f32 {
+        self.bottom.max(self.keyboard)
+    }
+}
+
+#[derive(Clone)]
 pub struct Theme {
     pub kit: Kit,
     pub dark: bool,
@@ -191,6 +213,8 @@ pub struct Theme {
     pub avatar_motion: bool,
     /// Scale multiplier from [`FontSizePref`] applied to `text()` and `mono()`.
     pub font_scale: f32,
+    /// Hardware safe-area and on-screen keyboard insets (zero on desktop).
+    pub insets: Insets,
     tokens: &'static Tokens,
 }
 
@@ -293,6 +317,7 @@ impl Theme {
             card_markdown,
             avatar_motion: true,
             font_scale: scale,
+            insets: Insets::default(),
             kit,
             tokens: t,
         }

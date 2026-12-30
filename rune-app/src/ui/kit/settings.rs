@@ -167,91 +167,117 @@ pub fn settings_shell<S: 'static, Id: Copy + Eq + 'static>(
     if shell.phone {
         let screen = if shell.phone_menu {
             let close = on_close;
-            let bar = row()
+            // SettingsShell is `absolute(0, 0)` over the full window, so it uses `insets.top`
+            // rather than `strip_top` (which subtracts any native titlebar strip).
+            let bar = col()
                 .w_full()
-                .h(56.0)
-                .px(space::L)
-                .gap(space::M)
-                .center_y()
+                .shrink_by(0.0)
+                .pt(theme.insets.top)
+                .fill(theme.panel)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
-                .child(col().grow(1.0).min_w(0.0).child(shell.header))
                 .child(
-                    icon_button(
-                        theme,
-                        &format!("{}-close", shell.key),
-                        &icons::CLOSE,
-                        "Close",
-                        move |s: &mut S| close(s),
-                    )
-                    .disabled(close_disabled),
+                    row()
+                        .w_full()
+                        .h(56.0)
+                        .px(space::L)
+                        .gap(space::M)
+                        .center_y()
+                        .child(col().grow(1.0).min_w(0.0).child(shell.header))
+                        .child(
+                            icon_button(
+                                theme,
+                                &format!("{}-close", shell.key),
+                                &icons::CLOSE,
+                                "Close",
+                                move |s: &mut S| close(s),
+                            )
+                            .disabled(close_disabled),
+                        ),
                 );
-            col()
-                .w_full()
-                .h_full()
-                .min_h(0.0)
-                .child(bar)
-                .child(nav_list(
+            col().w_full().h_full().min_h(0.0).child(bar).child(
+                nav_list(
                     theme,
                     shell.key,
                     shell.groups,
                     shell.active,
                     true,
                     on_select,
-                ))
+                )
+                .pb(if theme.insets.keyboard == 0.0 {
+                    theme.insets.bottom
+                } else {
+                    0.0
+                }),
+            )
         } else {
             let title = active_meta
                 .map(|(_, item)| item.label)
                 .unwrap_or(shell.aria_label);
             let back = on_phone_back;
             let close = on_close;
-            let bar = row()
+            // Full-window overlay starting at y=0, so use `insets.top` (not `strip_top`).
+            let bar = col()
                 .w_full()
-                .h(56.0)
-                .px(space::S)
-                .gap(space::S)
-                .center_y()
+                .shrink_by(0.0)
+                .pt(theme.insets.top)
+                .fill(theme.panel)
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
-                .child(icon_button(
-                    theme,
-                    &format!("{}-phone-back", shell.key),
-                    &icons::BACK,
-                    "All settings pages",
-                    move |s: &mut S| back(s),
-                ))
                 .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
+                    row()
+                        .w_full()
+                        .h(56.0)
+                        .px(space::S)
+                        .gap(space::S)
+                        .center_y()
+                        .child(icon_button(
+                            theme,
+                            &format!("{}-phone-back", shell.key),
+                            &icons::BACK,
+                            "All settings pages",
+                            move |s: &mut S| back(s),
+                        ))
                         .child(
-                            text(shell.phone_context.to_owned())
-                                .font(theme.text(size::TINY, 450.0))
-                                .color(theme.faint)
-                                .truncate(),
+                            col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .child(
+                                    text(shell.phone_context.to_owned())
+                                        .font(theme.text(size::TINY, 450.0))
+                                        .color(theme.faint)
+                                        .truncate(),
+                                )
+                                .child(
+                                    text(title.to_owned())
+                                        .font(theme.text(size::BODY, 600.0))
+                                        .color(theme.fg)
+                                        .truncate(),
+                                ),
                         )
                         .child(
-                            text(title.to_owned())
-                                .font(theme.text(size::BODY, 600.0))
-                                .color(theme.fg)
-                                .truncate(),
+                            icon_button(
+                                theme,
+                                &format!("{}-close", shell.key),
+                                &icons::CLOSE,
+                                "Close",
+                                move |s: &mut S| close(s),
+                            )
+                            .disabled(close_disabled),
                         ),
-                )
-                .child(
-                    icon_button(
-                        theme,
-                        &format!("{}-close", shell.key),
-                        &icons::CLOSE,
-                        "Close",
-                        move |s: &mut S| close(s),
-                    )
-                    .disabled(close_disabled),
                 );
+            let has_footer = shell.footer.is_some();
+            let safe_bottom_pad = if theme.insets.keyboard > 0.0 {
+                0.0
+            } else {
+                theme.insets.bottom
+            };
             let scroller = col()
                 .key(format!("{}-scroll", shell.key))
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
                 .px(space::L)
-                .py(space::L)
+                .pt(space::L)
+                .pb(space::L + if has_footer { 0.0 } else { safe_bottom_pad })
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
@@ -263,12 +289,19 @@ pub fn settings_shell<S: 'static, Id: Copy + Eq + 'static>(
                 .child(bar)
                 .child(scroller)
                 .children(shell.footer)
+                .children(
+                    (has_footer && safe_bottom_pad > 0.0)
+                        .then(|| rune::el().w_full().h(safe_bottom_pad).shrink_by(0.0)),
+                )
         };
         return col()
             .key(shell.key.to_owned())
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
+            .pl(theme.insets.left)
+            .pr(theme.insets.right)
+            .pb(theme.insets.keyboard)
             .fill(theme.panel)
             .role("dialog")
             .label(shell.aria_label.to_owned())

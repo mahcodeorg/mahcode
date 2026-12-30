@@ -378,6 +378,7 @@ pub fn layer(
         .key("drawer-panel")
         .pin(Some(0.0), Some(0.0), None, Some(0.0))
         .w(pw)
+        .pl(theme.insets.left)
         .fill(theme.panel)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.border)
         .role("dialog")
