@@ -133,6 +133,8 @@ mod settings_models;
 mod settings_permissions;
 #[path = "../settings_quota.rs"]
 mod settings_quota;
+#[path = "../settings_server.rs"]
+mod settings_server;
 #[path = "../settings_speech.rs"]
 mod settings_speech;
 #[path = "../settings_telegram.rs"]

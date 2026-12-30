@@ -11,6 +11,7 @@ mod models;
 pub mod panels;
 mod permissions;
 pub(in crate::ui) mod quota;
+mod server;
 mod speech;
 mod telegram;
 mod utility;
@@ -24,7 +25,7 @@ use serde_json::{Value, json};
 use super::kit::picker::PickerState;
 use super::kit::{self, NavGroup, NavItem, Search, SettingsShell, Theme, Tone, icons, size, space};
 use super::{State, overview};
-use crate::model::app_prefs::{self, FontSizePref, SectionMeta, SettingsSection};
+use crate::model::app_prefs::{self, FontSizePref, SettingsSection};
 use crate::model::overview::types::{McpServer, UtilityModels};
 use crate::model::settings::quota::{
     move_provider, normalize_model_value, set_mode, toggle_hidden,
@@ -529,7 +530,6 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
     };
 
     let active = s.app_settings.section;
-    let meta = app_prefs::section_meta(active);
     let page = match active {
         SettingsSection::General => general::view(s, theme, phone),
         SettingsSection::Appearance => appearance::view(s, theme, phone),
@@ -541,10 +541,10 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         SettingsSection::Automations => automations::view(s, theme, phone),
         SettingsSection::Mcp => mcp::view(s, theme, phone),
         SettingsSection::Telegram => telegram::view(s, theme, phone),
+        SettingsSection::Server => server::view(s, theme, phone),
         SettingsSection::Devices => devices::view(s, theme, phone),
         SettingsSection::Quota => quota::view(s, theme, phone),
         SettingsSection::About => about::view(s, theme, phone),
-        _ => placeholder(theme, meta, phone),
     };
 
     let content = col()
@@ -587,17 +587,4 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         layers.extend(devices::overlays(s, theme));
     }
     layers
-}
-
-fn placeholder(theme: &Theme, meta: SectionMeta, phone: bool) -> El {
-    col()
-        .w_full()
-        .gap(kit::space::XL)
-        .child(kit::section_header_opt(theme, meta.label, None, !phone))
-        .child(kit::notice(
-            theme,
-            "app-settings-placeholder",
-            Tone::Neutral,
-            format!("{} is not yet in this app.", meta.label),
-        ))
 }
