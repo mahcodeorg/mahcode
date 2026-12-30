@@ -49,6 +49,8 @@ mod frame_wide;
 mod headless;
 #[path = "../left_menu_l2.rs"]
 mod left_menu_l2;
+#[path = "../left_menu_l2_resize.rs"]
+mod left_menu_l2_resize;
 #[path = "../live.rs"]
 mod live;
 #[path = "../live_rows.rs"]
