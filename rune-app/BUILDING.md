@@ -31,6 +31,8 @@ If a parent `.cargo/config.toml` sets another `target-dir`, pass that folder as 
 
 ## Android (debug-signed `arm64-v8a` APK)
 
+Note: `minSdkVersion` is 26, but Rune reports `Cx::keyboard_inset()` from `WindowInsets.Type.ime()` only on Android API 30+ (API 26–29 reports `0.0`).
+
 ### Toolchain
 - **JDK 21** (not 27), e.g. `/Library/Java/JavaVirtualMachines/openjdk-21.jdk/Contents/Home`
 - **Kotlin 2.4.0** (not 2.5.0 — D8 logs errors with 2.5.0)

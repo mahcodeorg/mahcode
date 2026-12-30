@@ -59,7 +59,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [ ] **30. Terminal.** Web: `terminal/*`. Rune has no terminal of its own as far as we know: find out first what it takes.
 - [x] **31. Phone layout, part 1 (moved up by nchanged: right after P1.1):** below 900 px the left menu is a drawer over the chat, 92% wide (`w-[92vw]`, at most 480 px), with a dimmed background. It opens with a menu button in the chat header or a swipe to the right, and closes with a swipe to the left, a tap beside it, Escape or picking a chat; it follows the finger. Phone chat header like `MobileSessionHeader.tsx`. At 360 px the send button must stay inside the message box. Check every screen at 360, 390 and 760 px. Specification: `SlideDrawer.tsx`, `lib/drawerSwipe.ts`, `lib/drawerSwipeGuard.ts`.
 - [x] **31b-1. Phone layout, part 2a (keyboard + safe areas):** on-screen keyboard moves bottom sheets, dialogs, composer, and drawer footer above the keyboard; top and bottom safe areas clear status bars, notches/Dynamic Island, and home indicators on Android and iOS (`tests/phone_insets.rs`).
-- [ ] **31b-2. Phone layout, part 2b:** the system back button, pairing as the first screen.
+- [ ] **31b-2. Phone layout, part 2b:** the system back button, pairing as the first screen, scrolling a focused field into view when the keyboard opens (Rune `189d532` has no public `ScrollReveal` API on `Cx`/`Tx`), and Android API 26–29 IME inset support (Rune reports `ime()` only on API 30+; `minSdkVersion` stays 26).
 
 ## In work or waiting
 

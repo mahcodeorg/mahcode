@@ -161,9 +161,12 @@ pub struct Shades {
 pub struct Insets {
     /// Full-window top safe area (for overlays starting at `y = 0`).
     pub top: f32,
-    /// Remaining top safe area below the macOS traffic-light strip (for views under `make_strip`).
+    /// Phone top safe-area inset remaining below any native titlebar strip (always 0 on macOS
+    /// where `safe_area()` is `[0; 4]`, and guarded for any platform that reports both).
     pub strip_top: f32,
+    pub right: f32,
     pub bottom: f32,
+    pub left: f32,
     pub keyboard: f32,
 }
 
@@ -174,6 +177,7 @@ impl Insets {
     }
 }
 
+#[derive(Clone)]
 pub struct Theme {
     pub kit: Kit,
     pub dark: bool,

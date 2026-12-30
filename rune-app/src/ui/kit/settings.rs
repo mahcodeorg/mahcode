@@ -167,6 +167,8 @@ pub fn settings_shell<S: 'static, Id: Copy + Eq + 'static>(
     if shell.phone {
         let screen = if shell.phone_menu {
             let close = on_close;
+            // SettingsShell is `absolute(0, 0)` over the full window, so it uses `insets.top`
+            // rather than `strip_top` (which subtracts any native titlebar strip).
             let bar = col()
                 .w_full()
                 .shrink_by(0.0)
@@ -213,6 +215,7 @@ pub fn settings_shell<S: 'static, Id: Copy + Eq + 'static>(
                 .unwrap_or(shell.aria_label);
             let back = on_phone_back;
             let close = on_close;
+            // Full-window overlay starting at y=0, so use `insets.top` (not `strip_top`).
             let bar = col()
                 .w_full()
                 .shrink_by(0.0)
@@ -296,6 +299,8 @@ pub fn settings_shell<S: 'static, Id: Copy + Eq + 'static>(
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
+            .pl(theme.insets.left)
+            .pr(theme.insets.right)
             .pb(theme.insets.keyboard)
             .fill(theme.panel)
             .role("dialog")

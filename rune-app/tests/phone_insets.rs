@@ -119,13 +119,14 @@ fn composer_and_drawer_footer_ride_above_safe_bottom_and_keyboard() {
         "composer must move up with keyboard: closed={bottom_closed}, open={bottom_open}"
     );
 
-    // No frames at rest with keyboard open.
-    h.settle();
+    // No transition/fade started when keyboard opens, and 0 frames once settled at rest.
     assert!(
-        !h.rt.animating(),
-        "settled open keyboard must not animate at rest: {:?}",
+        h.rt.animating_reasons().is_empty(),
+        "keyboard inset change must not start transitions or animations: {:?}",
         h.rt.animating_reasons()
     );
+    h.settle();
+    assert!(!h.rt.animating(), "settled open keyboard must not animate");
     assert!(
         !h.rt.frame(1.0 / 60.0),
         "settled open keyboard must produce 0 frames at rest"
@@ -166,6 +167,13 @@ fn transcript_stays_at_bottom_when_keyboard_opens() {
         h.state(|s| s.chats.get("s1").is_some_and(|c| c.at_bottom)),
         "chat must stay pinned to bottom when keyboard opens"
     );
+    let composer_top = h.rect("composer-box")[1];
+    let scroll_wrap = h.rect("chat-scroll-wrap");
+    assert!(
+        scroll_wrap[1] + scroll_wrap[3] <= composer_top + 1.0,
+        "transcript viewport bottom ({}) must stay above composer top ({composer_top})",
+        scroll_wrap[1] + scroll_wrap[3]
+    );
 }
 
 #[test]
@@ -185,13 +193,144 @@ fn pairing_sheet_continue_button_visible_above_keyboard() {
 
     let cont_open = h.rect("pair-continue");
     let dialog_open = h.rect("pair-dialog");
+    let link_open = h.rect("pair-link");
     assert!(
         dialog_open[1] >= IPHONE_SAFE[0] - 0.5,
         "pair-dialog top must clear top safe area: {dialog_open:?}"
     );
     assert!(
+        link_open[1] >= dialog_open[1] && link_open[1] + link_open[3] <= cont_open[1],
+        "pair-link {link_open:?} must stay inside visible sheet {dialog_open:?} above {cont_open:?}"
+    );
+    assert!(
         cont_open[1] + cont_open[3] <= PHONE.1 - KB + 0.5,
         "pair-continue bottom must sit above keyboard (<= 544): {cont_open:?}"
+    );
+}
+
+#[test]
+fn short_phone_360x640_pairing_sheet_fits_above_keyboard() {
+    let mut h = Harness::new("pi_short_phone", (360.0, 640.0));
+    h.rt.set_safe_area([24.0, 0.0, 0.0, 0.0]);
+    h.rt.update(|s, _| s.open_pairing(None));
+    h.rt.set_keyboard_inset(KB);
+    h.rt.frame(1.0 / 60.0);
+
+    let dialog = h.rect("pair-dialog");
+    let link = h.rect("pair-link");
+    let cont = h.rect("pair-continue");
+    assert!(
+        dialog[1] >= 24.0 - 0.5,
+        "short phone dialog must clear top safe area: {dialog:?}"
+    );
+    assert!(
+        link[1] >= dialog[1] && link[1] < cont[1],
+        "pair-link {link:?} must remain visible above footer {cont:?} in {dialog:?}"
+    );
+    assert!(
+        cont[1] + cont[3] <= 640.0 - KB + 0.5,
+        "pair-continue must sit above 300pt keyboard (<= 340): {cont:?}"
+    );
+}
+
+#[test]
+fn auth_notice_clears_top_safe_area_without_double_padding() {
+    let mut h = open_chat("pi_auth", IPHONE_SAFE);
+    h.rt.update(|s, _| {
+        s.auth = mahcode_app::model::auth::AuthState::TokenRejected;
+    });
+    h.rt.frame(1.0 / 60.0);
+
+    let notice = h.rect("auth-notice");
+    let phone_head = h.rect("phone-head");
+    assert!(
+        notice[1] >= IPHONE_SAFE[0] - 0.5,
+        "auth-notice must start below top safe area 47: {notice:?}"
+    );
+    assert!(
+        (phone_head[1] - (notice[1] + notice[3])).abs() < 2.0,
+        "phone-head {phone_head:?} must sit directly below auth-notice {notice:?} (no double padding)"
+    );
+}
+
+#[test]
+fn landscape_safe_area_pads_left_and_right() {
+    let mut h = Harness::new("pi_landscape", (844.0, 390.0));
+    h.rt.set_safe_area([0.0, 47.0, 21.0, 47.0]);
+    h.rt.frame(1.0 / 60.0);
+    h.tap("menu");
+    h.tap("bot-b1");
+    h.serve();
+
+    let head = h.rect("phone-head");
+    let composer = h.rect("composer-box");
+    assert!(
+        head[0] >= 47.0 - 0.5,
+        "phone-head left must clear 47pt left inset: {head:?}"
+    );
+    assert!(
+        head[0] + head[2] <= 844.0 - 47.0 + 0.5,
+        "phone-head right must clear 47pt right inset: {head:?}"
+    );
+    assert!(
+        composer[0] >= 47.0 - 0.5 && composer[0] + composer[2] <= 844.0 - 47.0 + 0.5,
+        "composer-box must clear left/right insets: {composer:?}"
+    );
+
+    h.tap("menu");
+    let bar = h.rect("server-bar");
+    assert!(
+        bar[0] >= 47.0 - 0.5,
+        "drawer server-bar must clear 47pt left inset: {bar:?}"
+    );
+}
+
+#[test]
+fn wide_layout_clears_top_safe_area() {
+    let mut h = Harness::new("pi_wide_top", (1024.0, 768.0));
+    h.rt.set_safe_area([24.0, 0.0, 0.0, 0.0]);
+    h.rt.frame(1.0 / 60.0);
+
+    let rail_btn = h.rect("rail-automations");
+    let bar = h.rect("server-bar");
+    let header_btn = h.rect("show-sidebar");
+    assert!(
+        rail_btn[1] >= 24.0 - 0.5,
+        "wide rail button must clear 24pt top safe area: {rail_btn:?}"
+    );
+    assert!(
+        bar[1] >= 24.0 - 0.5,
+        "wide server-bar must clear 24pt top safe area: {bar:?}"
+    );
+    assert!(
+        header_btn[1] >= 24.0 - 0.5,
+        "wide header-bar button must clear 24pt top safe area: {header_btn:?}"
+    );
+}
+
+#[test]
+fn picker_and_toast_ride_above_keyboard() {
+    let mut h = open_chat("pi_picker_toast", IPHONE_SAFE);
+    h.rt.update(|s, tx| {
+        s.show_toast("Saved", mahcode_app::ui::kit::ToastTone::Info);
+        s.open_picker(tx);
+    });
+    h.rt.set_keyboard_inset(KB);
+    h.rt.frame(1.0 / 60.0);
+
+    let picker = h.rect("picker");
+    let toast = h.rect("toast-layer");
+    assert!(
+        picker[1] >= IPHONE_SAFE[0] - 0.5,
+        "picker top must clear top safe area: {picker:?}"
+    );
+    assert!(
+        picker[1] + picker[3] <= PHONE.1 - KB + 0.5,
+        "picker bottom must sit above keyboard (<= 544): {picker:?}"
+    );
+    assert!(
+        toast[1] + toast[3] <= PHONE.1 - KB + 0.5,
+        "toast must sit above keyboard (<= 544): {toast:?}"
     );
 }
 
@@ -201,18 +340,10 @@ fn desktop_layout_unchanged_with_zero_insets() {
     h.tap("bot-b1");
     h.serve();
 
-    let rail_before = h.rect("rail");
-    let bar_before = h.rect("server-bar");
-    let composer_before = h.rect("composer-box");
-    let status_before = h.rect("status-bar");
-
-    h.rt.set_safe_area([0.0; 4]);
-    h.rt.set_keyboard_inset(0.0);
-    h.rt.frame(0.016);
-
-    assert_eq!(h.rect("rail"), rail_before);
-    assert_eq!(h.rect("server-bar"), bar_before);
-    assert_eq!(h.rect("composer-box"), composer_before);
-    assert_eq!(h.rect("status-bar"), status_before);
-    assert_eq!(rail_before[1], 0.0);
+    // Exact 1440x900 baseline rects measured on parent commit db2c043b.
+    assert_eq!(h.rect("rail"), [0.0, 0.0, 49.0, 876.0]);
+    assert_eq!(h.rect("server-bar"), [57.0, 48.0, 320.0, 32.0]);
+    assert_eq!(h.rect("composer-box"), [546.5, 768.0, 732.0, 96.0]);
+    assert_eq!(h.rect("status-bar"), [0.0, 876.0, 1440.0, 24.0]);
+    assert_eq!(h.rect("header-bar"), [385.0, 0.0, 1055.0, 40.0]);
 }

@@ -55,6 +55,8 @@ pub fn popover<S: 'static>(
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .pt(theme.insets.top)
         .pb(theme.insets.bottom_or_keyboard())
+        .pl(theme.insets.left)
+        .pr(theme.insets.right)
         .fill(Color::srgb(0x000000).alpha(0.45))
         .child(row().grow(1.0))
         .child(surface.w_full().radius(radius::XL))

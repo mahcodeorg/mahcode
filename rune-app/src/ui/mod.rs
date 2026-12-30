@@ -167,11 +167,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
     let strip_h = titlebar_strip_height(cx);
-    let [safe_top, _, safe_bottom, _] = cx.safe_area();
+    let [safe_top, safe_right, safe_bottom, safe_left] = cx.safe_area();
     theme.insets = kit::Insets {
         top: safe_top,
         strip_top: (safe_top - strip_h).max(0.0),
+        right: safe_right,
         bottom: safe_bottom,
+        left: safe_left,
         keyboard: cx.keyboard_inset(),
     };
     let theme = Rc::new(theme);
@@ -207,9 +209,25 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 
     if !s.bots_loaded {
+        let auth_strip = servers::auth_notice(s, &theme);
+        let has_auth = auth_strip.is_some();
+        let auth_strip = auth_strip.map(|n| {
+            col()
+                .w_full()
+                .pt(theme.insets.strip_top)
+                .pl(theme.insets.left)
+                .pr(theme.insets.right)
+                .child(n)
+        });
         let bar_wrap = row()
             .w_full()
-            .pt(theme.insets.strip_top)
+            .pt(if has_auth {
+                0.0
+            } else {
+                theme.insets.strip_top
+            })
+            .pl(theme.insets.left)
+            .pr(theme.insets.right)
             .justify_center()
             .child(
                 col()
@@ -219,13 +237,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             );
         let mut root = root
             .children(make_strip())
-            .children(servers::auth_notice(s, &theme))
+            .children(auth_strip)
             .child(bar_wrap)
             .child(
                 col()
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
+                    .pl(theme.insets.left)
+                    .pr(theme.insets.right)
                     .pb(theme.insets.bottom_or_keyboard())
                     .child(match &s.bots_error {
                         Some(error) => unreachable(&theme, &s.server_address(), error),
@@ -281,16 +301,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 bot => main_pane(s, bot, &theme, true, place, reduced_motion),
             }
         };
-        let content = col().w_full().grow(1.0).min_h(0.0).child({
-            // Behind the open drawer the chat takes no keys or presses. Not while it moves:
-            // a finger that holds it must not be let go of.
-            let chat = col().w_full().h_full().child(inner);
-            if s.drawer.covers_chat() {
-                chat.inert()
-            } else {
-                chat
-            }
-        });
+        let content = col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .pl(theme.insets.left)
+            .pr(theme.insets.right)
+            .child({
+                // Behind the open drawer the chat takes no keys or presses. Not while it moves:
+                // a finger that holds it must not be let go of.
+                let chat = col().w_full().h_full().child(inner);
+                if s.drawer.covers_chat() {
+                    chat.inert()
+                } else {
+                    chat
+                }
+            });
         // The left menu, over the whole window while it is open or moving: from the top edge
         // down, the Mac's strip included; its own content starts below the window buttons.
         let menu = s
@@ -342,16 +368,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             });
         }
         let (title, subtitle) = window_title(s);
-        let bar_h = if strip_h > 0.0 {
-            strip_h.max(frame::header_bar::HEIGHT)
-        } else {
-            frame::header_bar::HEIGHT
-        };
+        let wide_top = safe_top;
+        let bar_h = strip_h.max(frame::header_bar::HEIGHT) + wide_top;
         // The rail and the menu run the full height of the window; on a Mac the traffic lights
-        // sit over their top-left corner, so they start below a bar's height of room. The header
-        // bar is only above the chat column, and clears the lights itself when nothing else
-        // (the rail, the menu) is left of it to do so.
-        let lights_room = if strip_h > 0.0 { bar_h } else { 0.0 };
+        // sit over their top-left corner, so they start below a bar's height of room. On tablets
+        // or landscape phones with a top safe area, they start below `safe_top`.
+        let lights_room = if strip_h > 0.0 { bar_h } else { wide_top };
         let left_of_bar = frame::rail::WIDTH + if show_sidebar { sidebar_w } else { 0.0 };
         let header = frame::header_bar::view(
             s,
@@ -361,6 +383,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 subtitle: subtitle.as_deref(),
                 sidebar_open: show_sidebar,
                 inset: (cx.titlebar_inset() - left_of_bar).max(0.0),
+                top_inset: wide_top,
                 height: bar_h,
             },
         );
@@ -398,6 +421,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
+                    .pl(theme.insets.left)
+                    .pr(theme.insets.right)
                     // Rail and menu come first in tree/Tab order, but paint after the chat
                     // (`paint_order(1)`) so the menu's scroll area and footer stay in the lower
                     // draw batches and a live change in the status bar never dirties the top.
@@ -555,25 +580,43 @@ fn main_pane(
     place: overview::Place,
     reduced_motion: bool,
 ) -> El {
-    let chat =
-        bot.map(|bot| chat::view(s, bot, theme, narrow, place, reduced_motion).key("bot-chat"));
+    let notice = servers::auth_notice(s, theme);
+    let pane_theme = if narrow && notice.is_some() && theme.insets.strip_top > 0.0 {
+        let mut t = (**theme).clone();
+        t.insets.strip_top = 0.0;
+        Rc::new(t)
+    } else {
+        theme.clone()
+    };
+    let chat = bot
+        .map(|bot| chat::view(s, bot, &pane_theme, narrow, place, reduced_motion).key("bot-chat"));
+    // On a phone, the auth notice sits above the phone header, so it takes the top safe area
+    // instead of the header below it.
+    let notice = notice.map(|n| {
+        if narrow && theme.insets.strip_top > 0.0 {
+            col().w_full().pt(theme.insets.strip_top).child(n)
+        } else {
+            n
+        }
+    });
     // The strip takes its height from the chat below it, so the message box stays in the window.
     let around = |pane: El| {
         col()
             .w_full()
             .h_full()
             .min_h(0.0)
-            .children(servers::auth_notice(s, theme))
+            .children(notice)
             .child(pane)
     };
     let mut pane = col().w_full().grow(1.0).min_h(0.0);
     let Some(id) = &s.managed else {
         return around(pane.children(chat));
     };
-    let session = overview::session_view::view(s, bot, id, theme, narrow, place, reduced_motion)
-        .w_full()
-        .h_full()
-        .fill(theme.canvas);
+    let session =
+        overview::session_view::view(s, bot, id, &pane_theme, narrow, place, reduced_motion)
+            .w_full()
+            .h_full()
+            .fill(theme.canvas);
     around(match chat {
         Some(chat) => {
             pane = pane.child(chat.inert());

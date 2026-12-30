@@ -270,7 +270,7 @@ pub fn view(
         .w_full()
         .px(10.0)
         .pt(content_pad)
-        .pb(if place == Place::Page {
+        .pb(if place == Place::Page && theme.insets.keyboard == 0.0 {
             space::S + theme.insets.bottom
         } else {
             space::S

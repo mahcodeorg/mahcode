@@ -81,13 +81,16 @@ pub fn dialog_tx<S: 'static>(
         .children(dialog.footer);
     let top_pad = space::L.max(theme.insets.top + space::S);
     let bottom_pad = space::L.max(theme.insets.bottom_or_keyboard() + space::S);
+    let left_pad = space::L.max(theme.insets.left + space::S);
+    let right_pad = space::L.max(theme.insets.right + space::S);
     col()
         .key(format!("{}-backdrop", dialog.key))
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
         .center()
-        .px(space::L)
+        .pl(left_pad)
+        .pr(right_pad)
         .pt(top_pad)
         .pb(bottom_pad)
         .fill(Color::srgb_u8(0, 0, 0).alpha(if theme.dark { 0.6 } else { 0.35 }))
@@ -150,7 +153,7 @@ pub fn sheet_dialog_tx<S: 'static>(
     let mut surface = col()
         .key(dialog.key.to_owned())
         .w_full()
-        .max_h_frac(if kb > 0.0 { 1.0 } else { 0.90 })
+        .max_h_frac(if kb > 0.0 { 0.92 } else { 0.90 })
         .min_h(0.0)
         .fill(theme.panel)
         .border(1.0, theme.border)
@@ -173,6 +176,8 @@ pub fn sheet_dialog_tx<S: 'static>(
         .h_full()
         .pt(theme.insets.top)
         .pb(kb)
+        .pl(theme.insets.left)
+        .pr(theme.insets.right)
         .justify_end()
         .fill(Color::srgb_u8(0, 0, 0).alpha(if theme.dark { 0.6 } else { 0.35 }))
         .child(surface)
