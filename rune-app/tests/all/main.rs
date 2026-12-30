@@ -75,6 +75,8 @@ mod memories_page;
 mod memories_page_review;
 #[path = "../message_entrance.rs"]
 mod message_entrance;
+#[path = "../message_entrance_path.rs"]
+mod message_entrance_path;
 #[path = "../model_switch_icons.rs"]
 mod model_switch_icons;
 #[path = "../overview.rs"]

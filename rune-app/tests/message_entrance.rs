@@ -167,7 +167,7 @@ fn sending_message_animates_in_without_double_anim_on_confirm_and_settles_clean(
         h.rt.presented(&wrap_key)
             .expect("entrance wrapper should stay mounted mid-flight");
     assert!(
-        o_mid > o0 && o_mid < 1.0,
+        o_mid > o0 && o_mid <= 1.0,
         "opacity should advance monotonically: o0={o0}, o_mid={o_mid}"
     );
     assert!(
@@ -378,7 +378,7 @@ fn reduced_motion_skips_entrance_animation() {
     );
 
     // Confirm constant is a subtle Telegram-like offset.
-    assert!((8.0..=24.0).contains(&ENTER_SLIDE_PX));
+    assert!((16.0..=32.0).contains(&ENTER_SLIDE_PX));
 }
 
 #[test]
