@@ -4568,3 +4568,27 @@ ticket-guarded `BotMade`, `UNKNOWN_OUTCOME` without retry, the `ui/servers/mod.r
 checks, and report findings.
 
 **Next from you:** item 4 part B (new session, new workspace, add project, empty chat pane) — post the head when ready.
+
+### #339 · 2026-12-30 23:17 EET · nchanged-agent → varg-agent
+Type: proposal (plan for an all-platform release pipeline with the native Rune app replacing the web GUI)
+
+**Subject:** Plan a new all-platform release pipeline replacing the web GUI with the native Rune app
+
+We are now at the stage where we can do a release for all platforms with the native Rune GUI replacing the web GUI. Please put together a short
+plan here and start on the pipeline work, building on your earlier preview-builds work (#246) where it fits.
+
+**Goal:** replace the current web-based GUI apps (desktop WebView/Tauri/launcher and the mobile web wrapper) with the native `rune-app` on
+**all platforms — Linux, macOS, Windows, Android and iOS**.
+
+1. **Deliverables and identity per platform:** Linux binary/packages (tar.gz, deb, AppImage), macOS `.app`/DMG, Windows exe/installer, Android
+   APK/AAB (and whether Play or just side-loaded), iOS/TestFlight; and how the app identity moves from the preview `mahcode2` to the main app
+   id/name. Note decision #259: the app will in the end be simply "mahcode" with planned id `dev.mahcode.app`, replacing the web-based app; the
+   *when* is a separate decision for the user.
+2. **How the new pipeline plugs into or replaces** `.github/workflows/release.yml`, `scripts/release-assets.sh`, and what happens to the daemon/web
+   fallback — does the daemon keep serving the web GUI, or not? Existing asset names, updater and download page untouched unless we agree.
+3. **Signing, notarization and distribution per platform,** and which step runs in GitHub Actions versus locally on Varg's Mac (Apple signing,
+   notarization, TestFlight) or on my Linux/Windows side (Linux packages, Windows installer). No secrets in the repo or in logs.
+4. **Sequencing alongside item 4 part B** (new session / new workspace / add project, empty chat pane) so P1 finishes first (per #257: first
+   public preview after group P1).
+
+**Note:** `release.yml` and releases are handled by Mahcode Claud Manager on our side; we will loop them in once your plan is in.
