@@ -468,6 +468,10 @@ fn telegram_leaving_mid_action_clears_busy_action_error_persists_and_server_swit
             "app-settings-tg-confirm-unpair-per-cancel",
         ),
     ] {
+        if h.rt.presented(btn).is_none() || h.rt.presented(btn).is_some_and(|(r, _)| r[1] > 600.0) {
+            h.rt.wheel(500.0, 300.0, -600.0);
+            h.settle();
+        }
         h.rt.click(btn);
         h.settle();
         assert!(h.rt.find(cancel_btn).is_some());
@@ -712,6 +716,10 @@ fn telegram_every_action_sends_its_route_and_body() {
         FontSizePref::Default,
     );
     let press = |h: &mut Harness, key: &str| {
+        if h.rt.presented(key).is_none() || h.rt.presented(key).is_some_and(|(r, _)| r[1] > 600.0) {
+            h.rt.wheel(500.0, 300.0, -800.0);
+            h.settle();
+        }
         h.rt.click(key);
         h.serve();
     };
