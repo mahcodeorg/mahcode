@@ -434,7 +434,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         } else if bot.is_some() || s.managed_session_id().is_some() {
             main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
-            empty_note(s, &theme)
+            draft::empty::view(s, &theme)
         };
         let mut centre = row().key("main").grow(1.0).min_w(0.0).min_h(0.0).child(
             col()
@@ -590,6 +590,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(tab_menu);
     }
     root = root.children(sidebar::empty::project_menu(s, &theme));
+    root = root.children(draft::tab::menu(s, &theme));
     if let Some(opts) = sidebar::options::overlay(s, &theme, width, height) {
         root = root.child(opts);
     }
@@ -660,24 +661,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root
 }
 
-/// What the main area says before anything is open.
-fn empty_note(s: &State, theme: &Theme) -> El {
-    kit::centered_note(
-        theme,
-        if s.bots.is_empty() {
-            "No bots yet"
-        } else {
-            "Pick a bot"
-        },
-        if s.bots.is_empty() {
-            "Create one in the mahcode web app and it shows up here."
-        } else {
-            "Its chat opens here."
-        },
-    )
-}
-
-/// A phone with nothing open: the menu button and the same words.
+/// A phone with nothing open: the menu button over the empty pane.
 fn phone_empty(s: &State, theme: &Rc<Theme>) -> El {
     col()
         .w_full()
@@ -685,7 +669,7 @@ fn phone_empty(s: &State, theme: &Rc<Theme>) -> El {
         .child(frame::chat_bar::empty(theme, "mahcode"))
         .child(
             frame::drawer::swipe_zone(col().w_full().grow(1.0).min_h(0.0))
-                .child(empty_note(s, theme)),
+                .child(draft::empty::view(s, theme)),
         )
 }
 

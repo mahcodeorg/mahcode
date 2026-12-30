@@ -32,6 +32,6 @@ pub struct PinnedTabDragPayload {
 /// True when the desktop tab strip replaces the header bar (>= 900 px, chat page, tabs/pins open).
 pub fn shows_strip(s: &State, narrow: bool) -> bool {
     !narrow
-        && s.active_page == ActivePage::Chat
+        && matches!(s.active_page, ActivePage::Chat | ActivePage::NewSession)
         && has_tab_shell(s.layout.as_ref(), s.pinned_tabs().len())
 }

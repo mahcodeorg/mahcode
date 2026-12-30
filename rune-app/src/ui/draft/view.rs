@@ -10,7 +10,7 @@ use crate::model::create::Target;
 use crate::model::model_label;
 
 /// Workspace name, else project name (`draftLabel`).
-fn label(s: &State, target: &Target) -> Option<String> {
+pub(super) fn label(s: &State, target: &Target) -> Option<String> {
     let store = &s.sidebar.store;
     store
         .workspaces
@@ -134,7 +134,7 @@ pub fn view(s: &State, theme: &Rc<Theme>, narrow: bool) -> El {
     } else {
         space::M
     };
-    let page = chat::drop_target(col().key("new-session").w_full().h_full().min_h(0.0))
+    chat::drop_target(col().key("new-session").w_full().h_full().min_h(0.0))
         .children(
             narrow.then(|| chat::swipe_zone(true, frame::chat_bar::empty(theme, "New session"))),
         )
@@ -152,6 +152,5 @@ pub fn view(s: &State, theme: &Rc<Theme>, narrow: bool) -> El {
             )
             .child(hero),
         )
-        .child(col().w_full().items_center().pb(bottom_pad).child(below));
-    page
+        .child(col().w_full().items_center().pb(bottom_pad).child(below))
 }

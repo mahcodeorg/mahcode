@@ -33,7 +33,7 @@ fn trimmed(edit: &TextEdit) -> Option<String> {
 
 impl State {
     /// The project of what is in front, which the web starts its dialogs on.
-    pub(super) fn front_project(&self) -> Option<String> {
+    pub(in crate::ui) fn front_project(&self) -> Option<String> {
         if let Some(target) = self.new_session_target() {
             return target.project_id.clone();
         }
@@ -164,7 +164,7 @@ fn submit(s: &mut State, _: &mut Tx) {
 }
 
 /// The open dialog's field; the dialog is on screen while its fields are.
-fn edit<'a>(s: &'a mut State, pick: fn(&mut WorkspaceDialog) -> &mut TextEdit) -> &'a mut TextEdit {
+fn edit(s: &mut State, pick: fn(&mut WorkspaceDialog) -> &mut TextEdit) -> &mut TextEdit {
     match &mut s.sidebar.workspace_dialog {
         Some(dialog) => pick(dialog),
         None => &mut s.sidebar.rename_fallback,

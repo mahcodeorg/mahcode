@@ -43,6 +43,8 @@ pub struct TabUiState {
     pub menu: Option<OpenTabMenu>,
     pub hovered_tab: Option<String>,
     pub hovered_pinned: Option<String>,
+    /// The menu of the strip's "+".
+    pub new_menu: bool,
 }
 
 impl TabUiState {
@@ -54,6 +56,7 @@ impl TabUiState {
         self.pinned_409_retried = false;
         self.confirmed_pinned_tabs = None;
         self.menu = None;
+        self.new_menu = false;
         self.hovered_tab = None;
         self.hovered_pinned = None;
     }

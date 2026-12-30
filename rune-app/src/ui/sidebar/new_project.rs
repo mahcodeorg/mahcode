@@ -130,7 +130,7 @@ fn submit(s: &mut State, _: &mut Tx) {
     s.submit_new_project();
 }
 
-fn edit<'a>(s: &'a mut State, pick: fn(&mut ProjectDialog) -> &mut TextEdit) -> &'a mut TextEdit {
+fn edit(s: &mut State, pick: fn(&mut ProjectDialog) -> &mut TextEdit) -> &mut TextEdit {
     match &mut s.sidebar.project_dialog {
         Some(dialog) => pick(dialog),
         None => &mut s.sidebar.rename_fallback,

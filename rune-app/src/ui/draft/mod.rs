@@ -3,6 +3,8 @@
 //! layout or marks as read can name it. The first send creates the session, gives it the chosen
 //! model and sends the message.
 
+pub mod empty;
+pub mod tab;
 mod view;
 
 use std::collections::HashMap;
@@ -165,6 +167,8 @@ impl State {
         self.composer_dragging = false;
         self.sidebar.menu = None;
         self.sidebar.session_menu = None;
+        self.tab_ui.menu = None;
+        self.tab_ui.new_menu = false;
         if self.new_sessions.target.as_ref() != Some(&target) || model.is_some() {
             self.new_sessions.picked = model;
         }
