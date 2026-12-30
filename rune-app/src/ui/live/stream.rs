@@ -14,6 +14,7 @@ impl State {
                 delta,
             } => {
                 let now_ms = chrono::Utc::now().timestamp_millis();
+                let is_open = self.chat_id().as_deref() == Some(session_id.as_str());
                 if let Some(chat) = self.streaming(&session_id, after) {
                     chat.last_event_at_ms = Some(now_ms);
                     chat.activity_retry = None;
@@ -32,6 +33,18 @@ impl State {
                         chat.phase =
                             Some(crate::model::activity::StreamPhase::Writing { since_ms: now_ms });
                     }
+                    if is_open
+                        && !delta.trim().is_empty()
+                        && chat
+                            .transcript
+                            .messages
+                            .iter()
+                            .rev()
+                            .find(|m| m.id == message_id)
+                            .is_none_or(|m| m.content.trim().is_empty())
+                    {
+                        chat.mark_entering(&message_id);
+                    }
                     chat.transcript
                         .step_mut(&message_id, &now())
                         .content
@@ -44,6 +57,7 @@ impl State {
                 delta,
             } => {
                 let now_ms = chrono::Utc::now().timestamp_millis();
+                let is_open = self.chat_id().as_deref() == Some(session_id.as_str());
                 if let Some(chat) = self.streaming(&session_id, after) {
                     chat.last_event_at_ms = Some(now_ms);
                     chat.activity_retry = None;
@@ -60,6 +74,9 @@ impl State {
                         chat.phase = Some(crate::model::activity::StreamPhase::Thinking {
                             since_ms: now_ms,
                         });
+                    }
+                    if is_open && !chat.transcript.contains(&message_id) {
+                        chat.mark_entering(&format!("{message_id}:think"));
                     }
                     chat.transcript
                         .step_mut(&message_id, &now())

@@ -2,6 +2,7 @@
 
 mod cards;
 pub mod diff;
+pub mod entrance;
 pub mod pictures;
 mod process_chip;
 pub mod rail;
@@ -131,6 +132,14 @@ pub fn view(
             text,
             failed,
         } => cards::note(theme, key, title, text, *failed, open),
+    };
+    let entering = !reduced_motion
+        && entrance::row_eligible(&r.kind)
+        && s.chat().is_some_and(|c| c.is_entering(key));
+    let body = if entering {
+        entrance::wrap(key, body)
+    } else {
+        body
     };
     col()
         .w_full()
