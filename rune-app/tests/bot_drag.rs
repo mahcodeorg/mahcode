@@ -154,7 +154,7 @@ fn a_press_neither_lifts_the_row_nor_counts_as_a_drag() {
     h.run(1);
     assert!(h.rt.state.sidebar.drag.is_none());
     h.release(x, y + 3.0);
-    assert_eq!(h.rt.state.selected.as_deref(), Some("b02"));
+    assert_eq!(h.rt.state.selected_bot_id(), Some("b02"));
     assert_eq!(h.order(), [1, 2, 3, 4]);
 }
 
@@ -175,7 +175,7 @@ fn a_drag_shows_the_slot_reorders_and_selects_nothing() {
     assert!(h.rt.state.sidebar.drag.is_none());
     assert!(h.rt.state.sidebar.settle.is_none());
     assert_eq!(h.order(), [2, 3, 1, 4]);
-    assert_eq!(h.rt.state.selected, None);
+    assert_eq!(h.rt.state.selected_bot_id(), None);
     assert!(h.rt.presented("bot-drop-slot").is_none());
     let landed = h.row(1);
     assert!((landed[1] - slot[1]).abs() < 1.0, "{landed:?} {slot:?}");
@@ -340,7 +340,7 @@ fn escape_puts_the_row_back() {
     h.run(40);
     assert!(h.rt.state.sidebar.drag.is_none());
     assert_eq!(h.order(), [1, 2, 3, 4]);
-    assert_eq!(h.rt.state.selected, None);
+    assert_eq!(h.rt.state.selected_bot_id(), None);
     assert!((h.row(1)[1] - home[1]).abs() < 0.5);
 }
 
@@ -409,7 +409,7 @@ fn a_swipe_over_the_rows_scrolls_and_drags_nothing() {
     assert!(h.rt.state.sidebar.drag.is_none());
     assert!(h.rt.state.sidebar.menu.is_none());
     assert_eq!(h.order(), (1..=24).collect::<Vec<_>>());
-    assert_eq!(h.rt.state.selected, None);
+    assert_eq!(h.rt.state.selected_bot_id(), None);
 }
 
 #[test]
@@ -424,7 +424,7 @@ fn a_held_finger_that_lifts_opens_the_menu() {
     assert_eq!(menu.bot_id, "b02");
     assert!(h.rt.presented("bot-action-menu").is_some());
     assert!(h.rt.state.sidebar.drag.is_none());
-    assert_eq!(h.rt.state.selected, None);
+    assert_eq!(h.rt.state.selected_bot_id(), None);
 }
 
 #[test]

@@ -305,7 +305,7 @@ pub fn start_with_updater(
             }
         }
         if matches!(source, Source::Fixtures(_))
-            && let Some(id) = state.selected.clone()
+            && let Some(id) = state.selected_bot_id().map(str::to_owned)
         {
             state.overview_shown(&id);
             ui::overview::serve_pending(state, &overview_rx, &source);

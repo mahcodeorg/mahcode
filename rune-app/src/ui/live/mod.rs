@@ -96,13 +96,13 @@ impl State {
     /// The chats on screen that may be read: the bot's, and a managed one in front of it.
     pub(in crate::ui) fn watched(&self) -> Vec<String> {
         let own = self.bot().filter(|b| !b.private);
-        let managed = self.managed.as_ref().filter(|id| {
+        let managed = self.managed_session_id().filter(|id| {
             let session = self.overview.store.session(id);
             session.is_some_and(|s| !s.private)
         });
         own.map(|b| b.session_id.clone())
             .into_iter()
-            .chain(managed.cloned())
+            .chain(managed.map(str::to_owned))
             .collect()
     }
 

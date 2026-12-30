@@ -42,7 +42,7 @@ pub fn view(s: &State, bot: &Bot, cx: &Ctx<'_>, sessions: &[&Session]) -> Option
     }
     let expanded = s.sidebar.bot_sessions_open.contains(&bot.id);
     let show_all = s.sidebar.bot_sessions_all.contains(&bot.id);
-    let active_id = s.managed.as_deref();
+    let active_id = s.managed_session_id();
     let res = bot_session_rows(sessions, expanded, show_all, active_id);
     if res.rows.is_empty() {
         return None;

@@ -297,7 +297,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
                     overview::panel(s, bot, &theme, place, reduced_motion, max_h)
                 }
-                None if s.managed.is_none() => phone_empty(s, &theme),
+                None if s.managed_session_id().is_none() => phone_empty(s, &theme),
                 bot => main_pane(s, bot, &theme, true, place, reduced_motion),
             }
         };
@@ -337,7 +337,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             automations::view(s, &theme, width, false)
         } else if s.active_page == ActivePage::Memories {
             memories::view(s, &theme, false, reduced_motion)
-        } else if bot.is_some() || s.managed.is_some() {
+        } else if bot.is_some() || s.managed_session_id().is_some() {
             main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
             empty_note(s, &theme)
@@ -550,7 +550,7 @@ fn window_title(s: &State) -> (String, Option<String>) {
         ActivePage::Chat => {}
     }
     let branch = |id: &str| s.chats.get(id).and_then(|c| c.branch.clone());
-    if let Some(id) = &s.managed {
+    if let Some(id) = s.managed_session_id() {
         let title = s
             .overview
             .store
@@ -609,7 +609,7 @@ fn main_pane(
             .child(pane)
     };
     let mut pane = col().w_full().grow(1.0).min_h(0.0);
-    let Some(id) = &s.managed else {
+    let Some(id) = s.managed_session_id() else {
         return around(pane.children(chat));
     };
     let session =

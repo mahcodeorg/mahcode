@@ -47,6 +47,8 @@ mod frame_phone_more;
 mod frame_wide;
 #[path = "../headless.rs"]
 mod headless;
+#[path = "../layout_ops.rs"]
+mod layout_ops;
 #[path = "../left_menu_l2.rs"]
 mod left_menu_l2;
 #[path = "../left_menu_l2_resize.rs"]

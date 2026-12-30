@@ -120,7 +120,7 @@ impl State {
                 self.bots_error = None;
                 self.preferences.sync_from_bots(&self.bots);
                 if let Some(id) = self.reopen.take()
-                    && self.selected.is_none()
+                    && self.selected_bot_id().is_none()
                 {
                     // The reconnect's own pick of the chat does not cancel its reopening of
                     // the session that was open over it.

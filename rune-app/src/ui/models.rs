@@ -120,7 +120,7 @@ impl State {
         if self.input_blocked(&session_id) {
             return;
         }
-        let previous = if self.managed.is_some() {
+        let previous = if self.managed_session_id().is_some() {
             let Some(session) = self.overview.store.session_mut(&session_id) else {
                 return;
             };
@@ -129,7 +129,7 @@ impl State {
             }
             session.selected_model.replace(model.clone())
         } else {
-            let Some(id) = self.selected.clone() else {
+            let Some(id) = self.selected_bot_id().map(str::to_owned) else {
                 return;
             };
             let Some(bot) = self.bots.iter_mut().find(|b| b.id == id) else {

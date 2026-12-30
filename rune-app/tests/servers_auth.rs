@@ -428,7 +428,7 @@ fn reconnect_with_new_token_brings_bots_and_keeps_draft_and_attachments() {
     drain_until(&upd_rx, &mut state, |s| {
         s.bots.iter().any(|b| b.id == "bot-1")
     });
-    assert_eq!(state.selected.as_deref(), Some("bot-1"));
+    assert_eq!(state.selected_bot_id(), Some("bot-1"));
     assert_eq!(state.draft.text, "keep this draft");
     // The upload went down with the old connection; it starts over with the next send.
     assert_eq!(

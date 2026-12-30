@@ -186,7 +186,7 @@ impl State {
                         .iter()
                         .find(|b| b.id == bot_id)
                         .map(|b| b.session_id.clone());
-                    if self.selected.as_deref() == Some(&bot_id) {
+                    if self.selected_bot_id() == Some(bot_id.as_str()) {
                         self.deselect();
                     }
                     if let Some(session_id) = gone {

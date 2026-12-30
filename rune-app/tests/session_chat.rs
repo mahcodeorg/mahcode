@@ -545,7 +545,7 @@ fn opening_an_unknown_session_from_automations_keeps_the_bot_draft() {
     let (mut state, _reqs, cmds) = setup_state(&server, "idle");
     state.draft = rune::TextEdit::new("bot draft");
     ui::automations::actions::open_session(&mut state, "ghost".into());
-    assert_eq!(state.managed.as_deref(), Some("ghost"));
+    assert_eq!(state.managed_session_id(), Some("ghost"));
     assert_eq!(state.draft.text, "", "the bot's draft is parked, not shown");
     state.send();
     assert_eq!(input_commands(&cmds), 0, "the bot draft was not sent");
@@ -668,10 +668,13 @@ fn a_reconnect_reopens_the_open_session_with_its_draft() {
     state.open_managed("w1");
     state.draft = rune::TextEdit::new("worker draft");
     assert!(state.reconnect());
-    assert!(state.managed.is_none(), "reset until the lists are back");
+    assert!(
+        state.managed_session_id().is_none(),
+        "reset until the lists are back"
+    );
     bots_and_sessions(&mut state);
-    assert_eq!(state.managed.as_deref(), Some("w1"));
-    assert_eq!(state.selected.as_deref(), Some("b1"));
+    assert_eq!(state.managed_session_id(), Some("w1"));
+    assert_eq!(state.selected_bot_id(), Some("b1"));
     assert_eq!(state.draft.text, "worker draft");
 }
 
@@ -686,13 +689,13 @@ fn switching_to_another_server_drops_the_open_session_and_its_files() {
         state.switch_server_anyway("b"),
         ui::SwitchOutcome::Switched
     ));
-    assert!(state.managed.is_none());
+    assert!(state.managed_session_id().is_none());
     bots_and_sessions(&mut state);
     assert!(
-        state.managed.is_none(),
+        state.managed_session_id().is_none(),
         "the old server's session stays shut"
     );
-    assert!(state.selected.is_none());
+    assert!(state.selected_bot_id().is_none());
     assert_eq!(state.pending_attachments_count(), 0);
 }
 
@@ -748,7 +751,7 @@ fn deleting_the_open_session_forgets_its_draft_and_files() {
         mahcode_app::model::overview::api::Act::Delete("w1".into()),
         Ok(Default::default()),
     ));
-    assert!(state.managed.is_none());
+    assert!(state.managed_session_id().is_none());
     assert!(state.attachments_of("w1").is_empty());
     assert!(!state.drafts.contains_key("w1"));
     assert!(state.outbox.items.iter().all(|m| m.session_id != "w1"));

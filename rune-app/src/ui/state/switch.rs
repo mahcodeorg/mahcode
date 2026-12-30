@@ -125,8 +125,14 @@ impl State {
                     item.upload_id = None;
                 }
             }
-            reopen_managed = self.managed.take().or_else(|| self.reopen_managed.take());
-            reopen = self.selected.take().or_else(|| self.reopen.take());
+            reopen_managed = self
+                .managed_session_id()
+                .map(str::to_owned)
+                .or_else(|| self.reopen_managed.take());
+            reopen = self
+                .selected_bot_id()
+                .map(str::to_owned)
+                .or_else(|| self.reopen.take());
         }
         // End the old connection before replacing channels or clearing state.
         self.link = None;
@@ -184,8 +190,8 @@ impl State {
         self.favorites = None;
         self.engines.clear();
         self.picker = PickerState::default();
-        self.selected = None;
-        self.managed = None;
+        self.layout = None;
+        self.layout_seq = 0;
         self.overview = overview::Overview::default();
         self.preferences = preferences::Preferences::default();
         self.app_settings = app_settings::AppSettingsState::default();

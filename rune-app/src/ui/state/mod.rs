@@ -273,10 +273,9 @@ pub struct State {
     pub favorites: Option<Vec<String>>,
     pub engines: Vec<Engine>,
     pub picker: PickerState,
-    /// The selected bot's id.
-    pub selected: Option<String>,
-    /// A session the selected bot manages, open instead of the bot's own chat. It is read only.
-    pub managed: Option<String>,
+    /// Workspace tab & split layout; the active tab of `active_group_id` is the focused chat.
+    pub layout: Option<crate::model::layout::WorkspaceLayout>,
+    pub(super) layout_seq: u64,
     pub overview: overview::Overview,
     pub preferences: preferences::Preferences,
     pub app_prefs: AppPrefs,
@@ -403,8 +402,8 @@ impl State {
             favorites: None,
             engines: Vec::new(),
             picker: PickerState::default(),
-            selected: None,
-            managed: None,
+            layout: None,
+            layout_seq: 0,
             overview: overview::Overview::default(),
             preferences: preferences::Preferences::default(),
             app_prefs: AppPrefs::default(),
@@ -515,7 +514,7 @@ impl State {
     }
 
     pub fn bot(&self) -> Option<&Bot> {
-        let id = self.selected.as_deref()?;
+        let id = self.selected_bot_id()?;
         self.bots.iter().find(|b| b.id == id)
     }
 

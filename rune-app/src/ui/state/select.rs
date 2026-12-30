@@ -3,6 +3,36 @@
 use super::*;
 
 impl State {
+    pub(in crate::ui) fn next_layout_ids(&mut self) -> crate::model::layout::ops::NewIds {
+        self.layout_seq += 1;
+        crate::model::layout::ops::NewIds::new(
+            format!("tab-{}", self.layout_seq),
+            format!("group-{}", self.layout_seq),
+        )
+    }
+
+    fn set_preview_session(&mut self, session_id: &str) {
+        let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let ids = self.next_layout_ids();
+        self.layout = Some(match self.layout.take() {
+            Some(layout) => crate::model::layout::ops::replace_preview_session_op(
+                layout,
+                session_id,
+                ids,
+                false,
+                None,
+                None,
+                now_ms,
+            ),
+            None => crate::model::layout::create_default_session_layout(
+                session_id,
+                &ids.tab_id,
+                "group-1",
+                now_ms,
+            ),
+        });
+    }
+
     /// Parks the open chat's draft and takes up `session_id`'s.
     pub(in crate::ui) fn swap_draft(&mut self, session_id: Option<&str>) {
         if let Some(open) = self.chat_id() {
@@ -18,16 +48,20 @@ impl State {
             return;
         };
         let (session_id, private) = (bot.session_id.clone(), bot.private);
-        let opened = self.selected.as_deref() != Some(bot_id);
+        let opened = self.selected_bot_id() != Some(bot_id);
         // Picking a chat is the user's word: no reconnect may pull them out of it afterwards.
         self.reopen_managed = None;
         self.reset_drawer();
         let was_covered = self.close_pages();
-        let was_managed = self.managed.is_some() || was_covered;
+        let was_managed = self.managed_session_id().is_some() || was_covered;
         if self.chat_id().as_deref() != Some(&session_id) {
             self.swap_draft(Some(&session_id));
         }
-        self.managed = None;
+        if !opened && self.managed_session_id().is_some() {
+            if let Some(layout) = self.layout.take() {
+                self.layout = Some(crate::model::layout::ops::close_focused_op(layout));
+            }
+        }
         if opened || was_managed {
             self.close_status_bar_overlays();
         }
@@ -40,11 +74,14 @@ impl State {
             self.diff_ui.clear();
             self.rail.reset();
             self.composer_dragging = false;
-            self.selected = Some(bot_id.to_owned());
+            self.set_preview_session(&session_id);
         } else if was_managed {
             self.picker.open = false;
             self.rail.reset();
             self.composer_dragging = false;
+            if self.focused_session_id() != Some(session_id.as_str()) {
+                self.set_preview_session(&session_id);
+            }
         }
         // A private chat is never asked for.
         if private {
@@ -106,7 +143,23 @@ impl State {
         self.close_process_log();
         // A panel over the chat would hide what was asked for.
         self.overview.set_open(overview::Place::Over, false);
-        self.managed = Some(session_id.to_owned());
+        let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let ids = self.next_layout_ids();
+        let over_bot = self.selected_bot_id().is_some() && self.managed_session_id().is_none();
+        self.layout = Some(match self.layout.take() {
+            Some(layout) if over_bot => crate::model::layout::ops::open_session_op(
+                layout, session_id, ids, false, None, now_ms,
+            ),
+            Some(layout) => crate::model::layout::ops::replace_preview_session_op(
+                layout, session_id, ids, false, None, None, now_ms,
+            ),
+            None => crate::model::layout::create_default_session_layout(
+                session_id,
+                &ids.tab_id,
+                "group-1",
+                now_ms,
+            ),
+        });
         if switching {
             self.close_status_bar_overlays();
         }
@@ -171,7 +224,12 @@ impl State {
         if self.chat_id() != back_to {
             self.swap_draft(back_to.as_deref());
         }
-        self.managed = None;
+        if self.managed_session_id().is_some()
+            && let Some(layout) = self.layout.take()
+        {
+            let next = crate::model::layout::ops::close_focused_op(layout);
+            self.layout = (crate::model::layout::ops::tab_count(Some(&next)) > 0).then_some(next);
+        }
         self.reopen_managed = None;
         self.picker.open = false;
         self.composer_dragging = false;
@@ -230,8 +288,7 @@ impl State {
         self.close_process_log();
         self.picker.open = false;
         self.swap_draft(None);
-        self.selected = None;
-        self.managed = None;
+        self.layout = None;
         self.composer_dragging = false;
         self.diff_ui.clear();
         self.rail.reset();

@@ -201,7 +201,10 @@ impl State {
     /// The daemon said a session changed: read the list now instead of at the next poll.
     pub(in crate::ui) fn overview_sessions_changed(&mut self) {
         // The sidebar lists sessions whether or not the panel is open.
-        if self.sidebar.connected() || self.overview.watching.is_some() || self.managed.is_some() {
+        if self.sidebar.connected()
+            || self.overview.watching.is_some()
+            || self.managed_session_id().is_some()
+        {
             self.request(Want::Sessions);
         }
     }
@@ -216,8 +219,7 @@ impl State {
 
     fn fetched(&mut self, want: Want, result: Result<Data, String>) {
         let open = self
-            .managed
-            .as_deref()
+            .managed_session_id()
             .and_then(|id| self.overview.store.session(id))
             .map(|s| (s.updated_at.clone(), s.status.clone()));
         self.overview.store.apply(&want, result);
@@ -253,7 +255,7 @@ impl State {
 
     /// Keeps the session that is open in step with its entry.
     fn sessions_changed(&mut self, before: Option<(String, String)>) {
-        let Some(id) = self.managed.clone() else {
+        let Some(id) = self.managed_session_id().map(str::to_owned) else {
             return;
         };
         let now = self
@@ -296,7 +298,7 @@ impl State {
                         self.overview.deleting = None;
                         self.overview.store.remove_session(&id);
                         self.chats.remove(&id);
-                        if self.managed.as_deref() == Some(&id) {
+                        if self.managed_session_id() == Some(id.as_str()) {
                             self.close_managed();
                         }
                         self.forget_session(&id);
