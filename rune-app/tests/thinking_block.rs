@@ -124,6 +124,10 @@ fn copy_thinking_takes_the_whole_text() {
     assert!(h.rect("copy-think-a1:think").is_none(), "closed");
     h.click(ROW);
     assert_eq!(h.label("copy-think-a1:think"), "Copy thinking");
+    let middle = |r: [f32; 4]| r[1] + r[3] / 2.0;
+    let (line, button) = (h.rect(ROW), h.rect("copy-think-a1:think"));
+    let off = middle(line.unwrap()) - middle(button.unwrap());
+    assert!(off.abs() <= 1.0, "the button is {off} px off the line");
     h.click("copy-think-a1:think");
     assert_eq!(h.copied(), Some(text.join("\n")));
     assert!(h.rect("thought-a1:think").is_some(), "the press folded it");

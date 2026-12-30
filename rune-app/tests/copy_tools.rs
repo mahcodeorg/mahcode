@@ -34,7 +34,10 @@ fn chat(name: &str, size: (f32, f32), calls: Value) -> Harness {
 #[test]
 fn code_is_copied_without_its_language_and_last_line_break() {
     let mut h = chat("copy_code", WIDE, bash(json!("basil")));
+    let right = |h: &Harness| h.rect("copy-code-a2-0").map(|r| (r[0] + r[2]).round());
+    let before = right(&h);
     h.click("copy-code-a2-0");
+    assert_eq!(right(&h), before, "the button left its corner");
     assert_eq!(
         h.copied().as_deref(),
         Some("water --plant basil\nwater --plant thyme")

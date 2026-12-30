@@ -45,33 +45,33 @@ pub struct Copy<'a> {
     pub boxed: bool,
 }
 
-/// The button is as wide with "Copied" as with "Copy": the longer word holds the room.
+/// Beside other things the button is as wide with "Copied" as with "Copy": the longer word holds
+/// the room. A boxed one has nothing beside it and fits its word.
 pub fn copy_button<M>(look: CopyLook, spec: Copy<'_>, on_press: impl IntoPressHandler<M>) -> El {
     let (word, icon, ink) = if spec.copied {
         ("Copied", &icons::TICK, look.success)
     } else {
         ("Copy", &icons::COPY, look.faint)
     };
-    let words = col()
-        .child(
-            text("Copied")
-                .font(look.font)
-                .color(Color::TRANSPARENT)
-                .a11y_hidden(),
-        )
-        .child(
-            text(word)
-                .font(look.font)
-                .color(ink)
-                .pin(Some(0.0), Some(0.0), None, None),
-        );
+    let shown = text(word).font(look.font).color(ink);
+    let words = if spec.boxed {
+        shown
+    } else {
+        col()
+            .child(
+                text("Copied")
+                    .font(look.font)
+                    .color(Color::TRANSPARENT)
+                    .a11y_hidden(),
+            )
+            .child(shown.pin(Some(0.0), Some(0.0), None, None))
+    };
     let mut button = row()
         .key(spec.key.to_owned())
         .focusable(true)
         .press_on_return()
         .focus_ring(2.0, 1.0, look.accent)
         .cursor(rune::Cursor::Pointer)
-        .self_start()
         .shrink_by(0.0)
         .px(6.0)
         .py(2.0)
@@ -86,6 +86,7 @@ pub fn copy_button<M>(look: CopyLook, spec: Copy<'_>, on_press: impl IntoPressHa
         .child(words);
     if spec.boxed {
         button = button
+            .self_start()
             .fill(look.surface)
             .border(1.0, look.border.alpha(0.6));
     }
