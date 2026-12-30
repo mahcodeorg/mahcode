@@ -1,0 +1,11 @@
+{
+  "engine": "codex",
+  "phase": "signing_in",
+  "message": "Waiting for you to sign in.",
+  "sign_in": {
+    "url": "https://example.com/device?invented=1",
+    "user_code": "INVE-NTED",
+    "accepts_code": true,
+    "this_computer_only": false
+  }
+}

@@ -1,41 +1,16 @@
-//! Utility models settings page, matching `UtilityModelsSection.tsx` and `UtilityPanel.tsx`.
+//! Utility models settings page, matching `UtilityModelsSection.tsx`.
 
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, col, row, text};
 
+use super::utility_card::{Panel, UTILITY_INTRO, panel_view};
+use super::utility_why::why_it_matters;
 use super::{UtilityArea, UtilitySection};
 use crate::model::api::UtilityModelsPatch;
-use crate::model::model_label;
 use crate::model::overview::types::UtilityModels;
 use crate::model::picker::Catalog;
-use crate::model::settings::draft::{is_free_model, is_native_model, records_text};
-use crate::model::types::Model;
+use crate::model::settings::draft::{is_native_model, records_text};
 use crate::ui::State;
-use crate::ui::kit::{
-    self, Look, Segment, Select, SelectOption, Theme, Tone, focusable, icons, picker, radius, size,
-    space,
-};
-
-const UTILITY_INTRO: &str = "A utility model is a second model that works in the background; your chat itself still goes to the chat\u{2019}s own model.";
-const WHY_CLOSE: &str = "A weak model can lose or garble details, and your bot then works from those. A good one keeps what matters.";
-const FREE_PRIVATE_WARNING: &str = "This is a free model reached through a gateway and may record text. Check its terms, or choose another for Private.";
-
-const WHY_POINTS: &[(&str, &str, &rune::Icon)] = &[
-    (
-        "Long chats keep going.",
-        "It shortens them.",
-        &icons::MESSAGE,
-    ),
-    (
-        "Your bot remembers.",
-        "It writes the bot\u{2019}s notes.",
-        &icons::REASONING,
-    ),
-    (
-        "You pick up where you left off.",
-        "It writes the handoff to a fresh chat or another model.",
-        &icons::BRANCH,
-    ),
-];
+use crate::ui::kit::{self, Segment, Select, SelectOption, Theme, Tone, picker, size, space};
 
 fn anchor_key(section: UtilitySection) -> &'static str {
     match section {
@@ -122,84 +97,6 @@ fn open_picker(s: &mut State, section: UtilitySection, tx: &mut Tx) {
     picker::open(s, picker_host(), anchor_key(section), tx);
 }
 
-fn section_models(section: UtilitySection, models: &[Model]) -> Vec<&Model> {
-    models
-        .iter()
-        .filter(|m| {
-            is_native_model(&m.id) && !(section == UtilitySection::Private && records_text(&m.id))
-        })
-        .collect()
-}
-
-fn suggestions(section: UtilitySection, models: &[Model], free: &[String]) -> Vec<String> {
-    let usable = section_models(section, models);
-    if section == UtilitySection::General {
-        let mut out: Vec<String> = usable
-            .iter()
-            .filter(|m| !m.id.starts_with("kilo/"))
-            .take(2)
-            .map(|m| m.id.clone())
-            .collect();
-        for id in free
-            .iter()
-            .filter(|id| usable.iter().any(|m| &m.id == *id))
-            .take(2)
-        {
-            if !out.contains(id) {
-                out.push(id.clone());
-            }
-        }
-        return out;
-    }
-    usable
-        .into_iter()
-        .filter(|m| !is_free_model(&m.id) && !privacy_note(&m.id).1)
-        .take(3)
-        .map(|m| m.id.clone())
-        .collect()
-}
-
-fn privacy_note(model: &str) -> (String, bool) {
-    if model.starts_with("kilo/nvidia/") && model.ends_with(":free") {
-        return (
-            "Text is sent to Kilo and on to NVIDIA. NVIDIA offers this model as a free trial: it records what is sent, may use it to improve its products, and asks you not to send personal or confidential information. Not for private or work code.".into(),
-            true,
-        );
-    }
-    if model.starts_with("kilo/kilo-auto/") && records_text(model) {
-        return (
-            "Text is sent to Kilo, which passes it to one of several companies\u{2019} free models, NVIDIA\u{2019}s among them, and the choice changes. Kilo says they may log it and use it to improve their services. Not for private or work code.".into(),
-            true,
-        );
-    }
-    if model.starts_with("kilo/") {
-        return (
-            "Text is sent to Kilo and to the company running the model. Free services may record it. Not for private or work code.".into(),
-            true,
-        );
-    }
-    let (provider, slug) = model.split_once('/').unwrap_or((model, ""));
-    if provider == "opencode-go"
-        && (slug.starts_with("deepseek-v4.1-flash") || slug.starts_with("deepseek-v4-pro"))
-        && !slug.contains("fast")
-    {
-        return (
-            "OpenCode Go lists zero retention for this model, under an agreement it renews monthly. Its pages do not say whether text is used for training.".into(),
-            false,
-        );
-    }
-    if provider == "deepseek" {
-        return (
-            "DeepSeek\u{2019}s privacy policy says it may use text to train and improve its models, stores data in China, and gives no fixed time for keeping it.".into(),
-            true,
-        );
-    }
-    (
-        format!("Text is sent to your \u{201c}{provider}\u{201d} provider, under its terms."),
-        false,
-    )
-}
-
 fn empty_text(section: UtilitySection, general_off: bool) -> &'static str {
     match section {
         UtilitySection::Private => {
@@ -212,68 +109,6 @@ fn empty_text(section: UtilitySection, general_off: bool) -> &'static str {
             "Your default model does this work, if you chose one. Otherwise long chats of General bots aren\u{2019}t shortened and they keep no notes."
         }
     }
-}
-
-fn why_it_matters(theme: &Theme, phone: bool) -> El {
-    let mut points = if phone {
-        col().w_full().gap(space::S)
-    } else {
-        row().w_full().gap(space::M)
-    };
-    for &(lead, rest, icon) in WHY_POINTS {
-        let item = row()
-            .gap(space::S)
-            .items_start()
-            .child(icons::view(icon, 15.0, theme.accent))
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .gap(space::HAIR)
-                    .child(
-                        text(lead)
-                            .font(theme.text(size::SMALL, 600.0))
-                            .color(theme.fg)
-                            .wrap()
-                            .w_full(),
-                    )
-                    .child(
-                        text(rest)
-                            .font(theme.text(size::SMALL, 400.0))
-                            .color(theme.muted)
-                            .wrap()
-                            .w_full(),
-                    ),
-            );
-        points = points.child(if phone {
-            item.w_full()
-        } else {
-            item.grow(1.0).min_w(0.0)
-        });
-    }
-
-    col()
-        .key("app-settings-utility-why")
-        .w_full()
-        .gap(space::S)
-        .padding(space::M)
-        .radius(radius::XL)
-        .fill(theme.accent.alpha(0.06))
-        .border(1.0, theme.accent.alpha(0.25))
-        .child(
-            text("Why it matters")
-                .font(theme.text(size::UI, 600.0))
-                .color(theme.fg),
-        )
-        .child(points)
-        .child(el().w_full().h(1.0).fill(theme.accent.alpha(0.15)))
-        .child(
-            text(WHY_CLOSE)
-                .font(theme.text(size::SMALL, 400.0))
-                .color(theme.muted)
-                .wrap()
-                .w_full(),
-        )
 }
 
 fn area_note(s: &State, theme: &Theme, area: UtilityArea) -> Option<El> {
@@ -300,273 +135,33 @@ fn area_note(s: &State, theme: &Theme, area: UtilityArea) -> Option<El> {
 }
 
 fn panel(s: &State, theme: &Theme, section: UtilitySection, saved: Option<&UtilityModels>) -> El {
-    let tone = match section {
-        UtilitySection::General => Tone::Accent,
-        UtilitySection::Private => Tone::Success,
-    };
-    let shades = theme.shades(tone);
-    let icon = match section {
-        UtilitySection::General => &icons::SPARK,
-        UtilitySection::Private => &icons::LOCK,
-    };
-    let tagline = match section {
-        UtilitySection::General => "Everyday background work.",
-        UtilitySection::Private => "For sensitive text. Never uses General.",
-    };
-    let value = saved.and_then(|u| match section {
-        UtilitySection::General => u.general.as_deref(),
-        UtilitySection::Private => u.private.as_deref(),
-    });
     let loaded = s.app_settings.utility_loaded;
-    let disabled = !loaded || s.app_settings.utility_saving;
-    let usable = section_models(section, &s.models);
-
-    let header = row()
-        .w_full()
-        .gap(space::M)
-        .center_y()
-        .child(
-            row()
-                .size(30.0, 30.0)
-                .shrink_by(0.0)
-                .radius(radius::S)
-                .center()
-                .fill(shades.pill)
-                .border(1.0, shades.pill_border)
-                .child(icons::view(icon, 15.0, shades.ink)),
-        )
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(space::HAIR)
-                .child(
-                    text(section.label())
-                        .font(theme.text(size::CARD, 600.0))
-                        .color(theme.fg),
-                )
-                .child(
-                    text(tagline)
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(theme.muted)
-                        .wrap()
-                        .w_full(),
-                ),
-        );
-
-    let control = if !usable.is_empty() || value.is_some() {
-        let label = value
-            .map(|id| model_label::label(Some(id), &s.models).0)
-            .unwrap_or_else(|| "Choose a model".to_owned());
-        let mut btn = focusable(row(), theme)
-            .key(anchor_key(section))
-            .grow(1.0)
-            .min_w(0.0)
-            .h(36.0)
-            .px(space::M)
-            .gap(space::S)
-            .center_y()
-            .radius(radius::L)
-            .fill(theme.fg.alpha(0.045))
-            .border(1.0, theme.border)
-            .role("button")
-            .label(format!("{} model: {label}", section.label()))
-            .child(
-                text(label)
-                    .font(theme.text(size::UI, if value.is_some() { 500.0 } else { 400.0 }))
-                    .color(if value.is_some() {
-                        theme.fg
-                    } else {
-                        theme.muted
-                    })
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .truncate(),
-            )
-            .child(icons::view(&icons::CHEVRON_DOWN, 13.0, theme.muted));
-        btn = if disabled {
-            btn.disabled(true).opacity(0.5)
-        } else {
-            btn.hover_fill(theme.fg.alpha(0.07))
-                .on_press(move |st: &mut State, tx: &mut Tx| open_picker(st, section, tx))
-        };
-        let mut line = row().w_full().gap(space::S).center_y().child(btn);
-        if value.is_some() {
-            let mut clear = kit::small_button(
-                theme,
-                &format!("app-settings-utility-{}-clear", section.as_str()),
-                None,
-                "Clear",
-                Look::Quiet,
-                move |st: &mut State| {
-                    st.save_utility_models(area_for(section), patch_model(section, None));
-                },
-            );
-            if disabled {
-                clear = clear.disabled(true).opacity(0.5);
-            }
-            line = line.child(clear);
-        }
-        line
-    } else {
-        let msg = match section {
-            UtilitySection::Private => {
-                "Add a model from a provider you have a key for, or one on your own computer, to use it here."
-            }
-            UtilitySection::General => {
-                "No model is available yet. Add one under Models & providers."
-            }
-        };
-        row().w_full().child(
-            text(msg)
-                .font(theme.text(size::SMALL, 400.0))
-                .color(theme.muted)
-                .wrap()
-                .w_full(),
-        )
+    let general_off = saved.is_some_and(|u| u.general_off);
+    let spec = Panel {
+        section,
+        prefix: "app-settings-utility",
+        value: saved.and_then(|u| match section {
+            UtilitySection::General => u.general.as_deref(),
+            UtilitySection::Private => u.private.as_deref(),
+        }),
+        models: &s.models,
+        free: saved.map_or(&[][..], |u| &u.free_models),
+        loaded,
+        disabled: !loaded || s.app_settings.utility_saving,
+        empty: (
+            empty_text(section, general_off).to_owned(),
+            section == UtilitySection::Private || general_off,
+        ),
+        extra: None,
     };
-
-    let mut status_col = col().w_full().gap(space::XS);
-    if value.is_none() && loaded {
-        let general_off = saved.is_some_and(|u| u.general_off);
-        let waiting = section == UtilitySection::Private || general_off;
-        status_col = status_col.child(
-            text(empty_text(section, general_off))
-                .font(theme.text(size::SMALL, 400.0))
-                .color(if waiting { theme.warn } else { theme.muted })
-                .wrap()
-                .w_full(),
-        );
-    } else if let Some(id) = value {
-        let (note_text, keeps) = privacy_note(id);
-        let warn_color = section == UtilitySection::Private && keeps;
-        status_col = status_col.child(
-            text(note_text)
-                .font(theme.text(size::SMALL, 400.0))
-                .color(if warn_color { theme.warn } else { theme.muted })
-                .wrap()
-                .w_full(),
-        );
-        if section == UtilitySection::Private && is_free_model(id) {
-            status_col = status_col.child(
-                text(FREE_PRIVATE_WARNING)
-                    .font(theme.text(size::SMALL, 400.0))
-                    .color(theme.warn)
-                    .wrap()
-                    .w_full(),
-            );
-        }
-    }
-
-    let free = saved.map_or(&[][..], |u| &u.free_models);
-    let offered = suggestions(section, &s.models, free);
-    let mut chips_block = col().w_full().gap(space::XS);
-    if !offered.is_empty() {
-        let mut chips = row().w_full().flex_wrap().gap(space::XS);
-        for (idx, id) in offered.into_iter().enumerate() {
-            let active = value == Some(id.as_str());
-            let short = model_label::label(Some(&id), &s.models).0;
-            let label = if records_text(&id) {
-                format!("{short} \u{00b7} records text")
-            } else {
-                short
-            };
-            let next_val = if active { None } else { Some(id.clone()) };
-            let mut chip = focusable(row(), theme)
-                .key(format!(
-                    "app-settings-utility-{}-chip-{idx}",
-                    section.as_str()
-                ))
-                .h(28.0)
-                .px(space::M)
-                .gap(space::XS)
-                .center_y()
-                .radius(radius::PILL)
-                .border(1.0, if active { theme.accent } else { theme.border })
-                .fill(if active {
-                    theme.accent.alpha(0.10)
-                } else {
-                    theme.fg.alpha(0.02)
-                })
-                .role("button")
-                .label(label.clone())
-                .children(active.then(|| icons::view(&icons::TICK, 12.0, theme.fg)))
-                .child(
-                    text(label)
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(if active { theme.fg } else { theme.muted })
-                        .truncate(),
-                );
-            chip = if disabled {
-                chip.disabled(true).opacity(0.5)
-            } else {
-                chip.hover_fill(theme.fg.alpha(0.06))
-                    .on_press(move |st: &mut State| {
-                        st.save_utility_models(
-                            area_for(section),
-                            patch_model(section, next_val.clone()),
-                        );
-                    })
-            };
-            chips = chips.child(chip);
-        }
-        chips_block = chips_block
-            .child(
-                text("Suggested")
-                    .font(theme.text(size::TINY, 500.0))
-                    .color(theme.muted),
-            )
-            .child(chips);
-    }
-
-    let good_for: &[&str] = match section {
-        UtilitySection::General => &["Coding", "Public", "Everyday"],
-        UtilitySection::Private => &["Family", "Health", "Money", "Client work"],
-    };
-    let mut good_row = row().w_full().flex_wrap().gap(space::XS);
-    for use_case in good_for {
-        good_row = good_row.child(kit::chip(theme, use_case));
-    }
-    let choose_text = match section {
-        UtilitySection::General => {
-            "Free or cheap is fine, even if the provider keeps or learns from the text. Quality still matters."
-        }
-        UtilitySection::Private => {
-            "Pick a provider whose terms you trust, or a model on your own computer. mahcode can\u{2019}t check what a provider does."
-        }
-    };
-
-    col()
-        .key(format!("app-settings-utility-panel-{}", section.as_str()))
-        .w_full()
-        .gap(space::M)
-        .padding(space::L)
-        .radius(radius::XL)
-        .fill(theme.fg.alpha(0.025))
-        .border(1.0, theme.border)
-        .child(header)
-        .child(control)
-        .child(status_col)
-        .children((!offered_empty(&s.models, section, free)).then_some(chips_block))
-        .child(
-            col()
-                .w_full()
-                .gap(space::S)
-                .pt(space::S)
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
-                .child(good_row)
-                .child(
-                    text(choose_text)
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(theme.muted)
-                        .wrap()
-                        .w_full(),
-                ),
-        )
-}
-
-fn offered_empty(models: &[Model], section: UtilitySection, free: &[String]) -> bool {
-    suggestions(section, models, free).is_empty()
+    panel_view(
+        theme,
+        spec,
+        move |st: &mut State, tx: &mut Tx| open_picker(st, section, tx),
+        move |st: &mut State, model: Option<String>| {
+            st.save_utility_models(area_for(section), patch_model(section, model));
+        },
+    )
 }
 
 fn section_from_str(v: Option<&str>) -> UtilitySection {
@@ -601,9 +196,8 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
         row()
             .w_full()
             .gap(space::M)
-            .items_start()
-            .child(col().grow(1.0).min_w(0.0).child(general_panel))
-            .child(col().grow(1.0).min_w(0.0).child(private_panel))
+            .child(col().grow(1.0).min_w(0.0).child(general_panel.grow(1.0)))
+            .child(col().grow(1.0).min_w(0.0).child(private_panel.grow(1.0)))
     };
 
     let seg_options = [

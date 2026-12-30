@@ -49,7 +49,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [ ] **23. Pinned sessions strip**, private chat, sign-in and empty states (pinned strip dropped on web main (`afef6520`); pinned tabs belong to L4). Web: `session/private/*`, `SignInPanel.tsx`, `SessionEmptyState.tsx`.
 - [ ] **24. Files in chat:** download a sent file, open a linked file. Web: `FileChips.tsx`, `fileDownload.ts`.
 - [ ] **25. Voice input.** Web: `useDictation.ts`, `DictationOverlay.tsx`.
-- [ ] **26. "Set up mahcode"** guide. Web: `onboarding/*`.
+- [x] **26. "Set up mahcode"** guide. Web: `onboarding/*`.
 
 ## P4: big parts, a short plan before any code
 

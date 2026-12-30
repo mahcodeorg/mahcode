@@ -15,7 +15,9 @@ mod server;
 mod speech;
 mod telegram;
 mod telegram_personal;
-mod utility;
+pub(crate) mod utility;
+pub(crate) mod utility_card;
+pub(crate) mod utility_why;
 
 use std::cell::RefCell;
 use std::fmt;

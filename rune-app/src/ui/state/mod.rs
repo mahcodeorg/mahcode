@@ -313,6 +313,8 @@ pub struct State {
     pub automations: automations::AutomationsPageState,
     pub active_page: ActivePage,
     pub memories: memories::MemoriesPageState,
+    /// The first-start guide; while open it covers the window.
+    pub onboarding: super::onboarding::Onboarding,
     pub status_bar: super::status_bar::StatusBarState,
     /// The phone drawer over the chat: where it is and what holds it.
     pub drawer: super::frame::Drawer,
@@ -447,6 +449,7 @@ impl State {
             automations: automations::AutomationsPageState::default(),
             active_page: ActivePage::default(),
             memories: memories::MemoriesPageState::default(),
+            onboarding: Default::default(),
             status_bar: super::status_bar::StatusBarState::default(),
             drawer: super::frame::Drawer::default(),
             health: None,

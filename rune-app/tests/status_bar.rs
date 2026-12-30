@@ -104,6 +104,9 @@ fn status_bar_renders_on_desktop_hides_below_900_and_respects_item_visibility() 
     h.rt.update(|s, _| s.open_app_settings(Some(SettingsSection::General)));
     h.serve();
     assert!(h.rt.presented("app-settings-status-bar-visible").is_some());
+    // The last rows lie below the fold.
+    h.rt.wheel(700.0, 450.0, -600.0);
+    h.settle();
     h.click("app-settings-status-bar-item-relay");
     h.click("app-settings-status-bar-item-branch");
     assert!(h.rt.presented("status-bar-relay").is_none());

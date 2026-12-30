@@ -1,7 +1,7 @@
 //! The bot preferences dialog: shell, navigation, and per-opening isolated session state.
 
 mod actions;
-mod avatar;
+pub(crate) mod avatar;
 mod general;
 mod mailbox;
 mod permissions;

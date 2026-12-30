@@ -12,6 +12,7 @@ pub mod kit;
 mod live;
 pub mod memories;
 mod models;
+pub mod onboarding;
 pub mod overview;
 pub mod preferences;
 pub mod process_log;
@@ -61,6 +62,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.poll_compaction_live(clock, tx);
     dirty |= s.poll_memories_search(clock, tx);
     dirty |= s.poll_app_settings(clock, tx);
+    dirty |= s.poll_onboarding(clock, tx);
     dirty |= s.poll_layout_sync(clock, tx);
     dirty |= s.poll_pinned_sync(clock, tx);
     dirty |= process_log::poll(s, clock, tx);
@@ -204,6 +206,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .window_drag()
         })
     };
+    if s.bots_loaded && s.onboarding.open {
+        return onboarding::view(s, &theme, width, height, strip_h, reduced_motion);
+    }
     let mut root = col()
         .w_full()
         .h_full()

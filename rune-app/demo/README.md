@@ -50,3 +50,12 @@ to the throwaway daemon on 4141; `shot.cjs` takes the web pictures through headl
 `shots.sh` takes the app ones (wide, phone, popover via `click.json`, hover via `hover.json`,
 row via `row.json`). Note: the original `fx` folder of this set (a link to a fixtures folder
 named after the local server) was not kept; the app side uses `demo/` itself (`--fixtures demo`).
+
+## `demo/onboarding/` (the first-start guide, PARITY 26)
+
+No bots and `onboarding.json` with `"show": true`, so the guide opens by itself. The engines are
+in `onboarding-setup.json`, the invented sign-in of Connect in `engine-connect.json`, the folder
+browser's listing in `folders.json`. Later steps are reached with `--rune-script` clicks
+(`setup-continue`, `setup-later`, `setup-connect-codex`, `setup-folder-existing`, `setup-browse`).
+
+    mahcode-app --fixtures demo/onboarding --rune-size 1280x820 --rune-theme dark --rune-at 1.5 --prefer reduce-motion --rune-snap step1.png

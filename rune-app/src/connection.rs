@@ -13,6 +13,7 @@ use crate::loader;
 use crate::model::app_prefs::SettingsSection;
 use crate::model::auth::AuthGate;
 use crate::model::context;
+use crate::model::onboarding::{draft as setup_draft, worker as setup_worker};
 use crate::model::overview::worker as overview_worker;
 use crate::model::pictures;
 use crate::model::relay::RelayChannel;
@@ -277,6 +278,18 @@ pub fn start_with_updater(
     let (pref_tx, pref_rx) = mpsc::channel();
     state.preferences.connect(pref_tx.clone());
 
+    let (setup_tx, setup_rx) = mpsc::channel();
+    state.onboarding.connect(setup_tx);
+    let setup_id = server
+        .map(|s| s.id.clone())
+        .or_else(|| daemon.as_ref().map(|d| d.0.clone()));
+    state.onboarding.draft_path = persist
+        .then(store::state_dir)
+        .flatten()
+        .zip(setup_id)
+        .filter(|_| daemon.is_some())
+        .map(|(dir, id)| setup_draft::path_in(&dir, &id));
+
     // Saved responses and an asked-for chat are read before the first frame, so a headless
     // snapshot shows them.
     if daemon.is_none() || opts.bot.is_some() {
@@ -293,6 +306,10 @@ pub fn start_with_updater(
             }
         }
         loader::serve_pending(state, &requests_rx, &source);
+        if daemon.is_none() {
+            // The progress, then what the guide loads when it opens.
+            ui::onboarding::serve_pending(state, &setup_rx, &source);
+        }
         if matches!(source, Source::Fixtures(_)) {
             sidebar_worker::fetch_all_sync(&source, |want, result| {
                 state.apply_sidebar(&want, result);
@@ -341,6 +358,18 @@ pub fn start_with_updater(
             ctx_updater.update(move |state: &mut State, _| {
                 if state.generation == generation {
                     state.apply_context_reply(stamped.generation, stamped.reply);
+                }
+            });
+        });
+    });
+
+    let setup_updater = updater.clone();
+    let setup_source = source.clone();
+    std::thread::spawn(move || {
+        setup_worker::run(setup_source, setup_rx, move |answered| {
+            setup_updater.update(move |state: &mut State, _| {
+                if state.generation == generation {
+                    state.apply_onboarding(answered);
                 }
             });
         });
