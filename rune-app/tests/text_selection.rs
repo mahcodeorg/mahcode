@@ -253,7 +253,7 @@ fn e_selection_survives_scrolling_first_message_out_of_view() {
             json!([]),
         ));
     }
-    let mut h = Harness::open("sel_e_virtual", json!(items), (1200.0, 600.0));
+    let mut h = Harness::open("sel_e_virtual", json!(items), (1200.0, 640.0));
     let (sx, sy) = h.rt.find("chat-s1").expect("chat scroller");
     let vp = h.rect("chat-s1").expect("chat viewport");
 

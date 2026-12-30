@@ -338,7 +338,7 @@ fn loading_older_page_keeps_reading_position_steady() {
     let anchor = (0..120)
         .filter(|i| i % 6 == 0)
         .map(|i| format!("diff-o-{i}-head"))
-        .find(|k| h.rect(k).is_some_and(|r| r[1] > 120.0 && r[1] < 600.0))
+        .find(|k| h.rect(k).is_some_and(|r| r[1] > 120.0 && r[1] < 660.0))
         .expect("visible diff card anchor");
     let before = h.rect(&anchor).unwrap();
 
