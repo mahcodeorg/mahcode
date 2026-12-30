@@ -1,6 +1,7 @@
 //! The bot overview beside a chat: what of it the app holds, and where it stands in the window.
 
 mod actions;
+pub(crate) use actions::quota_want_for;
 pub mod compaction;
 pub mod compaction_card;
 pub mod compaction_live;
@@ -12,7 +13,7 @@ pub mod context_items;
 pub mod context_state;
 pub mod context_view;
 mod dialogs;
-mod lists;
+pub(crate) mod lists;
 mod panel;
 mod processes;
 mod sections;

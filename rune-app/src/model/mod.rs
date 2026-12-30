@@ -48,6 +48,7 @@ pub mod socket;
 pub mod source;
 pub mod status_bar;
 pub mod store;
+pub mod telemetry;
 pub mod tool_label;
 #[cfg(test)]
 mod tool_label_tests;

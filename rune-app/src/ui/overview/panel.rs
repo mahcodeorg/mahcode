@@ -248,7 +248,9 @@ pub fn view(
     if let Some(part) = lists::mcp(s, bot, theme, reduced_motion) {
         parts.push(("mcp", part));
     }
-    if let Some(part) = lists::quota(s, bot, theme) {
+    if let Some(model) = bot.selected_model.as_deref()
+        && let Some(part) = lists::quota(s, model, theme)
+    {
         parts.push(("quota", part));
     }
     let mut content = col()

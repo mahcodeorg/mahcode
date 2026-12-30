@@ -35,6 +35,8 @@ impl State {
             self.overview.list_open = false;
             self.overview.deleting = None;
             self.overview.sheet.close_now();
+            self.telemetry.close();
+            self.telemetry.close();
             self.close_compaction_live();
             self.close_process_log();
             self.picker.open = false;
@@ -108,6 +110,7 @@ impl State {
         // A panel over the chat would hide what was asked for.
         self.overview.set_open(overview::Place::Over, false);
         self.overview.sheet.close_now();
+        self.telemetry.close();
         self.managed = Some(session_id.to_owned());
         if switching {
             self.close_status_bar_overlays();

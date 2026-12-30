@@ -19,6 +19,7 @@ mod send;
 pub mod servers;
 pub mod sidebar;
 mod state;
+pub mod telemetry;
 pub(crate) use state::Role;
 pub mod status_bar;
 pub mod time;
@@ -62,6 +63,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         dirty = true;
     }
     dirty |= s.overview.sheet.poll(clock, tx);
+    dirty |= telemetry::poll(s, clock, tx);
     dirty |= transcript::rail::poll(s, clock, tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
@@ -203,6 +205,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 s.close_drawer(tx);
                 return true;
             }
+            if (ev.mods.cmd || ev.mods.ctrl)
+                && !ev.mods.alt
+                && !ev.mods.shift
+                && matches!(&ev.key, rune::Key::Text(c) if c.eq_ignore_ascii_case("i"))
+                && s.active_page == ActivePage::Chat
+                && s.chat_id().is_some()
+            {
+                s.toggle_telemetry();
+                return true;
+            }
             if app_settings::panels::is_toggle_sidebar_shortcut(&ev.key, ev.mods) {
                 s.toggle_panel_sidebar_open();
                 return true;
@@ -320,6 +332,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     },
                 )
             });
+        let telemetry_sheet = (s.active_page == ActivePage::Chat)
+            .then(|| telemetry::sheet(s, &theme, height, reduced_motion))
+            .flatten();
         let content = col()
             .w_full()
             .grow(1.0)
@@ -330,13 +345,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 // Behind the open drawer or sheet the chat takes no keys or presses. Not while
                 // it moves: a finger that holds it must not be let go of.
                 let chat = col().w_full().h_full().child(inner);
-                if s.drawer.covers_chat() || s.overview.sheet.is_open() {
+                if s.drawer.covers_chat()
+                    || s.overview.sheet.is_open()
+                    || s.telemetry.sheet.is_open()
+                {
                     chat.inert()
                 } else {
                     chat
                 }
             })
-            .children(overview_sheet);
+            .children(overview_sheet)
+            .children(telemetry_sheet);
         // The left menu, over the whole window while it is open or moving: from the top edge
         // down, the Mac's strip included; its own content starts below the window buttons.
         let menu = s
@@ -522,6 +541,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 sheet: narrow,
             },
         ));
+    }
+    if s.active_page == ActivePage::Chat
+        && let Some(popover) = telemetry::popover(s, &theme, height, reduced_motion)
+    {
+        root = root.child(popover);
     }
     if let Some(dialog) = process_log::dialog(s, &theme, width, height, reduced_motion) {
         root = root.child(dialog);

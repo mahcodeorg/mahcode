@@ -18,7 +18,11 @@ const QUOTA_EVERY: Duration = Duration::from_secs(120);
 
 /// The quota meter that applies to the bot's model.
 pub fn quota_want(bot: &Bot, force: bool) -> Option<Want> {
-    let model = bot.selected_model.as_deref()?;
+    quota_want_for(bot.selected_model.as_deref()?, force)
+}
+
+/// The same for any session's model.
+pub fn quota_want_for(model: &str, force: bool) -> Option<Want> {
     let provider = Provider::of(model)?;
     Some(Want::Quota {
         provider,

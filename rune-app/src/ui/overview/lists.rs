@@ -5,7 +5,7 @@ use rune::{El, col, row, text as words};
 
 use super::super::State;
 use super::super::kit::{self, Head, Look, Theme, Tone, icons, size, space};
-use super::actions::{quota_want, shows_mcp};
+use super::actions::{quota_want_for, shows_mcp};
 use super::panel::head_button;
 use super::sections::{loaded, section};
 use crate::model::overview::api::Want;
@@ -388,8 +388,8 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<
 }
 
 /// Only for a model whose provider has a meter.
-pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
-    let want = quota_want(bot, false)?;
+pub fn quota(s: &State, model: &str, theme: &Theme) -> Option<El> {
+    let want = quota_want_for(model, false)?;
     let Want::Quota { provider, .. } = &want else {
         return None;
     };
@@ -409,7 +409,7 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
         (format!("cached{}", age.unwrap_or_default()), warn)
     });
     let refresh = {
-        let want = quota_want(bot, true)?;
+        let want = quota_want_for(model, true)?;
         let mut button = kit::icon_button(
             theme,
             "quota-refresh",

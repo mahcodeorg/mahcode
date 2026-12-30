@@ -1,11 +1,11 @@
 //! The bar across the top of a wide window, as `shell/HeaderBar.tsx`: a button to fold the left
-//! menu and the title. The right side stays empty until the review panel exists (the web app's
+//! menu and the title. The right side has the telemetry ring; the review panel is not there yet (the web app's
 //! button there is not the bot overview). A button is there only when what it opens exists.
 
 use rune::{El, col, el, row, text};
 
-use crate::ui::State;
 use crate::ui::kit::{self, Theme, icons, size};
+use crate::ui::{ActivePage, State, telemetry};
 
 /// Height of the bar (`h-10`).
 pub const HEIGHT: f32 = 40.0;
@@ -21,7 +21,7 @@ pub struct Bar<'a> {
     pub height: f32,
 }
 
-pub fn view(_s: &State, theme: &Theme, bar: Bar<'_>) -> El {
+pub fn view(s: &State, theme: &Theme, bar: Bar<'_>) -> El {
     let fold = kit::icon_button(
         theme,
         "show-sidebar",
@@ -67,6 +67,15 @@ pub fn view(_s: &State, theme: &Theme, bar: Bar<'_>) -> El {
         .window_drag()
         .child(fold)
         .child(names)
-        .child(el().grow(1.0));
+        .child(el().grow(1.0))
+        .children(telemetry_button(s, theme));
     col().w_full().shrink_by(0.0).child(line)
+}
+
+/// The telemetry ring of the chat in front. On its own, so it can move to a tab strip.
+fn telemetry_button(s: &State, theme: &Theme) -> Option<El> {
+    let session_id = (s.active_page == ActivePage::Chat)
+        .then(|| s.chat_id())
+        .flatten()?;
+    Some(telemetry::chip(s, theme, &session_id, false).no_window_drag())
 }

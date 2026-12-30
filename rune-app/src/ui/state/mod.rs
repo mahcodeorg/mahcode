@@ -278,6 +278,7 @@ pub struct State {
     /// A session the selected bot manages, open instead of the bot's own chat. It is read only.
     pub managed: Option<String>,
     pub overview: overview::Overview,
+    pub telemetry: crate::ui::telemetry::Telemetry,
     pub preferences: preferences::Preferences,
     pub app_prefs: AppPrefs,
     pub app_settings: app_settings::AppSettingsState,
@@ -406,6 +407,7 @@ impl State {
             selected: None,
             managed: None,
             overview: overview::Overview::default(),
+            telemetry: Default::default(),
             preferences: preferences::Preferences::default(),
             app_prefs: AppPrefs::default(),
             app_settings: app_settings::AppSettingsState::default(),

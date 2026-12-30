@@ -161,6 +161,8 @@ mod step2c_activity_and_compaction;
 mod step3_compaction_fixes;
 #[path = "../step3_compaction_live.rs"]
 mod step3_compaction_live;
+#[path = "../telemetry.rs"]
+mod telemetry;
 #[path = "../text_selection.rs"]
 mod text_selection;
 #[path = "../tool_groups.rs"]

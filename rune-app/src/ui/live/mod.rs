@@ -123,6 +123,7 @@ impl State {
         if !back {
             return;
         }
+        self.telemetry_reconnected();
         // Events were missed: read again what they would have said.
         self.ask(Request::Bots);
         self.ask(Request::BotOrder);
@@ -522,7 +523,13 @@ impl State {
             | Event::UtilityRetry { .. }
             | Event::UtilityQueued { .. }
             | Event::CompactionStarted { .. }
-            | Event::CompactionCompleted { .. }) => self.compaction_event(ev, after),
+            | Event::CompactionCompleted { .. }) => {
+                self.telemetry_event(&ev);
+                self.compaction_event(ev, after);
+            }
+            ev @ (Event::StepProgress { .. }
+            | Event::WatchdogStatus { .. }
+            | Event::ProjectCompactionSettings { .. }) => self.telemetry_event(&ev),
             Event::SessionMigrationStarted { session_id } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.summary_words = 0;
@@ -729,7 +736,10 @@ impl State {
                 }
             }
             // Nothing shows until the read comes back, so no frame is asked for here.
-            Event::UsageUpdated { .. } => self.load_usage_overview(),
+            Event::UsageUpdated { .. } => {
+                self.load_usage_overview();
+                self.telemetry_usage_updated();
+            }
             Event::Other => {}
         }
     }

@@ -315,6 +315,7 @@ fn older_messages_during_drag_do_not_jump_and_apply_after_release() {
     // Prepend 20 older turns while dragging.
     let older: Vec<Message> = (1..=20)
         .map(|i| Message {
+            token_usage: None,
             id: format!("old-{i:03}"),
             role: Role::User,
             content: format!("Older message {i}"),
