@@ -9,6 +9,7 @@ use std::sync::mpsc::Sender;
 use rune::TextEdit;
 
 mod chat;
+mod layout_workspace;
 mod order;
 mod page;
 mod pairing;
@@ -300,6 +301,8 @@ pub struct State {
     pub layout: Option<crate::model::layout::WorkspaceLayout>,
     pub layout_sync: crate::model::layout::sync::LayoutSync,
     pub tab_ui: tabs::TabUiState,
+    pub(super) known_bot_sessions: HashSet<String>,
+    pub(super) pruned_workspaces: HashSet<String>,
     pub(super) layout_seq: u64,
     pub(super) clock_now: f64,
     pub overview: overview::Overview,
@@ -431,6 +434,8 @@ impl State {
             layout: None,
             layout_sync: crate::model::layout::sync::LayoutSync::default(),
             tab_ui: tabs::TabUiState::default(),
+            known_bot_sessions: HashSet::new(),
+            pruned_workspaces: HashSet::new(),
             layout_seq: 0,
             clock_now: 0.0,
             overview: overview::Overview::default(),

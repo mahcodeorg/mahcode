@@ -114,16 +114,27 @@ impl Workspace {
 #[serde(default)]
 pub struct PinnedTabItem {
     pub id: String,
-    #[serde(deserialize_with = "nullable")]
-    pub kind: String,
-    #[serde(rename = "ref", deserialize_with = "nullable")]
-    pub target: String,
+    pub kind: Option<String>,
+    #[serde(rename = "ref")]
+    pub target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
+    #[serde(default, flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl PinnedTabItem {
+    pub fn kind_str(&self) -> &str {
+        self.kind.as_deref().unwrap_or("")
+    }
+
+    pub fn target_str(&self) -> &str {
+        self.target.as_deref().unwrap_or("")
+    }
 }
 
 /// Sidebar preferences inside `GET /api/ui-state`.

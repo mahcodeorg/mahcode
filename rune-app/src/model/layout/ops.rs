@@ -179,7 +179,7 @@ pub fn replace_preview_session_op(
         tab.ref_id = session_id.to_owned();
         tab.title = None;
         tab.pinned = Some(false);
-        tab.created_at = now_ms;
+        tab.created_at = serde_json::Number::from(now_ms);
     }
     layout.active_group_id = gid.clone();
     if let Some(group) = layout.groups.get_mut(&gid) {

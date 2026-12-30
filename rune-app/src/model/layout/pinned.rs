@@ -10,7 +10,7 @@ pub fn find_pinned_tab<'a>(
     ref_id: &str,
 ) -> Option<&'a PinnedTabItem> {
     list.iter()
-        .find(|item| item.kind == kind && item.target == ref_id)
+        .find(|item| item.kind_str() == kind && item.target_str() == ref_id)
 }
 
 pub fn is_tab_pinned(list: &[PinnedTabItem], kind: &str, ref_id: &str) -> bool {
@@ -30,11 +30,12 @@ pub fn create_session_pinned_tab(
         .unwrap_or("Untitled session");
     PinnedTabItem {
         id: format!("pin:session:{session_id}"),
-        kind: "session".to_owned(),
-        target: session_id.to_owned(),
+        kind: Some("session".to_owned()),
+        target: Some(session_id.to_owned()),
         title: Some(label.to_owned()),
         workspace_id: workspace_id.filter(|s| !s.is_empty()).map(str::to_owned),
         project_id: project_id.filter(|s| !s.is_empty()).map(str::to_owned),
+        extra: serde_json::Map::new(),
     }
 }
 
@@ -47,7 +48,7 @@ pub fn pin_tab(
 ) -> Vec<PinnedTabItem> {
     if let Some(existing_idx) = list
         .iter()
-        .position(|t| t.kind == item.kind && t.target == item.target)
+        .position(|t| t.kind_str() == item.kind_str() && t.target_str() == item.target_str())
     {
         return match index {
             None => list.to_vec(),
@@ -71,7 +72,7 @@ pub fn unpin_tab(list: &[PinnedTabItem], id: &str) -> Vec<PinnedTabItem> {
 /// Remove any pinned tab referencing a deleted session.
 pub fn remove_pinned_session(list: &[PinnedTabItem], session_id: &str) -> Vec<PinnedTabItem> {
     list.iter()
-        .filter(|t| !(t.kind == "session" && t.target == session_id))
+        .filter(|t| !(t.kind_str() == "session" && t.target_str() == session_id))
         .cloned()
         .collect()
 }

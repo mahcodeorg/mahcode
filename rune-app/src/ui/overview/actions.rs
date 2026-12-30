@@ -236,6 +236,8 @@ impl State {
             Want::Sessions => {
                 self.sessions_changed(open);
                 self.reopen_managed_session(false);
+                self.prune_stale_session_tabs();
+                self.sync_layout_workspace();
             }
             Want::Context(bot_id) => {
                 if let Some(ctx) = self.overview.store.context(bot_id).data.cloned() {
@@ -301,7 +303,7 @@ impl State {
                         if self.managed_session_id() == Some(id.as_str()) {
                             self.close_managed();
                         }
-                        self.on_session_deleted(&id);
+                        self.on_session_deleted(&id, false);
                         self.forget_session(&id);
                     }
                     Err(refusal) => {

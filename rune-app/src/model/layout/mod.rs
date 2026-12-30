@@ -1,5 +1,7 @@
 //! Pure tab & binary split-pane layout model matching `frontend/src/layout/model.ts`.
 
+mod node;
+pub use node::LayoutNode;
 pub mod ops;
 pub mod pinned;
 pub mod sync;
@@ -11,7 +13,6 @@ use serde::{Deserialize, Serialize};
 /// Server-side validation limits for `PUT /api/workspaces/{id}/layout`.
 pub const MAX_BYTES: usize = 64 * 1024;
 pub const MAX_GROUPS: usize = 16;
-pub const MAX_TABS: usize = 200;
 pub const MIN_RATIO: f64 = 0.1;
 pub const MAX_RATIO: f64 = 0.9;
 
@@ -83,7 +84,7 @@ pub struct LayoutTab {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<bool>,
-    pub created_at: u64,
+    pub created_at: serde_json::Number,
     #[serde(default, flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -103,20 +104,6 @@ pub struct TabGroup {
 pub enum SplitDir {
     Row,
     Column,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum LayoutNode {
-    Leaf {
-        group_id: String,
-    },
-    Split {
-        dir: SplitDir,
-        ratio: f64,
-        a: Box<LayoutNode>,
-        b: Box<LayoutNode>,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -192,9 +179,7 @@ pub fn create_empty_layout(group_id: &str) -> WorkspaceLayout {
     WorkspaceLayout {
         tabs: HashMap::new(),
         groups,
-        root: LayoutNode::Leaf {
-            group_id: group_id.to_owned(),
-        },
+        root: LayoutNode::leaf(group_id),
         active_group_id: group_id.to_owned(),
         extra: serde_json::Map::new(),
     }
@@ -230,30 +215,53 @@ fn promote_mru(mru: &[String], tab_id: &str) -> Vec<String> {
     next
 }
 
-/// Find a tab's owning group id, if any.
+/// Find a tab's owning group id, if any (deterministic order).
 pub fn find_tab_group<'a>(layout: &'a WorkspaceLayout, tab_id: &str) -> Option<&'a str> {
-    for (group_id, group) in &layout.groups {
-        if group.tab_ids.iter().any(|id| id == tab_id) {
-            return Some(group_id.as_str());
+    for group_id in list_leaf_groups(&layout.root) {
+        if let Some((k, group)) = layout.groups.get_key_value(&group_id)
+            && group.tab_ids.iter().any(|id| id == tab_id)
+        {
+            return Some(k.as_str());
+        }
+    }
+    let mut keys: Vec<&String> = layout.groups.keys().collect();
+    keys.sort();
+    for k in keys {
+        if layout.groups[k].tab_ids.iter().any(|id| id == tab_id) {
+            return Some(k.as_str());
         }
     }
     None
 }
 
-/// Find an existing tab matching `(kind, ref_id)` across all groups.
+/// Find an existing tab matching `(kind, ref_id)` across all groups (deterministic order).
 /// Returns `(tab_id, group_id)`.
 pub fn find_tab_by_ref<'a>(
     layout: &'a WorkspaceLayout,
     kind: &TabKind,
     ref_id: &str,
 ) -> Option<(&'a str, &'a str)> {
-    for (group_id, group) in &layout.groups {
-        for tab_id in &group.tab_ids {
+    for group_id in list_leaf_groups(&layout.root) {
+        if let Some((gk, group)) = layout.groups.get_key_value(&group_id) {
+            for tab_id in &group.tab_ids {
+                if let Some(tab) = layout.tabs.get(tab_id)
+                    && &tab.kind == kind
+                    && tab.ref_id == ref_id
+                {
+                    return Some((tab_id.as_str(), gk.as_str()));
+                }
+            }
+        }
+    }
+    let mut keys: Vec<&String> = layout.groups.keys().collect();
+    keys.sort();
+    for gk in keys {
+        for tab_id in &layout.groups[gk].tab_ids {
             if let Some(tab) = layout.tabs.get(tab_id)
                 && &tab.kind == kind
                 && tab.ref_id == ref_id
             {
-                return Some((tab_id.as_str(), group_id.as_str()));
+                return Some((tab_id.as_str(), gk.as_str()));
             }
         }
     }
@@ -292,9 +300,6 @@ pub fn open_tab(
         let (tab_id, group_id) = (tab_id.to_owned(), group_id.to_owned());
         return activate_tab(layout, &group_id, &tab_id);
     }
-    if layout.tabs.len() >= MAX_TABS {
-        return layout;
-    }
     let group_id = target_group_id
         .filter(|id| layout.groups.contains_key(*id))
         .unwrap_or(&layout.active_group_id)
@@ -308,7 +313,7 @@ pub fn open_tab(
         ref_id: input.ref_id,
         title: input.title,
         pinned: input.pinned,
-        created_at: input.created_at.unwrap_or(now_ms),
+        created_at: serde_json::Number::from(input.created_at.unwrap_or(now_ms)),
         extra: serde_json::Map::new(),
     };
     group.tab_ids.push(tab.id.clone());
@@ -321,14 +326,26 @@ pub fn open_tab(
 
 fn remove_group_from_tree(node: LayoutNode, group_id: &str) -> Option<LayoutNode> {
     match node {
-        LayoutNode::Leaf { group_id: id } => {
+        LayoutNode::Leaf {
+            group_id: id,
+            extra,
+        } => {
             if id == group_id {
                 None
             } else {
-                Some(LayoutNode::Leaf { group_id: id })
+                Some(LayoutNode::Leaf {
+                    group_id: id,
+                    extra,
+                })
             }
         }
-        LayoutNode::Split { dir, ratio, a, b } => {
+        LayoutNode::Split {
+            dir,
+            ratio,
+            a,
+            b,
+            extra,
+        } => {
             let a = remove_group_from_tree(*a, group_id);
             let b = remove_group_from_tree(*b, group_id);
             match (a, b) {
@@ -339,16 +356,19 @@ fn remove_group_from_tree(node: LayoutNode, group_id: &str) -> Option<LayoutNode
                     ratio,
                     a: Box::new(a),
                     b: Box::new(b),
+                    extra,
                 }),
             }
         }
+        LayoutNode::Other(val) => Some(LayoutNode::Other(val)),
     }
 }
 
 fn first_leaf_group_id(node: &LayoutNode) -> String {
     match node {
-        LayoutNode::Leaf { group_id } => group_id.clone(),
+        LayoutNode::Leaf { group_id, .. } => group_id.clone(),
         LayoutNode::Split { a, .. } => first_leaf_group_id(a),
+        LayoutNode::Other(_) => String::new(),
     }
 }
 
@@ -510,14 +530,12 @@ fn replace_leaf_with_split(
     place_before: bool,
 ) -> LayoutNode {
     match node {
-        LayoutNode::Leaf { group_id } => {
+        LayoutNode::Leaf { group_id, extra } => {
             if group_id != target_group_id {
-                return LayoutNode::Leaf { group_id };
+                return LayoutNode::Leaf { group_id, extra };
             }
-            let current = Box::new(LayoutNode::Leaf { group_id });
-            let fresh = Box::new(LayoutNode::Leaf {
-                group_id: new_group_id.to_owned(),
-            });
+            let current = Box::new(LayoutNode::Leaf { group_id, extra });
+            let fresh = Box::new(LayoutNode::leaf(new_group_id));
             let (a, b) = if place_before {
                 (fresh, current)
             } else {
@@ -528,6 +546,7 @@ fn replace_leaf_with_split(
                 ratio: clamp_ratio(ratio),
                 a,
                 b,
+                extra: serde_json::Map::new(),
             }
         }
         LayoutNode::Split {
@@ -535,6 +554,7 @@ fn replace_leaf_with_split(
             ratio: r,
             a,
             b,
+            extra,
         } => LayoutNode::Split {
             dir: d,
             ratio: r,
@@ -554,7 +574,9 @@ fn replace_leaf_with_split(
                 ratio,
                 place_before,
             )),
+            extra,
         },
+        LayoutNode::Other(val) => LayoutNode::Other(val),
     }
 }
 
@@ -603,25 +625,34 @@ pub fn set_split_ratio(
 ) -> WorkspaceLayout {
     fn update(node: LayoutNode, path: &[BranchStep], clamped: f64) -> LayoutNode {
         match node {
-            LayoutNode::Leaf { .. } => node,
-            LayoutNode::Split { dir, ratio, a, b } => match path.split_first() {
+            LayoutNode::Leaf { .. } | LayoutNode::Other(_) => node,
+            LayoutNode::Split {
+                dir,
+                ratio,
+                a,
+                b,
+                extra,
+            } => match path.split_first() {
                 None => LayoutNode::Split {
                     dir,
                     ratio: clamped,
                     a,
                     b,
+                    extra,
                 },
                 Some((BranchStep::A, rest)) => LayoutNode::Split {
                     dir,
                     ratio,
                     a: Box::new(update(*a, rest, clamped)),
                     b,
+                    extra,
                 },
                 Some((BranchStep::B, rest)) => LayoutNode::Split {
                     dir,
                     ratio,
                     a,
                     b: Box::new(update(*b, rest, clamped)),
+                    extra,
                 },
             },
         }
@@ -634,12 +665,13 @@ pub fn set_split_ratio(
 /// Collect all leaf group IDs in visual (left-to-right, top-to-bottom) order.
 pub fn list_leaf_groups(node: &LayoutNode) -> Vec<String> {
     match node {
-        LayoutNode::Leaf { group_id } => vec![group_id.clone()],
+        LayoutNode::Leaf { group_id, .. } => vec![group_id.clone()],
         LayoutNode::Split { a, b, .. } => {
             let mut out = list_leaf_groups(a);
             out.extend(list_leaf_groups(b));
             out
         }
+        LayoutNode::Other(_) => Vec::new(),
     }
 }
 
@@ -654,12 +686,12 @@ pub fn top_corner_groups(node: &LayoutNode) -> (&str, &str) {
         right = if *dir == SplitDir::Row { b } else { a };
     }
     let left_id = match left {
-        LayoutNode::Leaf { group_id } => group_id.as_str(),
-        LayoutNode::Split { .. } => unreachable!(),
+        LayoutNode::Leaf { group_id, .. } => group_id.as_str(),
+        LayoutNode::Split { .. } | LayoutNode::Other(_) => "",
     };
     let right_id = match right {
-        LayoutNode::Leaf { group_id } => group_id.as_str(),
-        LayoutNode::Split { .. } => unreachable!(),
+        LayoutNode::Leaf { group_id, .. } => group_id.as_str(),
+        LayoutNode::Split { .. } | LayoutNode::Other(_) => "",
     };
     (left_id, right_id)
 }

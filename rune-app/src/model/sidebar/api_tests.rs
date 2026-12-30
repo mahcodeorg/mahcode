@@ -85,7 +85,7 @@ fn parses_ui_state_with_defaults() {
     };
     assert_eq!(state.revision, 7);
     assert_eq!(state.bot_order, vec!["b2", "b1"]);
-    assert_eq!(state.pinned_tabs[0].target, "s1");
+    assert_eq!(state.pinned_tabs[0].target_str(), "s1");
     assert_eq!(state.prefs.sidebar.collapsed, vec!["project:p1"]);
     assert!(state.prefs.sidebar.show_archived);
     assert!(state.prefs.sidebar.show_models);

@@ -330,8 +330,14 @@ impl LayoutSync {
         if clock < due || self.in_flight_put.is_some() || !self.dirty {
             return None;
         }
-        let ws_id = self.workspace_id.as_ref()?.clone();
-        let layout = layout?.clone();
+        let Some(ws_id) = self.workspace_id.as_ref().cloned() else {
+            self.debounce_due = None;
+            return None;
+        };
+        let Some(layout) = layout.cloned() else {
+            self.debounce_due = None;
+            return None;
+        };
         self.debounce_due = None;
         self.dirty = false;
         self.in_flight_ops = std::mem::take(&mut self.pending_ops);
@@ -347,6 +353,22 @@ impl LayoutSync {
                 layout,
             },
         ))
+    }
+
+    /// Flushes any pending dirty layout immediately (used before switching workspaces).
+    pub fn flush_now(
+        &mut self,
+        layout: Option<&WorkspaceLayout>,
+    ) -> Option<(String, u64, PutLayoutRequest)> {
+        if !self.dirty {
+            return None;
+        }
+        // A save still on its way moves the server one revision on.
+        if self.in_flight_put.take().is_some() {
+            self.revision += 1;
+        }
+        self.debounce_due = Some(0.0);
+        self.poll_flush(0.0, layout)
     }
 
     pub fn apply_put_reply(

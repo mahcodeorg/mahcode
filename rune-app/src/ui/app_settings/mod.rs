@@ -376,7 +376,10 @@ impl State {
                 Some(self.sidebar.store.ui_state.prefs.usage.clone());
         }
         self.sidebar.store.ui_state.prefs.usage = next.clone();
-        self.put_ui_state(json!({ "prefs": { "usage": next } }));
+        self.put_ui_state_from(
+            json!({ "prefs": { "usage": next } }),
+            crate::model::settings::types::UiStateSaveOrigin::Usage,
+        );
     }
 
     pub fn set_usage_mode(&mut self, mode: UsageMode) {

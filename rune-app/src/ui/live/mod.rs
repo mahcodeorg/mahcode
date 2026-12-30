@@ -667,7 +667,7 @@ impl State {
                 }
             }
             Event::SessionDeleted { session_id } => {
-                self.on_session_deleted(&session_id);
+                self.on_session_deleted(&session_id, true);
                 after.sessions = true;
                 after.bots |= self.bot_of(&session_id).is_some();
             }

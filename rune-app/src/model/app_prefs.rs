@@ -48,20 +48,57 @@ fn default_true() -> bool {
     true
 }
 
+#[derive(Deserialize)]
+#[serde(default)]
+struct AppPrefsDe {
+    theme: ThemePref,
+    font_size: FontSizePref,
+    #[serde(default = "default_true")]
+    send_on_enter: bool,
+    #[serde(default = "default_true")]
+    sidebar_open: bool,
+    overview_open: Option<bool>,
+    right_panel_open: Option<bool>,
+    #[serde(default)]
+    sidebar_width: Option<u16>,
+}
+
+impl Default for AppPrefsDe {
+    fn default() -> Self {
+        Self {
+            theme: ThemePref::default(),
+            font_size: FontSizePref::default(),
+            send_on_enter: true,
+            sidebar_open: true,
+            overview_open: None,
+            right_panel_open: None,
+            sidebar_width: None,
+        }
+    }
+}
+
+impl From<AppPrefsDe> for AppPrefs {
+    fn from(raw: AppPrefsDe) -> Self {
+        Self {
+            theme: raw.theme,
+            font_size: raw.font_size,
+            send_on_enter: raw.send_on_enter,
+            sidebar_open: raw.sidebar_open,
+            overview_open: raw.overview_open.or(raw.right_panel_open).unwrap_or(true),
+            sidebar_width: raw.sidebar_width,
+        }
+    }
+}
+
 /// Persisted client-side preferences, stored alongside drafts/outbox in `Saved`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "AppPrefsDe")]
 pub struct AppPrefs {
     pub theme: ThemePref,
     pub font_size: FontSizePref,
-    #[serde(default = "default_true")]
     pub send_on_enter: bool,
-    #[serde(default = "default_true")]
     pub sidebar_open: bool,
-    #[serde(default = "default_true")]
-    #[serde(alias = "right_panel_open")]
     pub overview_open: bool,
-    #[serde(default)]
     pub sidebar_width: Option<u16>,
 }
 
