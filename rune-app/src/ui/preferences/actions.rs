@@ -186,11 +186,13 @@ impl State {
                         .iter()
                         .find(|b| b.id == bot_id)
                         .map(|b| b.session_id.clone());
-                    if self.selected_bot_id() == Some(bot_id.as_str()) {
-                        self.deselect();
-                    }
                     if let Some(session_id) = gone {
+                        // As the web does: the chat is left, its tab closed, its session forgotten.
+                        if self.chat_id().as_deref() == Some(session_id.as_str()) {
+                            self.deselect();
+                        }
                         self.drafts.remove(&session_id);
+                        self.finalize_session_delete(&session_id);
                     }
                     self.bots.retain(|b| b.id != bot_id);
                 }

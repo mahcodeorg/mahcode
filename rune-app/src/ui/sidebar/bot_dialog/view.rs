@@ -5,7 +5,7 @@ use rune::{Color, Cursor, El, ScrollSpec, TextEdit, col, el, row, text, text_inp
 use super::super::super::State;
 use super::super::super::kit::{self, Dialog, Look, Theme, avatar, icons, radius, size, space};
 use super::{
-    DIALOG_KEY, ForkDialog, MAX_BELONGS_TO_CHARS, MAX_BOT_NAME_CHARS, MAX_DESCRIPTION_CHARS,
+    BotDialog, DIALOG_KEY, MAX_BELONGS_TO_CHARS, MAX_BOT_NAME_CHARS, MAX_DESCRIPTION_CHARS,
     clamp_chars, parts,
 };
 
@@ -102,7 +102,7 @@ pub(super) fn input(
 fn line(input: El) -> El {
     input
         .single_line()
-        .on_submit(|s: &mut State, _| s.submit_fork_dialog())
+        .on_submit(|s: &mut State, _| s.submit_bot_dialog())
 }
 
 fn check_row(
@@ -112,7 +112,7 @@ fn check_row(
     words: &str,
     checked: bool,
     disabled: bool,
-    toggle: fn(&mut ForkDialog),
+    toggle: fn(&mut BotDialog),
 ) -> El {
     let mut check = row()
         .size(16.0, 16.0)
@@ -155,7 +155,7 @@ fn check_row(
         r = r.disabled(true).opacity(0.55);
     } else {
         r = r.on_press(move |s: &mut State| {
-            if let Some(form) = &mut s.sidebar.fork {
+            if let Some(form) = &mut s.sidebar.bot_dialog {
                 toggle(form);
             }
         });
@@ -180,7 +180,7 @@ pub(super) fn boxed(theme: &Theme, rows: Vec<El>) -> El {
     out
 }
 
-fn name_row(theme: &Theme, form: &ForkDialog) -> El {
+fn name_row(theme: &Theme, form: &BotDialog) -> El {
     let preview = avatar::view(
         avatar::Face {
             name: if form.name.text.is_empty() {
@@ -208,10 +208,10 @@ fn name_row(theme: &Theme, form: &ForkDialog) -> El {
             "Release Manager"
         },
         form.pending,
-        |s| &mut s.sidebar.fork.as_mut().expect("fork dialog open").name,
+        |s| &mut s.sidebar.bot_dialog.as_mut().expect("bot dialog open").name,
     ))
     .on_input_change(|s: &mut State, _| {
-        if let Some(form) = &mut s.sidebar.fork {
+        if let Some(form) = &mut s.sidebar.bot_dialog {
             clamp_chars(&mut form.name, MAX_BOT_NAME_CHARS);
         }
     })
@@ -233,7 +233,7 @@ fn name_row(theme: &Theme, form: &ForkDialog) -> El {
         .child(group(theme, "Name", None).grow(1.0).w(0.0).child(name))
 }
 
-fn switches(theme: &Theme, form: &ForkDialog) -> El {
+fn switches(theme: &Theme, form: &BotDialog) -> El {
     let mut rows = Vec::new();
     if form.quota_supported {
         rows.push(check_row(
@@ -267,7 +267,7 @@ fn switches(theme: &Theme, form: &ForkDialog) -> El {
     boxed(theme, rows)
 }
 
-fn colors(theme: &Theme, form: &ForkDialog) -> El {
+fn colors(theme: &Theme, form: &BotDialog) -> El {
     let mut swatches = row().w_full().flex_wrap().gap(space::S);
     for (slug, name) in COLORS {
         let active = form.color == *slug;
@@ -295,7 +295,7 @@ fn colors(theme: &Theme, form: &ForkDialog) -> El {
         if !form.pending {
             let pick = (*slug).to_owned();
             swatch = swatch.on_press(move |s: &mut State| {
-                if let Some(form) = &mut s.sidebar.fork {
+                if let Some(form) = &mut s.sidebar.bot_dialog {
                     form.color = pick.clone();
                 }
             });
@@ -305,7 +305,7 @@ fn colors(theme: &Theme, form: &ForkDialog) -> El {
     group(theme, "Color", None).child(swatches)
 }
 
-fn instructions(theme: &Theme, form: &ForkDialog) -> El {
+fn instructions(theme: &Theme, form: &BotDialog) -> El {
     let field = input(
         theme,
         "fork-instructions-input",
@@ -320,9 +320,9 @@ fn instructions(theme: &Theme, form: &ForkDialog) -> El {
         |s| {
             &mut s
                 .sidebar
-                .fork
+                .bot_dialog
                 .as_mut()
-                .expect("fork dialog open")
+                .expect("bot dialog open")
                 .instructions
         },
     )
@@ -335,7 +335,7 @@ fn instructions(theme: &Theme, form: &ForkDialog) -> El {
         .child(help(theme, "How the bot behaves. Included in its context."))
 }
 
-fn body(s: &State, theme: &Theme, form: &ForkDialog) -> El {
+fn body(s: &State, theme: &Theme, form: &BotDialog) -> El {
     let mut body = col()
         .w_full()
         .min_w(0.0)
@@ -354,14 +354,14 @@ fn body(s: &State, theme: &Theme, form: &ForkDialog) -> El {
             |s| {
                 &mut s
                     .sidebar
-                    .fork
+                    .bot_dialog
                     .as_mut()
-                    .expect("fork dialog open")
+                    .expect("bot dialog open")
                     .belongs_to
             },
         ))
         .on_input_change(|s: &mut State, _| {
-            if let Some(form) = &mut s.sidebar.fork {
+            if let Some(form) = &mut s.sidebar.bot_dialog {
                 clamp_chars(&mut form.belongs_to, MAX_BELONGS_TO_CHARS);
             }
         });
@@ -386,14 +386,14 @@ fn body(s: &State, theme: &Theme, form: &ForkDialog) -> El {
         |s| {
             &mut s
                 .sidebar
-                .fork
+                .bot_dialog
                 .as_mut()
-                .expect("fork dialog open")
+                .expect("bot dialog open")
                 .description
         },
     ))
     .on_input_change(|s: &mut State, _| {
-        if let Some(form) = &mut s.sidebar.fork {
+        if let Some(form) = &mut s.sidebar.bot_dialog {
             clamp_chars(&mut form.description, MAX_DESCRIPTION_CHARS);
         }
     });
@@ -410,36 +410,37 @@ fn body(s: &State, theme: &Theme, form: &ForkDialog) -> El {
         .children(parts::utility(s, theme, form).map(|el| el.key("fork-sec-utility")));
     if form.personal {
         body = body
-            .child(parts::folder(theme, form).key("fork-sec-folder"))
+            .child(parts::folder(s, theme, form).key("fork-sec-folder"))
             .child(parts::permissions(theme, form).key("fork-sec-permissions"));
     }
     body
 }
 
-/// Cancel and Fork, with what went wrong above them where it cannot scroll away.
-fn footer(theme: &Theme, form: &ForkDialog) -> El {
+/// Cancel and submit, with what went wrong above them where it cannot scroll away.
+fn footer(theme: &Theme, form: &BotDialog, reduced_motion: bool) -> El {
     let mut cancel = kit::small_button(
         theme,
         "fork-cancel",
         None,
         "Cancel",
         Look::Quiet,
-        |s: &mut State| s.close_fork_dialog(),
+        |s: &mut State| s.close_bot_dialog(),
     );
     if form.pending {
         cancel = cancel.disabled(true).opacity(0.5);
     }
+    let (icon, words) = match (form.forking(), form.pending) {
+        (true, true) => (Some(&icons::GIT_FORK), "Forking\u{2026}"),
+        (true, false) => (Some(&icons::GIT_FORK), "Fork bot"),
+        (false, _) => (None, "Create bot"),
+    };
     let mut submit = kit::small_button(
         theme,
         "fork-submit",
-        Some(&icons::GIT_FORK),
-        if form.pending {
-            "Forking\u{2026}"
-        } else {
-            "Fork bot"
-        },
+        icon,
+        words,
         Look::Accent,
-        |s: &mut State| s.submit_fork_dialog(),
+        |s: &mut State| s.submit_bot_dialog(),
     );
     if !form.can_submit() {
         submit = submit.disabled(true).opacity(0.5);
@@ -476,18 +477,23 @@ fn footer(theme: &Theme, form: &ForkDialog) -> El {
                 ),
         );
     }
+    let spinner = (form.pending && !form.forking()).then(|| {
+        kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion).key("bot-dialog-spinner")
+    });
     footer.child(
         row()
             .w_full()
             .gap(space::S)
             .justify_end()
+            .center_y()
+            .children(spinner)
             .child(cancel)
             .child(submit),
     )
 }
 
-pub fn dialog(s: &State, theme: &Theme) -> Option<El> {
-    let form = s.sidebar.fork.as_ref()?;
+pub fn dialog(s: &State, theme: &Theme, reduced_motion: bool) -> Option<El> {
+    let form = s.sidebar.bot_dialog.as_ref()?;
     let scrolled = theme.kit.scroll_bar(
         col()
             .key("fork-body")
@@ -504,16 +510,17 @@ pub fn dialog(s: &State, theme: &Theme) -> Option<El> {
         theme,
         Dialog {
             key: DIALOG_KEY,
-            title: if form.personal {
-                "Fork personal bot"
-            } else {
-                "Fork bot"
+            title: match (form.forking(), form.personal) {
+                (true, true) => "Fork personal bot",
+                (true, false) => "Fork bot",
+                (false, true) => "New personal bot",
+                (false, false) => "New bot",
             },
             subtitle: form.project_label.clone(),
             width: WIDTH,
             body: col().w_full().min_h(0.0).shrink_by(1.0).child(scrolled),
-            footer: Some(footer(theme, form)),
+            footer: Some(footer(theme, form, reduced_motion)),
         },
-        |s: &mut State| s.close_fork_dialog(),
+        |s: &mut State| s.close_bot_dialog(),
     ))
 }

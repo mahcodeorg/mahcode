@@ -11,7 +11,7 @@ use mahcode_app::model::overview::types::BotDetails;
 use mahcode_app::model::sidebar::types::{Project, Workspace, WorkspaceKind};
 use mahcode_app::model::source::Source;
 use mahcode_app::model::types::Bot;
-use mahcode_app::ui::sidebar::fork::{MAX_BOT_NAME_CHARS, format_fork_bot_name};
+use mahcode_app::ui::sidebar::bot_dialog::{MAX_BOT_NAME_CHARS, format_fork_bot_name};
 use mahcode_app::ui::{self, Reply, Request, State};
 use rune::{App, AppSpec, Env, Ime, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
@@ -240,7 +240,7 @@ fn forks_bot_via_menu_posts_payload_and_selects_new_bot() {
     open_fork_via_menu(&mut rt);
 
     assert!(rt.presented("fork-bot-dialog").is_some());
-    let form = rt.state.sidebar.fork.as_ref().unwrap();
+    let form = rt.state.sidebar.bot_dialog.as_ref().unwrap();
     assert_eq!(form.name.text, "Release Bot (fork)");
     assert_eq!(form.description.text, "Ships builds");
     assert_eq!(form.color, "emerald");
@@ -278,7 +278,7 @@ fn error_stays_in_dialog_with_typed_fields_preserved() {
     open_fork_via_menu(&mut rt);
 
     rt.update(|st, _| {
-        let f = st.sidebar.fork.as_mut().unwrap();
+        let f = st.sidebar.bot_dialog.as_mut().unwrap();
         f.name = rune::TextEdit::new("Custom Fork");
         f.description = rune::TextEdit::new("Keep this text");
     });
@@ -294,7 +294,7 @@ fn error_stays_in_dialog_with_typed_fields_preserved() {
 
     assert!(rt.presented("fork-bot-dialog").is_some());
     assert!(rt.presented("fork-error").is_some());
-    let f = rt.state.sidebar.fork.as_ref().unwrap();
+    let f = rt.state.sidebar.bot_dialog.as_ref().unwrap();
     assert!(!f.pending);
     assert_eq!(f.error.as_deref(), Some("name already taken"));
     assert_eq!(f.name.text, "Custom Fork");
@@ -347,7 +347,15 @@ fn a_personal_fork_carries_its_permissions_folder_and_owner() {
     rt.click("fork-permission-files_elsewhere");
     settle(&mut rt);
     assert!(rt.presented("fork-unlock-question").is_some());
-    assert!(rt.state.sidebar.fork.as_ref().unwrap().chosen.is_none());
+    assert!(
+        rt.state
+            .sidebar
+            .bot_dialog
+            .as_ref()
+            .unwrap()
+            .chosen
+            .is_none()
+    );
     rt.update(|_, tx| tx.scroll_into_view("fork-unlock"));
     settle(&mut rt);
     rt.click("fork-unlock");
@@ -358,7 +366,7 @@ fn a_personal_fork_carries_its_permissions_folder_and_owner() {
     rt.click("fork-folder-existing");
     settle(&mut rt);
     // An existing folder needs a path.
-    assert!(!rt.state.sidebar.fork.as_ref().unwrap().can_submit());
+    assert!(!rt.state.sidebar.bot_dialog.as_ref().unwrap().can_submit());
     rt.update(|_, tx| tx.scroll_into_view("fork-folder-input"));
     settle(&mut rt);
     rt.click("fork-folder-input");
@@ -383,7 +391,7 @@ fn instructions_take_several_lines_and_return_elsewhere_submits_once() {
     let (mut rt, rx, source) = harness(&url, false);
     open_fork_via_menu(&mut rt);
     serve(&mut rt, &rx, &source);
-    rt.update(|st, _| st.sidebar.fork.as_mut().unwrap().instructions.clear());
+    rt.update(|st, _| st.sidebar.bot_dialog.as_mut().unwrap().instructions.clear());
     rt.update(|_, tx| tx.scroll_into_view("fork-instructions-input"));
     settle(&mut rt);
     rt.click("fork-instructions-input");
@@ -391,7 +399,7 @@ fn instructions_take_several_lines_and_return_elsewhere_submits_once() {
     press(&mut rt, Key::Enter);
     rt.ime(Ime::Commit("Two".into()));
     settle(&mut rt);
-    let form = rt.state.sidebar.fork.as_ref().unwrap();
+    let form = rt.state.sidebar.bot_dialog.as_ref().unwrap();
     assert_eq!(form.instructions.text, "One\nTwo");
     assert!(!form.pending);
 
@@ -409,7 +417,7 @@ fn instructions_take_several_lines_and_return_elsewhere_submits_once() {
     assert_eq!(sent, 1);
     // Nothing closes it while the fork is on its way.
     press(&mut rt, Key::Escape);
-    assert!(rt.state.sidebar.fork.is_some());
+    assert!(rt.state.sidebar.bot_dialog.is_some());
 }
 
 #[test]
@@ -420,7 +428,7 @@ fn name_and_description_stop_at_their_limits() {
     rt.click("fork-name-input");
     rt.ime(Ime::Commit("x".repeat(80)));
     settle(&mut rt);
-    let form = rt.state.sidebar.fork.as_ref().unwrap();
+    let form = rt.state.sidebar.bot_dialog.as_ref().unwrap();
     assert_eq!(form.name.text.chars().count(), MAX_BOT_NAME_CHARS);
 }
 
@@ -434,7 +442,14 @@ fn the_threshold_slider_has_the_webs_steps() {
         tx.focus("fork-compact", true);
     });
     settle(&mut rt);
-    let tokens = |rt: &Runtime<State>| rt.state.sidebar.fork.as_ref().unwrap().auto_compact_tokens;
+    let tokens = |rt: &Runtime<State>| {
+        rt.state
+            .sidebar
+            .bot_dialog
+            .as_ref()
+            .unwrap()
+            .auto_compact_tokens
+    };
     assert_eq!(tokens(&rt), 250_000);
     press(&mut rt, Key::Right);
     assert_eq!(tokens(&rt), 300_000);
@@ -452,15 +467,27 @@ fn utility_and_model_follow_the_webs_rules() {
         st.bots[0].details.compactor_model = Some("acme/small".to_owned());
     });
     open_fork_via_menu(&mut rt);
-    let request = |rt: &Runtime<State>| rt.state.sidebar.fork.as_ref().unwrap().to_request();
+    let request = |rt: &Runtime<State>| rt.state.sidebar.bot_dialog.as_ref().unwrap().to_request();
     assert_eq!(request(&rt).utility, None);
     assert_eq!(request(&rt).compactor_model, None);
     // Another section starts at its default, which clears the copied model.
-    rt.update(|st, _| st.sidebar.fork.as_mut().unwrap().pick_section("general"));
+    rt.update(|st, _| {
+        st.sidebar
+            .bot_dialog
+            .as_mut()
+            .unwrap()
+            .pick_section("general")
+    });
     assert_eq!(request(&rt).utility.as_deref(), Some("general"));
     assert_eq!(request(&rt).compactor_model.as_deref(), Some(""));
     // Back to the source's section, its own model holds again.
-    rt.update(|st, _| st.sidebar.fork.as_mut().unwrap().pick_section("private"));
+    rt.update(|st, _| {
+        st.sidebar
+            .bot_dialog
+            .as_mut()
+            .unwrap()
+            .pick_section("private")
+    });
     assert_eq!(request(&rt).utility.as_deref(), Some("private"));
     assert_eq!(request(&rt).compactor_model, None);
 
@@ -477,10 +504,10 @@ fn utility_and_model_follow_the_webs_rules() {
     settle(&mut rt);
     rt.click("fork-model");
     settle(&mut rt);
-    assert!(rt.state.sidebar.fork_picker.open);
+    assert!(rt.state.sidebar.bot_picker.open);
     press(&mut rt, Key::Escape);
-    assert!(!rt.state.sidebar.fork_picker.open);
-    assert!(rt.state.sidebar.fork.is_some());
+    assert!(!rt.state.sidebar.bot_picker.open);
+    assert!(rt.state.sidebar.bot_dialog.is_some());
     rt.click("fork-model");
     settle(&mut rt);
     rt.ime(Ime::Commit("large".into()));
@@ -488,7 +515,7 @@ fn utility_and_model_follow_the_webs_rules() {
     press(&mut rt, Key::Enter);
     assert_eq!(request(&rt).model.as_deref(), Some("acme/large"));
     press(&mut rt, Key::Escape);
-    assert!(rt.state.sidebar.fork.is_none());
+    assert!(rt.state.sidebar.bot_dialog.is_none());
 }
 
 #[test]
@@ -501,5 +528,5 @@ fn the_dialog_outlives_its_source_bot() {
     assert!(rt.presented("fork-bot-dialog").is_some());
     rt.click("fork-cancel");
     settle(&mut rt);
-    assert!(rt.state.sidebar.fork.is_none());
+    assert!(rt.state.sidebar.bot_dialog.is_none());
 }

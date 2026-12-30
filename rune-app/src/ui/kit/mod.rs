@@ -90,6 +90,7 @@ pub use sidebar_items::{
     context_gauge, empty_line, face_button, face_strip, fold_heading, indented, model_pill,
     more_row, project_card, section_heading, session_row, state_ring, worktree_row,
 };
+pub use sidebar_items::{add_button, heading_with_add};
 pub use slider::step_slider;
 pub use summary::{format_commas, stage_label, words_text};
 pub use theme::{Insets, Shades, Theme, Tone, radius, size, space};

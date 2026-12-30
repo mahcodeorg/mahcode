@@ -149,7 +149,7 @@ impl State {
             || self.confirm_switch.is_some()
             || self.app_settings.open
             || self.preferences.session.is_some()
-            || self.sidebar.fork.is_some()
+            || self.sidebar.bot_dialog.is_some()
             || self.overview.list_open
             || self.overview.deleting.is_some()
             || self.overview.compaction_live.is_some()

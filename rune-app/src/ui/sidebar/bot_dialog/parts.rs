@@ -6,7 +6,7 @@ use super::super::super::State;
 use super::super::super::kit::{self, Look, Theme, avatar, icons, radius, size, space};
 use super::view::{boxed, group, help, input, label};
 use super::{
-    AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, AUTO_COMPACT_STEP, AvatarTab, ForkDialog, GENERAL,
+    AUTO_COMPACT_MAX, AUTO_COMPACT_MIN, AUTO_COMPACT_STEP, AvatarTab, BotDialog, GENERAL,
     MODEL_KEY, PRIVATE, Picking, UTILITY_MODEL_KEY, format_tokens, is_free_model, records_text,
     snap_tokens,
 };
@@ -15,6 +15,7 @@ use crate::model::picker::base_id;
 use crate::model::types::Model;
 
 const SLIDER_WIDTH: f32 = 240.0;
+const CARD_MIN: f32 = 224.0;
 const COMMANDS_NOTE: &str = "With commands allowed, the file limits cannot hold.";
 const LOCK_HELP: &str = "It reaches only its own folder and the ones you allow, whoever asks. Only you can change that.";
 const UNLOCK_WARNING: &str = "Unlocked, this bot can read and change any file you can. Anyone who can message it can ask it to.";
@@ -64,7 +65,7 @@ fn choices(tab: AvatarTab, personal: bool) -> Vec<Choice> {
 }
 
 fn pick_random(s: &mut State) {
-    let Some(form) = &mut s.sidebar.fork else {
+    let Some(form) = &mut s.sidebar.bot_dialog else {
         return;
     };
     let pool = choices(form.avatar_tab, form.personal);
@@ -81,7 +82,7 @@ fn pick_random(s: &mut State) {
     form.icon = pool[at].icon.clone();
 }
 
-pub(super) fn avatars(theme: &Theme, form: &ForkDialog) -> El {
+pub(super) fn avatars(theme: &Theme, form: &BotDialog) -> El {
     let mut tabs = vec![
         (AvatarTab::All, "All", "fork-tab-all"),
         (AvatarTab::Robots, "Robots", "fork-tab-robots"),
@@ -104,7 +105,7 @@ pub(super) fn avatars(theme: &Theme, form: &ForkDialog) -> El {
                 Look::Quiet
             },
             move |s: &mut State| {
-                if let Some(form) = &mut s.sidebar.fork {
+                if let Some(form) = &mut s.sidebar.bot_dialog {
                     form.avatar_tab = tab;
                 }
             },
@@ -163,7 +164,7 @@ pub(super) fn avatars(theme: &Theme, form: &ForkDialog) -> El {
         if !form.pending {
             let icon = choice.icon;
             tile = tile.on_press(move |s: &mut State| {
-                if let Some(form) = &mut s.sidebar.fork {
+                if let Some(form) = &mut s.sidebar.bot_dialog {
                     form.icon = icon.clone();
                 }
             });
@@ -219,7 +220,7 @@ fn model_button(theme: &Theme, key: &str, words: &str, set: bool, disabled: bool
     button
 }
 
-fn threshold(theme: &Theme, form: &ForkDialog) -> El {
+fn threshold(theme: &Theme, form: &BotDialog) -> El {
     let value = form.auto_compact_tokens;
     let snapped = snap_tokens(value);
     let stops = ((AUTO_COMPACT_MAX - AUTO_COMPACT_MIN) / AUTO_COMPACT_STEP) as usize + 1;
@@ -229,15 +230,18 @@ fn threshold(theme: &Theme, form: &ForkDialog) -> El {
         shown.push_str(&format!(" (slider: {})", format_tokens(snapped)));
     }
     let set = |s: &mut State, stop: usize| {
-        if let Some(form) = s.sidebar.fork.as_mut().filter(|f| !f.pending) {
-            form.auto_compact_tokens =
-                AUTO_COMPACT_MIN + AUTO_COMPACT_STEP * stop.min(stops_last()) as u64;
+        if let Some(form) = s.sidebar.bot_dialog.as_mut().filter(|f| !f.pending) {
+            let tokens = AUTO_COMPACT_MIN + AUTO_COMPACT_STEP * stop.min(stops_last()) as u64;
+            // A press on the stop already shown is not a choice.
+            form.threshold_moved |= tokens != snap_tokens(form.auto_compact_tokens);
+            form.auto_compact_tokens = tokens;
         }
     };
     let slider = kit::focusable(row(), theme)
         .key("fork-compact")
         .radius(radius::PILL)
-        .key_layer(move |s: &mut State, event, _| {
+        // Not a key layer: that would hold Tab here and take the arrows from the text fields.
+        .on_key(move |s: &mut State, event, _| {
             let next = match event.key {
                 Key::Left | Key::Down => at.saturating_sub(1),
                 Key::Right | Key::Up => at + 1,
@@ -290,7 +294,7 @@ fn stops_last() -> usize {
     ((AUTO_COMPACT_MAX - AUTO_COMPACT_MIN) / AUTO_COMPACT_STEP) as usize
 }
 
-pub(super) fn model_and_threshold(s: &State, theme: &Theme, form: &ForkDialog) -> El {
+pub(super) fn model_and_threshold(s: &State, theme: &Theme, form: &BotDialog) -> El {
     let set = !form.model.is_empty();
     let words = if set {
         model_name(&form.model, &s.models)
@@ -299,7 +303,7 @@ pub(super) fn model_and_threshold(s: &State, theme: &Theme, form: &ForkDialog) -
     };
     let mut choose = row().w_full().gap(space::XS).center_y().child(
         model_button(theme, MODEL_KEY, &words, set, form.pending)
-            .on_press(|s: &mut State, tx: &mut rune::Tx| s.pick_fork_model(Picking::Model, tx)),
+            .on_press(|s: &mut State, tx: &mut rune::Tx| s.pick_dialog_model(Picking::Model, tx)),
     );
     if set && !form.pending {
         choose = choose.child(kit::small_button(
@@ -308,7 +312,7 @@ pub(super) fn model_and_threshold(s: &State, theme: &Theme, form: &ForkDialog) -
             None,
             "Clear",
             Look::Quiet,
-            |s: &mut State| s.clear_fork_model(),
+            |s: &mut State| s.clear_dialog_model(),
         ));
     }
     row()
@@ -354,7 +358,7 @@ fn warning(theme: &Theme, words: &str) -> El {
 fn own_model(
     s: &State,
     theme: &Theme,
-    form: &ForkDialog,
+    form: &BotDialog,
     section: &str,
     saved: &UtilityModels,
 ) -> El {
@@ -380,7 +384,7 @@ fn own_model(
             own.is_some(),
             form.pending,
         )
-        .on_press(|s: &mut State, tx: &mut rune::Tx| s.pick_fork_model(Picking::Utility, tx)),
+        .on_press(|s: &mut State, tx: &mut rune::Tx| s.pick_dialog_model(Picking::Utility, tx)),
     );
     if own.is_some() && !form.pending {
         choose = choose.child(kit::small_button(
@@ -390,7 +394,7 @@ fn own_model(
             "Use default",
             Look::Quiet,
             |s: &mut State| {
-                if let Some(form) = &mut s.sidebar.fork {
+                if let Some(form) = &mut s.sidebar.bot_dialog {
                     form.picked_own = Some(None);
                 }
             },
@@ -432,7 +436,7 @@ fn own_model(
 }
 
 /// The General and Private cards; nothing until the utility models are read.
-pub(super) fn utility(s: &State, theme: &Theme, form: &ForkDialog) -> Option<El> {
+pub(super) fn utility(s: &State, theme: &Theme, form: &BotDialog) -> Option<El> {
     let saved = s.overview.store.utility().data?;
     let selected = form.section(Some(saved));
     let mut cards = row().w_full().flex_wrap().gap(space::S).items_start();
@@ -482,15 +486,16 @@ pub(super) fn utility(s: &State, theme: &Theme, form: &ForkDialog) -> Option<El>
             .child(dot);
         if !form.pending {
             head = head.on_press(move |s: &mut State| {
-                if let Some(form) = &mut s.sidebar.fork {
+                if let Some(form) = &mut s.sidebar.bot_dialog {
                     form.pick_section(section);
                 }
             });
         }
         let mut card = col()
             .grow(1.0)
+            // The web's 14rem: a narrower dialog stacks the two cards.
             .w(220.0)
-            .min_w(0.0)
+            .min_w(CARD_MIN)
             .radius(radius::L)
             .border(
                 1.0,
@@ -545,7 +550,7 @@ fn radio_row(theme: &Theme, key: &str, words: &str, active: bool, existing: bool
         );
     if !off {
         r = r.on_press(move |s: &mut State| {
-            if let Some(form) = &mut s.sidebar.fork
+            if let Some(form) = &mut s.sidebar.bot_dialog
                 && form.folder.is_some() != existing
             {
                 form.folder = existing.then(Default::default);
@@ -555,7 +560,18 @@ fn radio_row(theme: &Theme, key: &str, words: &str, active: bool, existing: bool
     r
 }
 
-pub(super) fn folder(theme: &Theme, form: &ForkDialog) -> El {
+/// The path shown as an example fits the computer running mahcode (`exampleFolder`).
+fn example_folder(s: &State, form: &BotDialog) -> &'static str {
+    // A fork shows the plain one, as the web's does.
+    let health = s.health.as_ref().filter(|_| !form.forking());
+    match health.map(|h| h.os.as_str()) {
+        Some("windows") => "C:\\Users\\me\\Documents\\family",
+        Some("macos") => "/Users/me/Documents/family",
+        _ => "/home/me/Documents/family",
+    }
+}
+
+pub(super) fn folder(s: &State, theme: &Theme, form: &BotDialog) -> El {
     let mut out = group(theme, "Folder", None)
         .child(radio_row(
             theme,
@@ -580,18 +596,18 @@ pub(super) fn folder(theme: &Theme, form: &ForkDialog) -> El {
                 "fork-folder-input",
                 "Existing folder path",
                 path,
-                "/home/me/Documents/family",
+                example_folder(s, form),
                 form.pending,
                 |s| {
                     s.sidebar
-                        .fork
+                        .bot_dialog
                         .as_mut()
                         .and_then(|f| f.folder.as_mut())
                         .expect("folder field shown")
                 },
             )
             .single_line()
-            .on_submit(|s: &mut State, _| s.submit_fork_dialog()),
+            .on_submit(|s: &mut State, _| s.submit_bot_dialog()),
         );
     }
     out
@@ -656,7 +672,7 @@ fn switch_row(theme: &Theme, switch: Switch<'_>, press: impl Fn(&mut State) + 's
 fn unlock_question(theme: &Theme) -> El {
     let answer = |unlock: bool| {
         move |s: &mut State| {
-            if let Some(form) = &mut s.sidebar.fork {
+            if let Some(form) = &mut s.sidebar.bot_dialog {
                 form.asking_unlock = false;
                 if unlock {
                     form.toggle_permission("files_elsewhere", true);
@@ -697,7 +713,7 @@ fn unlock_question(theme: &Theme) -> El {
         )
 }
 
-pub(super) fn permissions(theme: &Theme, form: &ForkDialog) -> El {
+pub(super) fn permissions(theme: &Theme, form: &BotDialog) -> El {
     let out = group(theme, "Permissions", None);
     if let Some(error) = &form.permissions_error {
         return out.child(warning(theme, error).color(theme.danger));
@@ -732,7 +748,7 @@ pub(super) fn permissions(theme: &Theme, form: &ForkDialog) -> El {
                     disabled: form.pending || blocked,
                 },
                 move |s: &mut State| {
-                    let Some(form) = &mut s.sidebar.fork else {
+                    let Some(form) = &mut s.sidebar.bot_dialog else {
                         return;
                     };
                     let v = form.switches();
@@ -776,7 +792,7 @@ pub(super) fn permissions(theme: &Theme, form: &ForkDialog) -> El {
                 disabled: form.pending || blocked || waiting,
             },
             move |s: &mut State| {
-                if let Some(form) = &mut s.sidebar.fork {
+                if let Some(form) = &mut s.sidebar.bot_dialog {
                     form.toggle_permission(&id, !on);
                 }
             },

@@ -200,6 +200,7 @@ impl State {
                 self.send_queued();
                 self.sync_layout_workspace();
                 self.prune_stale_session_tabs();
+                self.reread_bot_dialog();
             }
             Reply::Bots(Err(error)) => self.bots_error = Some(error),
             Reply::Health(Ok(health)) => self.health = health,
@@ -307,7 +308,7 @@ impl State {
                 }
             }
             Reply::Permissions { model, result } => self.permissions_read(&model, result),
-            Reply::BotForked { bot_id, result } => self.bot_forked(&bot_id, result.map(|b| *b)),
+            Reply::BotMade { ticket, result } => self.bot_made(ticket, result.map(|b| *b)),
             Reply::Models(models) => {
                 if let Ok(models) = models {
                     self.choices = picker::deduplicate(&models);

@@ -9,6 +9,10 @@ mod android_phone_fixes;
 mod automations_page;
 #[path = "../background_process.rs"]
 mod background_process;
+#[path = "../bot_create.rs"]
+mod bot_create;
+#[path = "../bot_create_entry.rs"]
+mod bot_create_entry;
 #[path = "../bot_drag.rs"]
 mod bot_drag;
 #[path = "../bot_drag_perf.rs"]
