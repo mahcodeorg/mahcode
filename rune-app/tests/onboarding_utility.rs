@@ -256,3 +256,17 @@ fn a_refused_save_stays_and_decide_later_saves_nothing() {
     assert!(h.shows("Step 3 of 3"));
     assert_eq!(server.calls("PUT /api/utility-models").len(), 1);
 }
+
+#[test]
+fn the_two_cards_are_equally_tall_side_by_side() {
+    let picked = Answers {
+        saved_general: json!("gateway/main"),
+        ..Answers::default()
+    };
+    let (_, h) = open("u_tall", &["gateway/main", ROUTER], picked, at_step_2());
+    let height = |side: &str| {
+        let key = format!("setup-utility-panel-{side}");
+        h.rt.presented(&key).expect("panel").0[3]
+    };
+    assert_eq!(height("general"), height("private"), "{}", h.text());
+}

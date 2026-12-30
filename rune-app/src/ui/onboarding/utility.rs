@@ -9,7 +9,10 @@ use crate::model::onboarding::rules::api_models;
 use crate::model::settings::draft::records_text;
 use crate::ui::State;
 use crate::ui::app_settings::UtilitySection;
-use crate::ui::app_settings::utility::{Panel, UTILITY_INTRO, panel_view, why_it_matters};
+use crate::ui::app_settings::utility_card::{
+    Panel, Status, UTILITY_INTRO, panel_view, section_tile, status_line,
+};
+use crate::ui::app_settings::utility_why::why_it_matters;
 use crate::ui::kit::{self, Theme, Tone, focusable, icons};
 
 const PREFIX: &str = "setup-utility";
@@ -69,12 +72,11 @@ fn check_line(theme: &Theme, check: Check, reduced_motion: bool) -> El {
                     .font(theme.text(12.0, 400.0))
                     .color(theme.muted),
             ),
-        Check::Ok => parts::note(theme, Tone::Success, "It answered just now.", 12.0).role("status"),
-        Check::Failed => parts::note(
+        Check::Ok => status_line(theme, Status::Ok, "It answered just now.").role("status"),
+        Check::Failed => status_line(
             theme,
-            Tone::Warn,
+            Status::Warn,
             "It didn’t answer just now. Check your computer’s internet connection or choose another.",
-            12.0,
         )
         .role("status"),
     }
@@ -215,9 +217,8 @@ pub(super) fn view(s: &State, theme: &Theme, width: f32, reduced_motion: bool) -
         row()
             .w_full()
             .gap(12.0)
-            .items_start()
-            .child(col().grow(1.0).min_w(0.0).child(general))
-            .child(col().grow(1.0).min_w(0.0).child(private))
+            .child(col().grow(1.0).min_w(0.0).child(general.grow(1.0)))
+            .child(col().grow(1.0).min_w(0.0).child(private.grow(1.0)))
     };
     let recording = o.general().is_some_and(|g| records_text(&g));
     let mut checks = col().w_full().child(check_row(
@@ -231,18 +232,7 @@ pub(super) fn view(s: &State, theme: &Theme, width: f32, reduced_motion: bool) -
         |s: &mut State| s.setup_toggle_same(),
     ));
     if o.private().is_some() {
-        let tile = row()
-            .size(24.0, 24.0)
-            .shrink_by(0.0)
-            .radius(8.0)
-            .center()
-            .fill(theme.shades(Tone::Success).pill)
-            .border(1.0, theme.shades(Tone::Success).pill_border)
-            .child(icons::view(
-                &icons::LOCK,
-                12.0,
-                theme.shades(Tone::Success).ink,
-            ));
+        let tile = section_tile(theme, UtilitySection::Private, 24.0);
         checks = checks.child(check_row(
             theme,
             "setup-personal-private",
