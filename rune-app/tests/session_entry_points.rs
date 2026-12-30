@@ -129,3 +129,19 @@ fn escape_closes_the_menu_of_the_tab_strip() {
     assert!(!w.rt.state.tab_ui.new_menu);
     assert_eq!(w.rt.state.active_page, ActivePage::Chat);
 }
+
+#[test]
+fn a_server_without_projects_offers_to_add_one() {
+    let server = Server::start();
+    let mut w = Window::open(&server, WIDE);
+    w.update(|s| s.apply_sidebar(&Want::Projects, Ok(Data::Projects(Vec::new()))));
+    w.settle();
+    w.click("projects-empty-new");
+    let dialog =
+        w.rt.state
+            .sidebar
+            .project_dialog
+            .as_ref()
+            .expect("a dialog");
+    assert!(dialog.register && dialog.choice.is_none());
+}

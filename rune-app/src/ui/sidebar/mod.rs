@@ -441,7 +441,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
         .pb(space::M)
         .gap(space::M);
 
-    let (list, is_empty, title, hint, loading) = match s.sidebar.tab {
+    let (list, is_empty, loading) = match s.sidebar.tab {
         Tab::Projects => {
             let mut list = column;
             for group in &groups {
@@ -460,13 +460,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
             }
             let empty = groups.is_empty() && !s.bots.iter().any(|b| !b.personal());
             let loading = !s.sidebar.store.projects_loaded && s.bots_loaded;
-            (
-                list,
-                empty,
-                "No projects yet",
-                "Add one in the mahcode web app.",
-                loading,
-            )
+            (list, empty, loading)
         }
         Tab::Bots => {
             let bots: Vec<&Bot> = s.bots.iter().filter(|b| !b.personal()).collect();
@@ -475,8 +469,6 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
             (
                 list,
                 empty,
-                "No bots yet",
-                "Create a bot inside a project to see it here.",
                 !s.bots_loaded || !s.sidebar.store.projects_loaded,
             )
         }
@@ -492,13 +484,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
                 column
                     .child(heading)
                     .child(projects::bot_list(s, "section:personal", bots, &cx));
-            (
-                list,
-                empty,
-                "No personal bots yet",
-                "An assistant for one person, with its own folder and permissions.",
-                !s.bots_loaded,
-            )
+            (list, empty, !s.bots_loaded)
         }
     };
 
@@ -508,12 +494,12 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
             .px(space::L)
             .py(space::M)
             .child(kit::skeleton(theme, 5))
-    } else if is_empty && s.sidebar.tab == Tab::Bots {
-        empty::bots(s, theme)
-    } else if is_empty && s.sidebar.tab == Tab::Personal {
-        empty::personal(theme)
     } else if is_empty {
-        kit::centered_note(theme, title, hint)
+        match s.sidebar.tab {
+            Tab::Projects => empty::no_projects(theme),
+            Tab::Bots => empty::bots(s, theme),
+            Tab::Personal => empty::personal(theme),
+        }
     } else {
         theme.kit.scroll_bar(
             col()
