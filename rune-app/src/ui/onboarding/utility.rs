@@ -176,6 +176,7 @@ fn check_row(
             theme.fg.alpha(0.05)
         })
         .border(1.0, if checked { theme.accent } else { theme.border })
+        .opacity(if disabled { 0.5 } else { 1.0 })
         .children(checked.then(|| icons::view(&icons::TICK, 11.0, theme.accent_fg)));
     let mut words = col().grow(1.0).min_w(0.0).child(
         text(label.to_owned())
@@ -199,8 +200,9 @@ fn check_row(
         .child(square)
         .children(mark)
         .child(words);
+    // Only the box fades, as on the web: the words explain why.
     if disabled {
-        body.disabled(true).opacity(0.5)
+        body.disabled(true)
     } else {
         body.on_press(on_press)
     }
