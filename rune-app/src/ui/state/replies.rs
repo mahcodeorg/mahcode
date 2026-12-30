@@ -150,6 +150,7 @@ impl State {
     pub fn apply(&mut self, reply: Reply) {
         match reply {
             Reply::Bots(Ok(bots)) => {
+                self.setup_connected();
                 if self.bots_loaded {
                     let next_bot_sids: std::collections::HashSet<&str> =
                         bots.iter().map(|b| b.session_id.as_str()).collect();

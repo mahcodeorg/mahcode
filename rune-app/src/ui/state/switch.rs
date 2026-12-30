@@ -204,6 +204,7 @@ impl State {
         self.automations = automations::AutomationsPageState::default();
         self.active_page = ActivePage::default();
         self.memories = memories::MemoriesPageState::default();
+        self.onboarding = Default::default();
         self.status_bar = super::super::status_bar::StatusBarState::default();
         self.reset_drawer();
         self.health = None;
