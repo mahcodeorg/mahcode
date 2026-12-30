@@ -270,6 +270,18 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
             seq,
             result: super::telegram::voice_state(source),
         },
+        Command::LoadSpeechStatus { seq } => Reply::SpeechStatusLoaded {
+            seq,
+            result: super::speech::load_status(source),
+        },
+        Command::RunSpeechAction { seq, action } => Reply::SpeechActionFinished {
+            seq,
+            result: super::speech::run_action(source, action),
+        },
+        Command::RunSpeechTest { seq } => Reply::SpeechTestFinished {
+            seq,
+            result: super::speech::run_test(source),
+        },
     }
 }
 

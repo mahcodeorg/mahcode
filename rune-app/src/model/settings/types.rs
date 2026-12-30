@@ -577,6 +577,16 @@ pub enum Command {
     LoadVoiceMessagesState {
         seq: u64,
     },
+    LoadSpeechStatus {
+        seq: u64,
+    },
+    RunSpeechAction {
+        seq: u64,
+        action: super::speech::SpeechAction,
+    },
+    RunSpeechTest {
+        seq: u64,
+    },
 }
 
 /// A command tagged with the dialog opening generation that issued it.
@@ -758,5 +768,17 @@ pub enum Reply {
     VoiceMessagesStateLoaded {
         seq: u64,
         result: Result<Option<String>, Refusal>,
+    },
+    SpeechStatusLoaded {
+        seq: u64,
+        result: Result<super::speech::SpeechStatus, Refusal>,
+    },
+    SpeechActionFinished {
+        seq: u64,
+        result: Result<super::speech::SpeechStatus, Refusal>,
+    },
+    SpeechTestFinished {
+        seq: u64,
+        result: Result<super::speech::SpeechTest, Refusal>,
     },
 }

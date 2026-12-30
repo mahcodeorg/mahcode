@@ -149,10 +149,16 @@ impl State {
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
         self.load_status_bar_data();
         self.reset_process_counts();
-        if self.app_settings.open
-            && self.app_settings.section == crate::model::app_prefs::SettingsSection::Telegram
-        {
-            self.load_telegram_settings();
+        if self.app_settings.open {
+            match self.app_settings.section {
+                crate::model::app_prefs::SettingsSection::Telegram => {
+                    self.load_telegram_settings();
+                }
+                crate::model::app_prefs::SettingsSection::Speech => {
+                    self.load_speech_settings();
+                }
+                _ => {}
+            }
         }
     }
 

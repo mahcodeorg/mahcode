@@ -437,6 +437,65 @@ impl State {
                     tg.voice_state = state;
                 }
             }
+            Reply::SpeechStatusLoaded { seq, result } => {
+                let sp = &mut self.app_settings.speech;
+                if seq != sp.seq || !self.app_settings.open {
+                    return;
+                }
+                sp.loading = false;
+                match result {
+                    Ok(status) => {
+                        if !sp.server_fields_synced {
+                            sp.server_url_input.text = status.server_url.clone();
+                            sp.server_model_input.text = status.server_model.clone();
+                            sp.server_fields_synced = true;
+                        }
+                        sp.status = Some(status);
+                        sp.failure = None;
+                    }
+                    Err(err) => {
+                        sp.failure = Some(err.message);
+                    }
+                }
+            }
+            Reply::SpeechActionFinished { seq, result } => {
+                let sp = &mut self.app_settings.speech;
+                if seq != sp.seq {
+                    return;
+                }
+                sp.busy = false;
+                sp.seq = sp.seq.wrapping_add(1);
+                match result {
+                    Ok(status) => {
+                        sp.engine_draft = Some(status.engine.clone());
+                        sp.server_url_input.text = status.server_url.clone();
+                        sp.server_model_input.text = status.server_model.clone();
+                        sp.server_fields_synced = true;
+                        sp.status = Some(status);
+                        sp.failure = None;
+                    }
+                    Err(err) => {
+                        sp.failure = Some(err.message);
+                    }
+                }
+            }
+            Reply::SpeechTestFinished { seq, result } => {
+                let sp = &mut self.app_settings.speech;
+                if seq != sp.seq {
+                    return;
+                }
+                sp.busy = false;
+                sp.seq = sp.seq.wrapping_add(1);
+                match result {
+                    Ok(test) => {
+                        sp.test = Some(test);
+                        sp.failure = None;
+                    }
+                    Err(err) => {
+                        sp.failure = Some(err.message);
+                    }
+                }
+            }
             other @ (Reply::AutomationsLoaded(_)
             | Reply::ProjectsLoaded(_)
             | Reply::AutomationSaved { .. }
@@ -760,7 +819,10 @@ impl State {
                     | Reply::TelegramSystemActed { .. }
                     | Reply::TelegramPersonalGlobalLoaded { .. }
                     | Reply::TelegramPersonalGlobalActed { .. }
-                    | Reply::VoiceMessagesStateLoaded { .. } => unreachable!(),
+                    | Reply::VoiceMessagesStateLoaded { .. }
+                    | Reply::SpeechStatusLoaded { .. }
+                    | Reply::SpeechActionFinished { .. }
+                    | Reply::SpeechTestFinished { .. } => unreachable!(),
                 }
             }
         }
