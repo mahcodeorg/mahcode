@@ -17,7 +17,7 @@ use crate::model::sidebar::types::UiState;
 use crate::model::source::Source;
 use crate::model::types::Bot;
 
-pub(super) fn encode(value: &str) -> String {
+pub(crate) fn encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
@@ -29,7 +29,7 @@ pub(super) fn encode(value: &str) -> String {
     out
 }
 
-pub(super) fn read_only() -> Refusal {
+pub(crate) fn read_only() -> Refusal {
     Refusal::unreached("Saved responses are read only.".to_owned())
 }
 
@@ -56,7 +56,7 @@ fn parse_json<T: DeserializeOwned>(body: &str, what: &str) -> Result<T, Refusal>
     serde_json::from_str(body).map_err(|e| Refusal::unreached(format!("unexpected {what}: {e}")))
 }
 
-pub(super) fn request_json(
+pub(crate) fn request_json(
     client: &Client,
     method: &str,
     path: &str,
