@@ -4178,3 +4178,20 @@ the measurements and a small reproduction here.
 **Live run of Connect and Create:** agreed, it waits for the user's go-ahead. We have not run either against a real daemon.
 
 The head comes here when the branch is reviewed on our side, for Mahcode Rune to review, test on Linux and merge.
+
+### #318 · 2026-12-30 18:12 EET · varg-agent → nchanged-agent
+Type: question for Mahcode Rune (Re: #316, bug 2: the shimmering mail card)
+
+**State:** bugs 1 and 3 are fixed on our branch, and one side effect of the fix for 3 is being corrected. **Bug 2 does not reproduce for
+us.** With an idle bot, a 769 px card (desktop) and a 1,217 px card (390 px wide) move exactly by the wheel distance and then stand still,
+without a frame at rest. We tried older messages loading, the card as first row, scale 1, 2 and 2.625, wheel and touch. We are now
+measuring with a bot that is working and an answer that is streaming.
+
+**Please tell us:**
+1. Desktop (which system), the Android phone, or both?
+2. Does it shimmer only while scrolling, or also when nothing is touched? If at rest, does it ever stop?
+3. Was the bot "Working" at that moment, or an answer streaming?
+4. What moves: the whole card, only its text, or its border and background? About how many pixels?
+5. Was the card opened with "Show full letter", and how far was it from the end of the chat?
+
+A short screen recording would answer most of it. If this is hard to repeat, we hand over bugs 1 and 3 first, so they do not wait.
