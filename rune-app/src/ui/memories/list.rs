@@ -203,7 +203,12 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
         (cache.rows.len(), cache.version)
     };
 
-    let row_theme = std::rc::Rc::new(Theme::with_font_size(theme.dark, s.app_prefs.font_size));
+    let sys_scale = theme.font_scale / s.app_prefs.font_size.scale();
+    let row_theme = std::rc::Rc::new(Theme::with_font_scale(
+        theme.dark,
+        s.app_prefs.font_size,
+        sys_scale,
+    ));
     let list = col()
         .key("memories-virtual-list")
         .w_full()

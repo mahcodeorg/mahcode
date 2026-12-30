@@ -169,7 +169,7 @@ fn titlebar_room(key: &'static str, height: f32, theme: &Theme) -> Option<El> {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
     let reduced_motion = cx.is_reduced_motion();
-    let mut theme = Theme::with_font_size(dark, s.app_prefs.font_size);
+    let mut theme = Theme::with_font_scale(dark, s.app_prefs.font_size, cx.system_text_scale());
     theme.avatar_motion = !reduced_motion && (cx.window_focused() || rune::is_headless());
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
@@ -219,7 +219,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 
     if !s.bots_loaded {
-        let auth_strip = servers::auth_notice(s, &theme);
+        let show_welcome =
+            crate::app_entry::should_open_pairing_on_start(cfg!(target_os = "android"), &s.servers);
+        let auth_strip = (!show_welcome)
+            .then(|| servers::auth_notice(s, &theme))
+            .flatten();
         let has_auth = auth_strip.is_some();
         let auth_strip = auth_strip.map(|n| {
             col()
@@ -229,37 +233,49 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .pr(theme.insets.right)
                 .child(n)
         });
-        let bar_wrap = row()
-            .w_full()
-            .pt(if has_auth {
-                0.0
-            } else {
-                theme.insets.strip_top
-            })
-            .pl(theme.insets.left)
-            .pr(theme.insets.right)
-            .justify_center()
-            .child(
-                col()
-                    .w_full()
-                    .max_w(sidebar::WIDTH)
-                    .child(servers::bar::view(s, &theme, narrow, reduced_motion)),
-            );
+        let bar_wrap = (!show_welcome).then(|| {
+            row()
+                .w_full()
+                .pt(if has_auth {
+                    0.0
+                } else {
+                    theme.insets.strip_top
+                })
+                .pl(theme.insets.left)
+                .pr(theme.insets.right)
+                .justify_center()
+                .child(
+                    col()
+                        .w_full()
+                        .max_w(sidebar::WIDTH)
+                        .child(servers::bar::view(s, &theme, narrow, reduced_motion)),
+                )
+        });
+        let top_pad = if show_welcome {
+            theme.insets.strip_top
+        } else {
+            0.0
+        };
         let mut root = root
             .children(make_strip())
             .children(auth_strip)
-            .child(bar_wrap)
+            .children(bar_wrap)
             .child(
                 col()
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
+                    .pt(top_pad)
                     .pl(theme.insets.left)
                     .pr(theme.insets.right)
                     .pb(theme.insets.bottom_or_keyboard())
-                    .child(match &s.bots_error {
-                        Some(error) => unreachable(&theme, &s.server_address(), error),
-                        None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
+                    .child(if show_welcome {
+                        servers::welcome::view(&theme)
+                    } else {
+                        match &s.bots_error {
+                            Some(error) => unreachable(&theme, &s.server_address(), error),
+                            None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
+                        }
                     }),
             )
             .children(servers::overlays(

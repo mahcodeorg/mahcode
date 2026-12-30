@@ -3,6 +3,8 @@
 
 mod listing;
 
+#[path = "../android_phone_fixes.rs"]
+mod android_phone_fixes;
 #[path = "../automations_page.rs"]
 mod automations_page;
 #[path = "../background_process.rs"]

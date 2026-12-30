@@ -114,6 +114,84 @@ impl State {
         }
     }
 
+    /// Attaches platform-neutral [`rune::FileHandle`]s (desktop paths or Android SAF URIs).
+    pub fn attach_handles(&mut self, handles: &[rune::FileHandle]) {
+        self.composer_dragging = false;
+        let Some(session_id) = self.chat_id() else {
+            return;
+        };
+        if !self.can_attach() || handles.is_empty() {
+            return;
+        }
+        let Some(prep_tx) = self.prepare_tx.clone() else {
+            let entry = self.attachments.entry(session_id).or_default();
+            let mut skipped = 0usize;
+            for handle in handles {
+                if entry.items.len() >= MAX_ATTACHMENTS {
+                    skipped += 1;
+                    continue;
+                }
+                let id = uuid::Uuid::new_v4().to_string();
+                match crate::model::composer_prepare::prepare_handle(id, handle) {
+                    Ok(att) => entry.items.push(att),
+                    Err(err) => {
+                        if !entry.errors.contains(&err) {
+                            entry.errors.push(err);
+                        }
+                    }
+                }
+            }
+            if skipped > 0 {
+                entry.errors.push(too_many_reason(skipped));
+            }
+            return;
+        };
+        let entry = self.attachments.entry(session_id.clone()).or_default();
+        let mut skipped = 0usize;
+        for handle in handles {
+            if entry.items.len() >= MAX_ATTACHMENTS {
+                skipped += 1;
+                continue;
+            }
+            let id = uuid::Uuid::new_v4().to_string();
+            let raw_name = handle.name().trim();
+            let name = if raw_name.is_empty() {
+                "file".to_owned()
+            } else {
+                raw_name.to_owned()
+            };
+            entry.items.push(ComposerAttachment {
+                id: id.clone(),
+                name,
+                size: handle.size().unwrap_or(0),
+                kind: AttachmentKind::Preparing,
+                phase: UploadPhase::Preparing,
+                progress: 0.0,
+                stored: None,
+                upload_id: None,
+            });
+            let _ = prep_tx.send(PrepareCommand::Handle {
+                session_id: session_id.clone(),
+                attachment_id: id,
+                handle: handle.clone(),
+            });
+        }
+        if skipped > 0 {
+            entry.errors.push(too_many_reason(skipped));
+        }
+    }
+
+    /// Shows an error in the active chat's composer attachment error banner.
+    pub fn record_attachment_error(&mut self, error: String) {
+        let Some(session_id) = self.chat_id() else {
+            return;
+        };
+        let entry = self.attachments.entry(session_id).or_default();
+        if !entry.errors.contains(&error) {
+            entry.errors.push(error);
+        }
+    }
+
     pub fn attach_pasted_image(&mut self, png_bytes: Vec<u8>, dims: [u32; 2]) {
         let Some(session_id) = self.chat_id() else {
             return;

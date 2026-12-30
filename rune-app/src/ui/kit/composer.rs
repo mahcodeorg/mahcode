@@ -16,10 +16,6 @@ const FIELD_PAD_X: f32 = 12.0;
 const FIELD_PAD_TOP: f32 = 8.0;
 const FIELD_PAD_BOTTOM: f32 = 4.0;
 const FIELD_PAD_Y: f32 = FIELD_PAD_TOP + FIELD_PAD_BOTTOM;
-/// The text area with its padding is at least 48 high (so the field itself is at least 36).
-const FIELD_MIN: f32 = 36.0 + FIELD_PAD_Y;
-/// Grows to 12 lines, then scrolls.
-const FIELD_MAX: f32 = 12.0 * FIELD_LINE_H + FIELD_PAD_Y;
 /// Outer padding of the composer box (`p-1.5`).
 const BOX_PAD: f32 = 6.0;
 
@@ -37,7 +33,10 @@ pub struct Field<'a, S> {
 
 /// The multi-line text field of a [`panel`].
 pub fn field<S: 'static>(theme: &Theme, field: Field<'_, S>) -> El {
-    let style = TextStyle::new(FIELD_SIZE, 400.0).lh(FIELD_LINE_H);
+    let scale = theme.font_scale;
+    let size = FIELD_SIZE * scale;
+    let line_h = (FIELD_LINE_H * scale).round();
+    let style = TextStyle::new(size, 400.0).lh(line_h);
     text_input(field.value, style)
         .key(field.key.to_owned())
         .placeholder(placeholder(field.placeholder), theme.faint)
@@ -45,11 +44,13 @@ pub fn field<S: 'static>(theme: &Theme, field: Field<'_, S>) -> El {
         .caret_color(theme.accent)
         .label("Message")
         .w_full()
+        .min_w(0.0)
+        .wrap_anywhere()
         .px(FIELD_PAD_X)
         .pt(FIELD_PAD_TOP)
         .pb(FIELD_PAD_BOTTOM)
-        .min_h(FIELD_MIN)
-        .max_h(FIELD_MAX)
+        .min_h(36.0 * scale + FIELD_PAD_Y)
+        .max_h(12.0 * line_h + FIELD_PAD_Y)
         .on_edit(field.edit)
         .on_submit(field.submit)
         .on_input_change(field.changed)
@@ -96,6 +97,7 @@ pub fn panel<S: 'static>(
         .child(action);
     let mut panel = col()
         .w_full()
+        .min_w(0.0)
         .padding(BOX_PAD)
         .radius(radius::L)
         .fill(theme.panel)
