@@ -1,6 +1,15 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
-import { DEFAULT_REFLECTION_SETTINGS, type MemoryRecord, type ReflectionRunRecord } from '../../../api/memoryTypes';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ApiClient } from '../../../api/http';
+import {
+  DEFAULT_REFLECTION_SETTINGS,
+  type MemoryRecord,
+  type ReflectionRunRecord,
+  type ReflectionSettings,
+} from '../../../api/memoryTypes';
 import type { ModelInfo, ProjectRecord } from '../../../api/types';
 import { MemoriesSection } from './MemoriesSection';
 import { DEFAULT_MEMORIES_FILTER } from './memoryState';
@@ -170,10 +179,146 @@ describe('MemoriesSection', () => {
 });
 
 describe('MemoryTab', () => {
+  let root: Root | null = null;
+  let host: HTMLDivElement | null = null;
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => {
+        root?.unmount();
+      });
+      root = null;
+    }
+    host?.remove();
+    host = null;
+  });
+
+  async function flush() {
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
+    return {
+      getMemorySettings: vi.fn().mockResolvedValue(DEFAULT_REFLECTION_SETTINGS),
+      listMemoryRuns: vi.fn().mockResolvedValue([]),
+      listMemories: vi.fn().mockResolvedValue([]),
+      updateMemorySettings: vi.fn().mockImplementation(async (s) => s),
+      ...overrides,
+    } as unknown as ApiClient;
+  }
+
   it('renders heading and both sections', () => {
     const html = renderToStaticMarkup(<MemoryTab models={MODELS} projects={PROJECTS} />);
     expect(html).toContain('Memory');
     expect(html).toContain('Self-reflection');
     expect(html).toContain('Memories');
+  });
+
+  it('blocks editing and PUT when settings fail to load, and loads real settings on Try again', async () => {
+    const realSettings: ReflectionSettings = {
+      enabled: true,
+      model: 'openai/gpt-4o-mini',
+      run_at: '02:30',
+      min_idle_minutes: 45,
+      max_sessions_per_run: 25,
+      expose_to_agents: false,
+    };
+    const getMemorySettings = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Settings unavailable'))
+      .mockResolvedValueOnce(realSettings);
+    const updateMemorySettings = vi.fn().mockImplementation(async (s) => s);
+    const api = makeApi({ getMemorySettings, updateMemorySettings });
+
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    await act(async () => {
+      root!.render(<MemoryTab api={api} models={MODELS} projects={PROJECTS} />);
+    });
+    await flush();
+
+    expect(host.textContent).toContain('Settings unavailable');
+    expect(host.querySelector('input[aria-label="Run at (local time)"]')).toBeNull();
+    expect(host.querySelector('[role="switch"]')).toBeNull();
+
+    const saveBtn = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Saved') || b.textContent?.includes('Save changes'),
+    );
+    expect(saveBtn?.disabled).toBe(true);
+    await act(async () => {
+      saveBtn?.click();
+    });
+    expect(updateMemorySettings).not.toHaveBeenCalled();
+
+    const retryBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Try again'));
+    expect(retryBtn).toBeDefined();
+    await act(async () => {
+      retryBtn!.click();
+    });
+    await flush();
+
+    expect(host.textContent).not.toContain('Settings unavailable');
+    const runAtInput = host.querySelector<HTMLInputElement>('input[aria-label="Run at (local time)"]');
+    expect(runAtInput?.value).toBe('02:30');
+    const minIdleInput = host.querySelector<HTMLInputElement>('input[aria-label="Min idle minutes"]');
+    expect(minIdleInput?.value).toBe('45');
+    expect(host.textContent).toContain('GPT-4o mini');
+  });
+
+  it('shows real settings and allows saving when only the runs request fails', async () => {
+    const realSettings: ReflectionSettings = {
+      enabled: true,
+      model: 'openai/gpt-4o-mini',
+      run_at: '02:30',
+      min_idle_minutes: 45,
+      max_sessions_per_run: 25,
+      expose_to_agents: false,
+    };
+    const updateMemorySettings = vi.fn().mockImplementation(async (s) => s);
+    const api = makeApi({
+      getMemorySettings: vi.fn().mockResolvedValue(realSettings),
+      listMemoryRuns: vi.fn().mockRejectedValue(new Error('Runs unavailable')),
+      updateMemorySettings,
+    });
+
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    await act(async () => {
+      root!.render(<MemoryTab api={api} models={MODELS} projects={PROJECTS} />);
+    });
+    await flush();
+
+    expect(host.textContent).toContain('Runs unavailable');
+    expect(host.textContent).toContain('Recent runs');
+    const runAtInput = host.querySelector<HTMLInputElement>('input[aria-label="Run at (local time)"]');
+    expect(runAtInput?.value).toBe('02:30');
+
+    const nightlySwitch = host.querySelector<HTMLButtonElement>('button[role="switch"][aria-label="Nightly self-reflection"]');
+    expect(nightlySwitch?.getAttribute('aria-checked')).toBe('true');
+
+    await act(async () => {
+      nightlySwitch!.click();
+    });
+
+    const saveBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Save changes'));
+    expect(saveBtn?.disabled).toBe(false);
+
+    await act(async () => {
+      saveBtn!.click();
+    });
+    await flush();
+
+    expect(updateMemorySettings).toHaveBeenCalledTimes(1);
+    expect(updateMemorySettings).toHaveBeenCalledWith({
+      ...realSettings,
+      enabled: false,
+    });
   });
 });

@@ -60,9 +60,11 @@ export function MemoryTab({
   );
   const [runs, setRuns] = useState<ReflectionRunRecord[]>([]);
   const [reflectionLoading, setReflectionLoading] = useState(Boolean(api));
+  const [reflectionLoaded, setReflectionLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [reflectionError, setReflectionError] = useState<string | null>(null);
+  const [runsError, setRunsError] = useState<string | null>(null);
 
   const [filter, setFilter] = useState<MemoriesFilterState>(
     DEFAULT_MEMORIES_FILTER,
@@ -74,15 +76,24 @@ export function MemoryTab({
 
   const refreshReflection = useCallback(async () => {
     if (!api) return;
+    setReflectionLoading(true);
     try {
       const { settings, runs: nextRuns } = await loadReflectionState(api);
-      setSaved(settings);
-      setDraft(settings);
-      setRuns(nextRuns);
-      setRunning(hasRunningReflection(nextRuns));
-      setReflectionError(null);
-    } catch (error) {
-      setReflectionError(memoryErrorMessage(error));
+      if (settings.ok) {
+        setSaved(settings.value);
+        setDraft(settings.value);
+        setReflectionLoaded(true);
+        setReflectionError(null);
+      } else {
+        setReflectionError(settings.error);
+      }
+      if (nextRuns.ok) {
+        setRuns(nextRuns.value);
+        setRunning(hasRunningReflection(nextRuns.value));
+        setRunsError(null);
+      } else {
+        setRunsError(nextRuns.error);
+      }
     } finally {
       setReflectionLoading(false);
     }
@@ -94,6 +105,7 @@ export function MemoryTab({
       const nextRuns = await api.listMemoryRuns(RUNS_FETCH_LIMIT);
       setRuns(nextRuns);
       setRunning(hasRunningReflection(nextRuns));
+      setRunsError(null);
     } catch {
       /* ignore transient refresh failure */
     }
@@ -151,7 +163,7 @@ export function MemoryTab({
   const dirty = isSettingsDirty(saved, draft);
 
   const handleSave = async () => {
-    if (!api) return;
+    if (!api || !reflectionLoaded) return;
     setSaving(true);
     setReflectionError(null);
     try {
@@ -167,7 +179,7 @@ export function MemoryTab({
   };
 
   const handleRunNow = async () => {
-    if (!api) return;
+    if (!api || !reflectionLoaded) return;
     setReflectionError(null);
     try {
       const outcome = await triggerReflectionNow(api);
@@ -269,13 +281,19 @@ export function MemoryTab({
           models={models}
           runs={runs}
           loading={reflectionLoading}
+          loaded={reflectionLoaded}
           saving={saving}
           running={running}
           dirty={dirty}
           error={reflectionError}
-          onChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
+          runsError={runsError}
+          onChange={(patch) => {
+            if (!reflectionLoaded) return;
+            setDraft((prev) => ({ ...prev, ...patch }));
+          }}
           onSave={handleSave}
           onRunNow={handleRunNow}
+          onRetry={() => void refreshReflection()}
         />
       )}
 

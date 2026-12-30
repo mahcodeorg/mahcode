@@ -48,7 +48,8 @@ describe('memoryState settings & reflection', () => {
     };
 
     const loaded = await loadReflectionState(api);
-    expect(loaded.settings).toEqual(saved);
+    expect(loaded.settings).toEqual({ ok: true, value: saved });
+    expect(loaded.runs).toEqual({ ok: true, value: [] });
     expect(isSettingsDirty(saved, { ...saved })).toBe(false);
 
     const draft = { ...saved, min_idle_minutes: 90 };
@@ -57,6 +58,25 @@ describe('memoryState settings & reflection', () => {
     const updated = await saveReflectionSettings(api, draft);
     expect(api.updateMemorySettings).toHaveBeenCalledWith(draft);
     expect(isSettingsDirty(updated, draft)).toBe(false);
+  });
+
+  it('settles settings and runs independently when one fails', async () => {
+    const saved = { ...DEFAULT_REFLECTION_SETTINGS, model: 'openai/gpt-4o-mini', enabled: true };
+    const runsFailApi = {
+      getMemorySettings: vi.fn().mockResolvedValue(saved),
+      listMemoryRuns: vi.fn().mockRejectedValue(new ApiError('500 runs failed', 500, 'internal', 'Runs DB down')),
+    };
+    const res1 = await loadReflectionState(runsFailApi);
+    expect(res1.settings).toEqual({ ok: true, value: saved });
+    expect(res1.runs).toEqual({ ok: false, error: 'Runs DB down' });
+
+    const settingsFailApi = {
+      getMemorySettings: vi.fn().mockRejectedValue(new Error('Settings timeout')),
+      listMemoryRuns: vi.fn().mockResolvedValue([]),
+    };
+    const res2 = await loadReflectionState(settingsFailApi);
+    expect(res2.settings).toEqual({ ok: false, error: 'Settings timeout' });
+    expect(res2.runs).toEqual({ ok: true, value: [] });
   });
 
   it('disables Run now when no model is configured or when running', () => {
