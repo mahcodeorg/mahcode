@@ -1,12 +1,22 @@
-//! Glyph-only text shimmer using Rune's counter-sliding clipped window pair.
+//! Glyph-only text shimmer using stationary gradient-filled text copies faded in sequence.
 
-use rune::{Color, El, LoopSpec, TextStyle, el, row, text};
+use std::f32::consts::FRAC_PI_2;
+
+use rune::{Color, Cycle, El, Gradient, TextStyle, row, text};
 
 use super::super::Theme;
-use super::{EASE_LINEAR, SHIMMER_SECS, should_animate};
+use super::{SHIMMER_SECS, should_animate};
 
-/// Width of the highlight's soft edges.
-const EDGE: f32 = 40.0;
+/// Number of stationary gradient bands cross-faded across the loop.
+const BANDS: usize = 4;
+/// Half-width of each highlight band in normalized `0.0..=1.0` text-width coordinates.
+const BAND_HALF: f32 = 0.35;
+const CYCLE_STOPS: &[(f32, f32)] = &[
+    (0.0, 0.0),
+    (1.0 / BANDS as f32, 1.0),
+    (2.0 / BANDS as f32, 0.0),
+    (1.0, 0.0),
+];
 
 /// Plain-data specification for [`shimmer`].
 #[derive(Clone, Debug)]
@@ -19,12 +29,33 @@ pub struct Shimmer {
     pub reduced_motion: bool,
 }
 
+fn band_gradient(hi: Color, center: f32) -> Gradient {
+    let transparent = hi.alpha(0.0);
+    let left = (center - BAND_HALF).clamp(0.0, 1.0);
+    let right = (center + BAND_HALF).clamp(0.0, 1.0);
+    let mut stops = [(0.0, transparent); 4];
+    let mut len = 0;
+    if left > 0.0 {
+        stops[len] = (0.0, transparent);
+        len += 1;
+    }
+    if left < center {
+        stops[len] = (left, transparent);
+        len += 1;
+    }
+    stops[len] = (center, hi);
+    len += 1;
+    if right > center {
+        stops[len] = (right, transparent);
+        len += 1;
+    }
+    Gradient::linear(FRAC_PI_2, &stops[..len])
+}
+
 /// Renders text with a highlight band sweeping right-to-left **only inside the glyphs**.
 ///
-/// The upper copy sits inside a feathered clipped window sliding `[1.0, 0.0] → [-1.5, 0.0]`
-/// while its only child counter-slides `[-1.0, 0.0] → [1.5, 0.0]`. Both elements share the
-/// exact same laid-out width (tightly matching `base`), so the letters stay aligned to the pixel
-/// throughout the loop. The upper copy is hidden from screen readers.
+/// Stationary copies with fixed horizontal [`Gradient`] peaks are cross-faded in sequence via
+/// [`Cycle`], so no glyph ever translates or re-snaps relative to the base text.
 pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
     let animate = should_animate(spec.active, spec.reduced_motion);
     let base_color = if animate {
@@ -45,44 +76,38 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
         return base;
     }
     let hi_color = spec.highlight.unwrap_or(theme.accent);
-    // The clipped highlight window is half the text's width with soft edges of `EDGE` points.
-    // `mask_fade_x` or `clip_rounded` here would draw a layer, and one layer makes Rune redraw
-    // the whole window on every frame.
-    // Because the window is 0.5×W wide, its slide fractions are 2× the text's path:
-    //   window:     [+2.0, 0.0] → [-3.0, 0.0]  (= +1.0×W → -1.5×W)
-    //   upper_text: [-1.0, 0.0] → [+1.5, 0.0]  (= -1.0×W → +1.5×W)
-    // so the letters stay pixel-aligned throughout the 2.2 s loop.
-    let upper_text = text(words.to_owned())
+    let mut overlay = row()
         .key(format!("{}-hi", spec.key))
-        .font(spec.font)
-        .color(hi_color)
-        .truncate()
-        .w_frac(2.0)
-        .min_w(0.0)
-        .shrink_by(0.0)
-        .looping(LoopSpec::slide(SHIMMER_SECS, [-1.0, 0.0], [1.5, 0.0]).easing(EASE_LINEAR));
-    let window = row()
-        .key(format!("{}-win", spec.key))
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .clip_fade_x(EDGE)
-        .a11y_hidden()
-        .looping(LoopSpec::slide(SHIMMER_SECS, [2.0, 0.0], [-3.0, 0.0]).easing(EASE_LINEAR))
-        .child(upper_text);
-    let overlay = row()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .clip_fade_x(0.0)
-        .a11y_hidden()
-        .child(window)
-        .child(el().grow(1.0).min_w(0.0));
+        .a11y_hidden();
+    for i in 0..BANDS {
+        // Sweep right-to-left: band 0 peaks on the right (1.0), band BANDS-1 on the left (0.0).
+        let center = 1.0 - (i as f32 / (BANDS - 1) as f32);
+        let grad = band_gradient(hi_color, center);
+        let cycle = Cycle {
+            period: SHIMMER_SECS as f32,
+            phase: i as f32 / BANDS as f32,
+            stops: CYCLE_STOPS,
+            still: 0.0,
+            fps: Cycle::DISPLAY_RATE,
+        };
+        overlay = overlay.child(
+            text(words.to_owned())
+                .key(format!("{}-b{i}", spec.key))
+                .font(spec.font)
+                .truncate()
+                .text_gradient(grad)
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .a11y_hidden()
+                .cycle(cycle),
+        );
+    }
     row()
         .key(spec.key)
         .self_start()
         .min_w(0.0)
         .max_w_full()
         .shrink_by(1.0)
-        .clip_fade_x(0.0)
         .child(base)
         .child(overlay)
 }
