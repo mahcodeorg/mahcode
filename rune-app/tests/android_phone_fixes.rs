@@ -156,3 +156,61 @@ fn android_first_launch_keeps_pairing_visible_after_local_connect_failure() {
         "pairing state must remain open after local connect failure"
     );
 }
+
+#[test]
+fn android_welcome_screen_offers_pair_and_manual_server_without_local_error() {
+    let (tx, _rx) = mpsc::channel();
+    let mut state = State::new("Local".to_owned(), tx);
+    state.servers = ServerList::default();
+    state.active_server_id = Some("local".to_owned());
+    state.apply(Reply::Bots(Err(
+        "io: Connection refused (os error 111)".to_owned()
+    )));
+    assert!(should_open_pairing_on_start(true, &state.servers));
+
+    let size = (390.0, 844.0);
+    let view = |_s: &State, cx: &mut rune::Cx<State>| {
+        let theme = Theme::new(cx.env().system_dark);
+        rune::col()
+            .w_full()
+            .h_full()
+            .fill(theme.canvas)
+            .child(ui::welcome_view(&theme))
+    };
+    let mut rt = App::new(AppSpec::without_init("android_welcome", size, view))
+        .init(move || state)
+        .headless_runtime(size, Env::new(true, 1.0));
+    rt.frame(1.0 / 60.0);
+
+    assert!(rt.presented("welcome-screen").is_some());
+    assert!(rt.presented("pair-prompt-open").is_some());
+    assert!(rt.presented("welcome-add-server").is_some());
+    let tree = format!("{:?}", rt.accessibility_json());
+    assert!(
+        !tree.contains("Connection refused"),
+        "welcome screen must not show Connection refused"
+    );
+    assert!(
+        !tree.contains("127.0.0.1:4040"),
+        "welcome screen must not show 127.0.0.1:4040"
+    );
+
+    let click_key = |rt: &mut Runtime<State>, key: &str| {
+        let [x, y, w, h] = rt.presented(key).expect(key).0;
+        let (cx, cy) = (x + w * 0.5, y + h * 0.5);
+        rt.pointer_move(cx, cy);
+        rt.pointer_down(cx, cy);
+        rt.pointer_up(cx, cy);
+        rt.frame(1.0 / 60.0);
+    };
+
+    // Pressing Pair opens the pairing dialog.
+    click_key(&mut rt, "pair-prompt-open");
+    assert!(rt.state.pairing.is_some());
+    rt.update(|s, _| s.close_pairing());
+    rt.frame(1.0 / 60.0);
+
+    // Pressing Add server manually opens the server form.
+    click_key(&mut rt, "welcome-add-server");
+    assert!(rt.state.servers_ui.form.is_some());
+}
