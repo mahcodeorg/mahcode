@@ -3,8 +3,13 @@
 //! the server's (`reset_for_server`); `epoch` drops the late answers of a closed guide.
 
 mod ai;
+mod bot;
+mod bot_logic;
 mod connect;
+mod folders;
+mod footer;
 mod logic;
+mod logic_utility;
 mod parts;
 mod utility;
 
@@ -20,7 +25,7 @@ use super::app_settings::UtilitySection;
 use super::kit::{self, Theme, Tone, picker};
 use crate::model::onboarding::draft::Draft;
 use crate::model::onboarding::rules::{Choice, ChoiceId, default_choice, default_model_for};
-use crate::model::onboarding::types::{CliEngine, ConnectView, Setup};
+use crate::model::onboarding::types::{CliEngine, ConnectView, NewBot, Setup};
 use crate::model::onboarding::worker::{Answered, Asked, execute};
 use crate::model::overview::types::UtilityModels;
 use crate::model::picker::Catalog;
@@ -28,6 +33,7 @@ use crate::model::settings::draft::records_text;
 use crate::model::source::Source;
 use crate::model::types::Model;
 
+pub use bot_logic::Browser;
 pub use utility::Check;
 
 pub const TITLES: [&str; 3] = ["Your AI", "Utility models", "Your first bot"];
@@ -91,6 +97,22 @@ pub struct Onboarding {
     round: u64,
     pub busy: bool,
     pub error: Option<String>,
+    /// The three text boxes of step 3.
+    pub name: rune::TextEdit,
+    pub purpose: rune::TextEdit,
+    pub path: rune::TextEdit,
+    /// First avatar of the row; "More" moves it on.
+    pub avatars_from: usize,
+    /// What the daemon said about the typed folder, and whether it is a problem.
+    pub folder_note: Option<(String, bool)>,
+    /// The path the note is about, and when to ask for it.
+    note_for: String,
+    note: Poll,
+    pub browser: Option<Browser>,
+    /// The bot waiting for its project.
+    pending: Option<NewBot>,
+    /// The new chat is open; its message box takes the cursor on the next frame.
+    focus_composer: bool,
 }
 
 /// What the open model picker chooses.
@@ -268,7 +290,7 @@ pub fn view(
         form = match step {
             0 => form.child(ai::view(s, theme, narrow, reduced_motion)),
             1 => form.child(utility::view(s, theme, width, reduced_motion)),
-            _ => form,
+            _ => form.child(bot::view(s, theme, narrow)),
         };
         if let Some(error) = &o.error {
             form = form.child(col().w_full().mt(12.0).child(kit::notice(
@@ -278,7 +300,7 @@ pub fn view(
                 error.clone(),
             )));
         }
-        form = form.child(footer(s, theme, step, reduced_motion));
+        form = form.child(footer::view(s, theme, step, narrow, reduced_motion));
     }
 
     let avail = (height - HEADER - top - theme.insets.bottom_or_keyboard()).max(0.0);
@@ -329,62 +351,13 @@ pub fn view(
             },
         ));
     }
+    if let Some(browser) = &o.browser {
+        root = root.child(folders::view(theme, browser, narrow, reduced_motion));
+    }
     if let Some(toast) = &s.toast {
         root = root.child(kit::toast_layer(theme, toast, |st: &mut State| {
             st.dismiss_toast();
         }));
     }
     root
-}
-
-/// Back on the left, the step's own buttons on the right.
-fn footer(s: &State, theme: &Theme, step: usize, reduced_motion: bool) -> El {
-    let o = &s.onboarding;
-    let busy = o.busy;
-    let mut bar = row().w_full().mt(16.0).gap(8.0).flex_wrap().center_y();
-    if step > 0 {
-        bar = bar.child(parts::button(
-            theme,
-            "setup-back",
-            "Back",
-            parts::Kind::Ghost,
-            busy,
-            |s: &mut State| s.setup_back(),
-        ));
-    }
-    bar = bar.child(rune::el().grow(1.0));
-    if step == 0 {
-        bar = bar.child(parts::button(
-            theme,
-            "setup-continue",
-            "Continue",
-            parts::Kind::Primary,
-            s.onboarding.model().is_none(),
-            |s: &mut State| s.setup_go(1),
-        ));
-    }
-    if step == 1 {
-        let nothing = o.general().is_none() && o.private().is_none();
-        let spinner = busy.then(|| kit::spinner_ring(theme, 14.0, theme.accent_fg, reduced_motion));
-        bar = bar
-            .child(parts::button(
-                theme,
-                "setup-later",
-                "Decide later",
-                parts::Kind::Ghost,
-                busy,
-                |s: &mut State| s.setup_later(),
-            ))
-            .child(parts::sized(
-                theme,
-                "setup-continue",
-                "Continue",
-                parts::Kind::Primary,
-                busy || nothing,
-                44.0,
-                spinner,
-                |s: &mut State| s.setup_save_utility(),
-            ));
-    }
-    bar
 }

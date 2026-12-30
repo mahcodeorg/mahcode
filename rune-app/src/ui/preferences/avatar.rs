@@ -15,7 +15,7 @@ struct AvatarItem {
     category: &'static str,
 }
 
-fn friendly_label(slug: &str) -> String {
+pub(crate) fn friendly_label(slug: &str) -> String {
     slug.split('-')
         .map(|part| {
             let mut chars = part.chars();

@@ -3,15 +3,12 @@
 use rune::{Tx, WakeKey};
 
 use super::{Check, Job, Poll, Target};
-use crate::model::api::UtilityModelsPatch;
 use crate::model::onboarding::draft;
 use crate::model::onboarding::rules::{ChoiceId, choices, default_model_for};
 use crate::model::onboarding::types::{CliEngine, Code, ConnectPhase, ConnectView, Mark};
 use crate::model::onboarding::worker::{Answered, Asked, Command, Facts, Reply};
 use crate::model::picker;
-use crate::model::settings::draft::{is_native_model, records_text};
 use crate::ui::State;
-use crate::ui::app_settings::UtilitySection;
 
 /// Model discovery can be slow right after mahcode starts.
 const RELOOK_SECS: f64 = 4.0;
@@ -21,7 +18,7 @@ const COPIED_SECS: f64 = 1.5;
 const SETUP_WAKE: WakeKey = WakeKey::new(0x7365_7475_7077_u64);
 
 impl State {
-    fn setup_send(&mut self, command: Command) {
+    pub(super) fn setup_send(&mut self, command: Command) {
         if let Some(commands) = &self.onboarding.commands {
             let _ = commands.send(Asked {
                 epoch: self.onboarding.epoch,
@@ -30,7 +27,7 @@ impl State {
         }
     }
 
-    fn save_setup_draft(&self) {
+    pub(super) fn save_setup_draft(&self) {
         if let Some(path) = &self.onboarding.draft_path {
             draft::save(path, Some(&self.onboarding.draft));
         }
@@ -68,6 +65,7 @@ impl State {
         o.reset_checks();
         o.busy = false;
         o.error = None;
+        o.fill_bot_fields();
         self.reset_drawer();
         self.setup_send(Command::Load { refresh: false });
     }
@@ -80,15 +78,21 @@ impl State {
         o.look_at = None;
         o.copied = None;
         o.picker.open = false;
+        o.browser = None;
+        o.pending = None;
     }
 
-    pub fn skip_setup(&mut self) {
-        self.setup_send(Command::Mark(Mark::Skipped));
+    pub(super) fn finish_setup(&mut self) {
         if let Some(path) = &self.onboarding.draft_path {
             draft::save(path, None);
         }
         self.onboarding.draft = Default::default();
         self.close_setup();
+    }
+
+    pub fn skip_setup(&mut self) {
+        self.setup_send(Command::Mark(Mark::Skipped));
+        self.finish_setup();
         self.mark_read_if_unread();
     }
 
@@ -136,93 +140,6 @@ impl State {
             }
             Target::Utility(section) => self.setup_utility_pick(section, Some(model)),
         }
-    }
-
-    pub(super) fn open_setup_utility_picker(&mut self, section: UtilitySection, tx: &mut Tx) {
-        let o = &self.onboarding;
-        let current = match section {
-            UtilitySection::General => o.general(),
-            UtilitySection::Private => o.private(),
-        };
-        let private = section == UtilitySection::Private;
-        let usable: Vec<_> = o
-            .models
-            .iter()
-            .filter(|m| is_native_model(&m.id) && !(private && records_text(&m.id)))
-            .cloned()
-            .collect();
-        self.onboarding.picker_models = picker::deduplicate(&usable);
-        self.onboarding.picker_value = current;
-        self.onboarding.target = Target::Utility(section);
-        let anchor = super::utility::anchor(section);
-        crate::ui::kit::picker::open(self, super::picker_host(), &anchor, tx);
-    }
-
-    pub(super) fn setup_utility_pick(&mut self, section: UtilitySection, model: Option<String>) {
-        let draft = &mut self.onboarding.draft;
-        match section {
-            UtilitySection::General => draft.general = Some(model),
-            UtilitySection::Private => draft.private = Some(model),
-        }
-        self.save_setup_draft();
-    }
-
-    pub fn setup_toggle_same(&mut self) {
-        self.onboarding.draft.same = !self.onboarding.draft.same;
-        self.save_setup_draft();
-    }
-
-    pub fn setup_toggle_personal_private(&mut self) {
-        self.onboarding.draft.personal_private = !self.onboarding.draft.personal_private;
-        self.save_setup_draft();
-    }
-
-    /// Step 3 without saving anything.
-    pub fn setup_later(&mut self) {
-        self.onboarding.error = None;
-        self.onboarding.draft.step = 2;
-        self.onboarding.picker.open = false;
-        self.save_setup_draft();
-    }
-
-    pub fn setup_save_utility(&mut self) {
-        let o = &mut self.onboarding;
-        let (general, private) = (o.general(), o.private());
-        let personal = if private.is_some() && o.draft.personal_private {
-            "private"
-        } else {
-            "general"
-        };
-        o.busy = true;
-        o.error = None;
-        self.setup_send(Command::SaveUtility(UtilityModelsPatch {
-            general: Some(general),
-            private: Some(private),
-            new_project_bots: None,
-            new_personal_bots: Some(personal.to_owned()),
-        }));
-    }
-
-    /// Asks each model shown on step 2 for one word, so a dead one is seen.
-    fn check_setup_models(&mut self) -> bool {
-        let o = &mut self.onboarding;
-        if o.draft.step != 1 || o.setup.is_none() {
-            return false;
-        }
-        let round = o.round;
-        let wanted: Vec<String> = [o.general(), o.private()]
-            .into_iter()
-            .flatten()
-            .filter(|id| o.checked.insert(id.clone()))
-            .collect();
-        for model in &wanted {
-            o.checks.insert(model.clone(), Check::Checking);
-        }
-        let asked = !wanted.is_empty();
-        for model in wanted {
-            self.setup_send(Command::CheckModel { model, round });
-        }
-        asked
     }
 
     /// Stores what was settled along with the step, as the web does.
@@ -351,7 +268,11 @@ impl State {
                     }
                 }
             }
-            _ => {}
+            Reply::Folders { path, result } => self.setup_folders(path, result),
+            Reply::FolderNote { path, result } => self.setup_folder_note(path, result),
+            Reply::ProjectMade { key, result } => self.setup_project_made(key, result),
+            Reply::BotMade(result) => self.setup_bot_made(*result),
+            Reply::Progress(_) => {}
         }
     }
 
@@ -378,6 +299,10 @@ impl State {
 
     /// The guide's timers: looking for models again, reading a connect job, "Copied".
     pub(crate) fn poll_onboarding(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        if std::mem::take(&mut self.onboarding.focus_composer) {
+            tx.focus("draft", false);
+            return true;
+        }
         if !self.onboarding.open {
             return false;
         }
@@ -434,6 +359,11 @@ impl State {
                 }
                 Some(at) => soonest(at),
             }
+        }
+        match self.poll_folder_note(clock) {
+            Poll::Due(at) => soonest(at),
+            Poll::Wanted => dirty = true,
+            Poll::Idle | Poll::InFlight => {}
         }
         if let Some(at) = next {
             tx.wake_at_key(SETUP_WAKE, at);
