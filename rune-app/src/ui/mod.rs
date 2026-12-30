@@ -571,6 +571,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(dialog) = sidebar::session_dialogs::dialog(s, &theme, narrow) {
         root = root.child(dialog);
     }
+    root = root.children(sidebar::space_dialogs::dialog(
+        s,
+        &theme,
+        narrow,
+        reduced_motion,
+    ));
     root = root
         .children(sidebar::new_workspace::dialog(s, &theme, reduced_motion))
         .children(sidebar::new_workspace::menu(s, &theme))
@@ -586,6 +592,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(menu) = sidebar::session_menu::overlay(s, &theme) {
         root = root.child(menu);
     }
+    root = root.children(sidebar::space_menu::overlay(s, &theme));
     if let Some(tab_menu) = tabs::menu::overlay(s, &theme, width, height) {
         root = root.child(tab_menu);
     }

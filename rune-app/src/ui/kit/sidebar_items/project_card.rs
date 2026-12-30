@@ -27,7 +27,12 @@ pub struct ProjectCard<'a> {
     pub open: bool,
     /// A button at the header's right edge.
     pub add: Option<El>,
+    /// Lays out the header with its "+" instead, to put more buttons on it.
+    pub frame: Option<HeaderFrame<'a>>,
 }
+
+/// Takes the header and the "+".
+pub type HeaderFrame<'a> = Box<dyn FnOnce(El, El) -> El + 'a>;
 
 /// Rounded project card with animated fold chevron, name, faint count, and optional git branch.
 pub fn project_card<M>(
@@ -44,6 +49,7 @@ pub fn project_card<M>(
         mark,
         open,
         add,
+        frame,
     } = card;
     let chevron = if open {
         &icons::CHEVRON_DOWN
@@ -165,9 +171,10 @@ pub fn project_card<M>(
         // The header's hover fill stays inside the border.
         .px(1.0)
         .py(1.0)
-        .child(match add {
-            Some(add) => super::heading_with_add(header, add),
-            None => header,
+        .child(match (add, frame) {
+            (Some(add), Some(frame)) => frame(header, add),
+            (Some(add), None) => super::heading_with_add(header, add),
+            (None, _) => header,
         })
         .child(
             col()

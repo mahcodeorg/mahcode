@@ -216,6 +216,7 @@ pub fn dialog(s: &State, theme: &Theme, reduced_motion: bool) -> Option<El> {
                 placeholder,
                 mono,
                 waiting,
+                autofocus: false,
                 edit,
                 submit,
             },

@@ -209,6 +209,12 @@ mod sidebar_perf;
 mod sidebar_tabs;
 #[path = "../socket.rs"]
 mod socket;
+#[path = "../space_dialogs.rs"]
+mod space_dialogs;
+#[path = "../space_groups.rs"]
+mod space_groups;
+#[path = "../space_menu.rs"]
+mod space_menu;
 #[path = "../status_bar.rs"]
 mod status_bar;
 #[path = "../status_bar_live.rs"]
