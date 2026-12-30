@@ -418,7 +418,7 @@ fn sheet_bottom_corners_are_square_at_bottom_and_on_keyboard() {
             let sh = h.rect(sheet_key);
             let inst =
                 h.rt.instances()
-                    .into_iter()
+                    .iter()
                     .find(|i| (0..4).all(|k| (i.rect[k] - sh[k]).abs() < 1.0))
                     .unwrap_or_else(|| panic!("{sheet_key} instance missing for {sh:?}"));
             assert_eq!(
