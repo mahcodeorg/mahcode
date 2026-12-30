@@ -203,6 +203,18 @@ fn client_handles_200_404_and_oversized_streaming_response() {
     assert_eq!(hits.load(Ordering::SeqCst), 3);
 }
 
+/// Waits until the worker has delivered `count` messages, however slow the machine is.
+fn wait_for(delivered: &Mutex<Vec<PictureMessage>>, count: usize) {
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while delivered.lock().unwrap().len() < count {
+        assert!(
+            std::time::Instant::now() < end,
+            "no message {count} in 10 s"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[test]
 fn worker_deduplicates_remembers_failure_and_retries() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-fixtures-worker-pic");
@@ -216,11 +228,6 @@ fn worker_deduplicates_remembers_failure_and_retries() {
     let delivered: Arc<Mutex<Vec<PictureMessage>>> = Arc::new(Mutex::new(Vec::new()));
     let delivered_cb = Arc::clone(&delivered);
     let tx_worker = tx.clone();
-    let handle = std::thread::spawn(move || {
-        run(source, rx, tx_worker, move |batch| {
-            delivered_cb.lock().unwrap().extend(batch);
-        });
-    });
 
     let ok_key = PictureKey::File {
         session_id: "s1".into(),
@@ -249,7 +256,14 @@ fn worker_deduplicates_remembers_failure_and_retries() {
         retry: false,
     })
     .unwrap();
-    std::thread::sleep(Duration::from_millis(80));
+    // The worker starts only now, so both requests for `ok_key` are in the queue before the first
+    // load can end. A request after that is a new load (see the next test).
+    let handle = std::thread::spawn(move || {
+        run(source, rx, tx_worker, move |batch| {
+            delivered_cb.lock().unwrap().extend(batch);
+        });
+    });
+    wait_for(&delivered, 2);
 
     // Repeated non-retry fetch of failed item must be ignored.
     tx.send(Command::Fetch {
@@ -269,7 +283,7 @@ fn worker_deduplicates_remembers_failure_and_retries() {
         retry: true,
     })
     .unwrap();
-    std::thread::sleep(Duration::from_millis(80));
+    wait_for(&delivered, 3);
     tx.send(Command::Stop).unwrap();
     drop(tx);
     handle.join().unwrap();
@@ -313,7 +327,7 @@ fn worker_requeues_picture_after_completion_without_retry() {
         retry: false,
     })
     .unwrap();
-    std::thread::sleep(Duration::from_millis(80));
+    wait_for(&delivered, 1);
     assert_eq!(delivered.lock().unwrap().len(), 1);
 
     // After eviction on the UI side, requesting the same key without `retry` must load it again.
@@ -323,7 +337,7 @@ fn worker_requeues_picture_after_completion_without_retry() {
         retry: false,
     })
     .unwrap();
-    std::thread::sleep(Duration::from_millis(80));
+    wait_for(&delivered, 2);
     tx.send(Command::Stop).unwrap();
     drop(tx);
     handle.join().unwrap();
