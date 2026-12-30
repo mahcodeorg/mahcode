@@ -116,7 +116,9 @@ impl Source {
         workspace_id: &str,
     ) -> Result<super::layout::LayoutDocument, String> {
         match self {
-            Source::Daemon(client) => super::layout::sync::get_workspace_layout(client, workspace_id),
+            Source::Daemon(client) => {
+                super::layout::sync::get_workspace_layout(client, workspace_id)
+            }
             Source::Fixtures(dir) => {
                 let specific = dir.join(format!("layout_{workspace_id}.json"));
                 let path = if specific.exists() {

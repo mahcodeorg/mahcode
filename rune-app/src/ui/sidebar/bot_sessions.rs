@@ -143,6 +143,7 @@ pub fn view(s: &State, bot: &Bot, cx: &Ctx<'_>, sessions: &[&Session]) -> Option
         };
 
         let session_id = session.id.clone();
+        let drag_sid = session.id.clone();
         let mut item = focusable(row(), theme)
             .key(format!("bot-sess-{}", session.id))
             .w_full()
@@ -156,6 +157,10 @@ pub fn view(s: &State, bot: &Bot, cx: &Ctx<'_>, sessions: &[&Session]) -> Option
             .role("button")
             .label(format!("{title}, {}", state_words(state, quota_amber)))
             .on_press(move |st: &mut State| st.open_listed(&session_id))
+            .drag_payload(crate::ui::tabs::SessionDragPayload {
+                session_id: drag_sid,
+            })
+            .drag_preview_opacity(0.8)
             .child(row().w(12.0).shrink_by(0.0).center().child(mark))
             .child(title_el)
             .children(trailing);

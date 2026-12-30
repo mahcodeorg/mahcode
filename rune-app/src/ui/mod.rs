@@ -21,6 +21,7 @@ pub mod sidebar;
 mod state;
 pub(crate) use state::Role;
 pub mod status_bar;
+pub mod tabs;
 pub mod time;
 pub mod transcript;
 pub mod viewer;
@@ -48,6 +49,8 @@ pub const CLOCK_WAKE: rune::WakeKey = rune::WakeKey::new(0x636c_6f63_6b31_u64);
 const COMPACTION_HIDE_WAKE: rune::WakeKey = rune::WakeKey::new(0x636d_7068_6964_u64);
 /// Key for debounced workspace layout PUTs.
 pub const LAYOUT_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x6c61_7973_796e_u64);
+/// Key for debounced `pinned_tabs` PUTs.
+pub const PINNED_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x7069_6e73_796e_u64);
 
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
@@ -57,6 +60,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.poll_compaction_live(clock, tx);
     dirty |= s.poll_memories_search(clock, tx);
     dirty |= s.poll_layout_sync(clock, tx);
+    dirty |= s.poll_pinned_sync(clock, tx);
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= s.poll_drawer(clock, tx);
@@ -196,13 +200,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(theme.canvas)
         .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused))
-        .on_key_preview(|s: &mut State, ev, tx| {
+        .on_key_preview(move |s: &mut State, ev, tx| {
             if ev.key == rune::Key::Escape && s.drawer.is_open() && !s.overlay_open() {
                 s.close_drawer(tx);
                 return true;
             }
             if app_settings::panels::is_toggle_sidebar_shortcut(&ev.key, ev.mods) {
                 s.toggle_panel_sidebar_open();
+                return true;
+            }
+            if !narrow && !s.overlay_open() && s.handle_tab_shortcut(&ev.key, ev.mods) {
                 return true;
             }
             s.handle_server_shortcut(ev)
@@ -378,18 +385,33 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // or landscape phones with a top safe area, they start below `safe_top`.
         let lights_room = if strip_h > 0.0 { bar_h } else { wide_top };
         let left_of_bar = frame::rail::WIDTH + if show_sidebar { sidebar_w } else { 0.0 };
-        let header = frame::header_bar::view(
-            s,
-            &theme,
-            frame::header_bar::Bar {
-                title: &title,
-                subtitle: subtitle.as_deref(),
-                sidebar_open: show_sidebar,
-                inset: (cx.titlebar_inset() - left_of_bar).max(0.0),
-                top_inset: wide_top,
-                height: bar_h,
-            },
-        );
+        let bar_inset = (cx.titlebar_inset() - left_of_bar).max(0.0);
+        let header = if tabs::shows_strip(s, narrow) {
+            tabs::strip::view(
+                s,
+                cx,
+                &theme,
+                tabs::strip::StripBar {
+                    sidebar_open: show_sidebar,
+                    inset: bar_inset,
+                    top_inset: wide_top,
+                    height: bar_h,
+                },
+            )
+        } else {
+            frame::header_bar::view(
+                s,
+                &theme,
+                frame::header_bar::Bar {
+                    title: &title,
+                    subtitle: subtitle.as_deref(),
+                    sidebar_open: show_sidebar,
+                    inset: bar_inset,
+                    top_inset: wide_top,
+                    height: bar_h,
+                },
+            )
+        };
         let sidebar_view = show_sidebar.then(|| {
             el().key("sidebar-column")
                 .w(sidebar_w)
@@ -457,6 +479,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if let Some(menu) = sidebar::menu::overlay(s, &theme) {
         root = root.child(menu);
+    }
+    if let Some(tab_menu) = tabs::menu::overlay(s, &theme, width, height) {
+        root = root.child(tab_menu);
     }
     if let Some(opts) = sidebar::options::overlay(s, &theme, width, height) {
         root = root.child(opts);

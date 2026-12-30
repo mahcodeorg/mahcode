@@ -14,6 +14,16 @@ impl State {
     fn set_preview_session(&mut self, session_id: &str) {
         let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
         let ids = self.next_layout_ids();
+        let pinned = self.pinned_session_ids();
+        let op = crate::model::layout::sync::LayoutSyncOp::ReplacePreviewSession {
+            session_id: session_id.to_owned(),
+            tab_id: ids.tab_id.clone(),
+            group_id: ids.group_id.clone(),
+            split: false,
+            target_group_id: None,
+            pinned_session_ids: pinned.clone(),
+            now_ms,
+        };
         self.layout = Some(match self.layout.take() {
             Some(layout) => crate::model::layout::ops::replace_preview_session_op(
                 layout,
@@ -21,7 +31,7 @@ impl State {
                 ids,
                 false,
                 None,
-                None,
+                Some(&pinned),
                 now_ms,
             ),
             None => crate::model::layout::create_default_session_layout(
@@ -31,6 +41,7 @@ impl State {
                 now_ms,
             ),
         });
+        self.layout_sync.record_op(op, self.clock_now);
     }
 
     /// Parks the open chat's draft and takes up `session_id`'s.
@@ -57,10 +68,11 @@ impl State {
         if self.chat_id().as_deref() != Some(&session_id) {
             self.swap_draft(Some(&session_id));
         }
-        if !opened && self.managed_session_id().is_some() {
-            if let Some(layout) = self.layout.take() {
-                self.layout = Some(crate::model::layout::ops::close_focused_op(layout));
-            }
+        if !opened
+            && self.managed_session_id().is_some()
+            && let Some(layout) = self.layout.take()
+        {
+            self.layout = Some(crate::model::layout::ops::close_focused_op(layout));
         }
         if opened || was_managed {
             self.close_status_bar_overlays();

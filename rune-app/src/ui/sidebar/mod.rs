@@ -221,18 +221,19 @@ impl State {
         });
     }
 
-    /// Opens what was pressed in the sidebar. A session the selected bot does not run has nothing
-    /// to do with that bot's chat, so the bot is let go.
+    /// Opens what was pressed in the sidebar into the preview slot (never overwriting pinned tabs).
     pub fn open_listed(&mut self, session_id: &str) {
-        let owner = self
-            .overview
-            .store
-            .session(session_id)
-            .and_then(|s| s.owner_session_id.clone());
-        if self.own_session_id().is_some_and(|own| owner != Some(own)) {
-            self.deselect();
-        }
-        self.open_session(session_id);
+        self.reopen_managed = None;
+        self.reset_drawer();
+        self.close_pages();
+        self.overview.list_open = false;
+        self.close_process_log();
+        self.overview
+            .set_open(crate::ui::overview::Place::Over, false);
+        self.rail.reset();
+        self.picker.open = false;
+        self.composer_dragging = false;
+        self.open_session_in_preview(session_id);
     }
 }
 

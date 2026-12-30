@@ -1,6 +1,7 @@
 //! Pure tab & binary split-pane layout model matching `frontend/src/layout/model.ts`.
 
 pub mod ops;
+pub mod pinned;
 pub mod sync;
 
 use std::collections::HashMap;
@@ -224,11 +225,7 @@ pub fn focus_group(mut layout: WorkspaceLayout, group_id: &str) -> WorkspaceLayo
     layout
 }
 
-pub fn activate_tab(
-    mut layout: WorkspaceLayout,
-    group_id: &str,
-    tab_id: &str,
-) -> WorkspaceLayout {
+pub fn activate_tab(mut layout: WorkspaceLayout, group_id: &str, tab_id: &str) -> WorkspaceLayout {
     let Some(group) = layout.groups.get_mut(group_id) else {
         return layout;
     };
@@ -490,7 +487,12 @@ fn replace_leaf_with_split(
                 b,
             }
         }
-        LayoutNode::Split { dir: d, ratio: r, a, b } => LayoutNode::Split {
+        LayoutNode::Split {
+            dir: d,
+            ratio: r,
+            a,
+            b,
+        } => LayoutNode::Split {
             dir: d,
             ratio: r,
             a: Box::new(replace_leaf_with_split(

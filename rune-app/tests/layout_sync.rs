@@ -57,7 +57,9 @@ fn start_fake_server(initial_doc: LayoutDocument) -> (String, Arc<Mutex<ServerSt
                 .unwrap_or_default();
 
             let mut guard = shared.lock().unwrap();
-            guard.requests.push((method.clone(), path.clone(), body.clone()));
+            guard
+                .requests
+                .push((method.clone(), path.clone(), body.clone()));
 
             let (status, resp_body) = if method == "GET" && path.ends_with("/layout") {
                 let doc = guard.doc.clone().unwrap();
@@ -301,18 +303,26 @@ fn anchor_workspace_and_ws_event_ignore_and_server_reset() {
     );
 
     // `workspace_layout_changed` is ignored (parses as Event::Other).
-    let msg = wire::parse(r#"{"kind":"event","type":"workspace_layout_changed","workspace_id":"ws-1"}"#).unwrap();
-    assert!(matches!(msg, wire::ServerMessage::Event(wire::Event::Other)));
+    let msg =
+        wire::parse(r#"{"kind":"event","type":"workspace_layout_changed","workspace_id":"ws-1"}"#)
+            .unwrap();
+    assert!(matches!(
+        msg,
+        wire::ServerMessage::Event(wire::Event::Other)
+    ));
 
     // `reset_for_server` resets layout and layout_sync.
     let (tx, _rx) = mpsc::channel();
     let mut state = State::new("test".into(), tx);
-    state.servers.servers.push(mahcode_app::model::servers::Server {
-        id: "srv-b".into(),
-        name: "B".into(),
-        base_url: "http://127.0.0.1:1".into(),
-        ..Default::default()
-    });
+    state
+        .servers
+        .servers
+        .push(mahcode_app::model::servers::Server {
+            id: "srv-b".into(),
+            name: "B".into(),
+            base_url: "http://127.0.0.1:1".into(),
+            ..Default::default()
+        });
     state.layout = Some(create_default_session_layout("s1", "t1", "g1", 1_000));
     let _ = state.layout_sync.ensure_workspace(Some("ws-1"));
     state.apply(Reply::WorkspaceLayout {

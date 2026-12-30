@@ -105,7 +105,9 @@ impl LayoutSyncOp {
                 Some(pinned_session_ids),
                 *now_ms,
             ),
-            LayoutSyncOp::ActivateTab { group_id, tab_id } => activate_tab(layout, group_id, tab_id),
+            LayoutSyncOp::ActivateTab { group_id, tab_id } => {
+                activate_tab(layout, group_id, tab_id)
+            }
             LayoutSyncOp::FocusGroup { group_id } => focus_group(layout, group_id),
             LayoutSyncOp::CloseTab { tab_id } => close_tab(layout, tab_id),
             LayoutSyncOp::CloseFocused => close_focused_op(layout),
@@ -115,7 +117,9 @@ impl LayoutSyncOp {
                 target_group_id,
                 index,
             } => move_tab(layout, tab_id, target_group_id, *index),
-            LayoutSyncOp::SplitFocused { dir, group_id } => split_focused_op(layout, *dir, group_id),
+            LayoutSyncOp::SplitFocused { dir, group_id } => {
+                split_focused_op(layout, *dir, group_id)
+            }
             LayoutSyncOp::SplitTab {
                 tab_id,
                 dir,

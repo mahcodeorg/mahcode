@@ -316,7 +316,10 @@ fn the_floating_card_sits_at_the_top_right() {
         (card[0] + card[2] - (1500.0 - 16.0)).abs() < 0.5,
         "{card:?}"
     );
-    let strip_h = h.rect("header-bar").map_or(0.0, |r| r[3]);
+    let strip_h = h
+        .rect("header-bar")
+        .or_else(|| h.rect("tab-strip"))
+        .map_or(0.0, |r| r[3]);
     assert!(
         (card[1] - (strip_h + overview::HEADER + overview::MARGIN)).abs() < 0.5,
         "{card:?}"

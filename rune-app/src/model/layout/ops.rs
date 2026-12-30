@@ -101,15 +101,17 @@ pub fn open_session_op(
     open_tab(layout, input, group_id, now_ms)
 }
 
-fn is_pinned_session(tab: Option<&LayoutTab>, pinned_session_ids: Option<&HashSet<String>>) -> bool {
+fn is_pinned_session(
+    tab: Option<&LayoutTab>,
+    pinned_session_ids: Option<&HashSet<String>>,
+) -> bool {
     let Some(tab) = tab else {
         return false;
     };
     if tab.kind != TabKind::Session {
         return false;
     }
-    tab.pinned.unwrap_or(false)
-        || pinned_session_ids.is_some_and(|set| set.contains(&tab.ref_id))
+    tab.pinned.unwrap_or(false) || pinned_session_ids.is_some_and(|set| set.contains(&tab.ref_id))
 }
 
 /// Open a session in the single preview slot: focus it if already open anywhere,
@@ -268,11 +270,7 @@ pub fn open_view_tab_op(
 }
 
 /// Split the focused group into a new empty, focused group.
-pub fn split_focused_op(
-    layout: WorkspaceLayout,
-    dir: SplitDir,
-    group_id: &str,
-) -> WorkspaceLayout {
+pub fn split_focused_op(layout: WorkspaceLayout, dir: SplitDir, group_id: &str) -> WorkspaceLayout {
     let active = layout.active_group_id.clone();
     split_group(layout, &active, group_id, dir, SplitOpts::default())
 }

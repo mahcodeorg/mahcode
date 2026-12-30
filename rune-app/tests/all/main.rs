@@ -163,6 +163,8 @@ mod step2c_activity_and_compaction;
 mod step3_compaction_fixes;
 #[path = "../step3_compaction_live.rs"]
 mod step3_compaction_live;
+#[path = "../tab_strip.rs"]
+mod tab_strip;
 #[path = "../text_selection.rs"]
 mod text_selection;
 #[path = "../tool_groups.rs"]

@@ -301,6 +301,7 @@ impl State {
                         if self.managed_session_id() == Some(id.as_str()) {
                             self.close_managed();
                         }
+                        self.on_session_deleted(&id);
                         self.forget_session(&id);
                     }
                     Err(refusal) => {

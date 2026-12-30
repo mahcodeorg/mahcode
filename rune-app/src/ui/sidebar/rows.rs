@@ -228,10 +228,8 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
         .get(bot.session_id.as_str())
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-    let can_fold = crate::model::sidebar::bot_sessions::can_fold_sessions(
-        managed,
-        s.managed_session_id(),
-    );
+    let can_fold =
+        crate::model::sidebar::bot_sessions::can_fold_sessions(managed, s.managed_session_id());
     let counts = bot_counts_text(
         if managed.is_empty() {
             bot.details.managed_session_count
@@ -519,6 +517,7 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
         ring_state(session_ui_state(session, false))
     };
     let session_id = session.id.clone();
+    let drag_sid = session.id.clone();
     kit::session_row(
         cx.theme,
         &format!("sess-{}", session.id),
@@ -536,6 +535,10 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
         },
         move |st: &mut State| st.open_listed(&session_id),
     )
+    .drag_payload(crate::ui::tabs::SessionDragPayload {
+        session_id: drag_sid,
+    })
+    .drag_preview_opacity(0.8)
 }
 
 pub fn worktree_row_el(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {

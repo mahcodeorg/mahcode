@@ -345,5 +345,5 @@ fn desktop_layout_unchanged_with_zero_insets() {
     assert_eq!(h.rect("server-bar"), [57.0, 48.0, 320.0, 32.0]);
     assert_eq!(h.rect("composer-box"), [546.5, 768.0, 732.0, 96.0]);
     assert_eq!(h.rect("status-bar"), [0.0, 876.0, 1440.0, 24.0]);
-    assert_eq!(h.rect("header-bar"), [385.0, 0.0, 1055.0, 40.0]);
+    assert_eq!(h.rect("tab-strip"), [385.0, 0.0, 1055.0, 40.0]);
 }

@@ -20,6 +20,7 @@ mod servers;
 mod session_info;
 mod settings_actions;
 mod switch;
+mod tabs;
 
 pub use pairing::{PairStep, PairingFlow, default_device_name, pairing_platform};
 pub use servers::{
@@ -298,6 +299,7 @@ pub struct State {
     /// Workspace tab & split layout; the active tab of `active_group_id` is the focused chat.
     pub layout: Option<crate::model::layout::WorkspaceLayout>,
     pub layout_sync: crate::model::layout::sync::LayoutSync,
+    pub tab_ui: tabs::TabUiState,
     pub(super) layout_seq: u64,
     pub(super) clock_now: f64,
     pub overview: overview::Overview,
@@ -428,6 +430,7 @@ impl State {
             picker: PickerState::default(),
             layout: None,
             layout_sync: crate::model::layout::sync::LayoutSync::default(),
+            tab_ui: tabs::TabUiState::default(),
             layout_seq: 0,
             clock_now: 0.0,
             overview: overview::Overview::default(),

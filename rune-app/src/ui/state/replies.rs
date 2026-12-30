@@ -64,9 +64,8 @@ impl State {
 
     pub(in crate::ui) fn poll_layout_sync(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
         self.clock_now = clock;
-        if let Some((ws_id, seq, request)) = self
-            .layout_sync
-            .poll_flush(clock, self.layout.as_ref())
+        if let Some((ws_id, seq, request)) =
+            self.layout_sync.poll_flush(clock, self.layout.as_ref())
         {
             self.ask(super::Request::SaveWorkspaceLayout {
                 workspace_id: ws_id,
@@ -422,10 +421,17 @@ impl State {
                     self.clock_now,
                 ) {
                     let prev_sid = self.focused_session_id().map(str::to_owned);
-                    let next_sid =
-                        crate::model::layout::ops::focused_session_id(Some(&next)).map(str::to_owned);
+                    let next_sid = crate::model::layout::ops::focused_session_id(Some(&next))
+                        .map(str::to_owned);
                     if prev_sid != next_sid {
                         self.swap_draft(next_sid.as_deref());
+                        if let Some(sid) = &next_sid
+                            && !self.session_private(sid)
+                        {
+                            self.read_chat(sid);
+                            self.load_processes(sid);
+                        }
+                        self.watch();
                     }
                     self.layout = Some(next);
                 }

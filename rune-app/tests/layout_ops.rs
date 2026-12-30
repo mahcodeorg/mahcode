@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use mahcode_app::model::layout::ops::{
     ClosedTab, NewIds, close_focused_op, close_session_op, closed_tab_of, cycle_group_op,
     cycle_tab_op, focused_session_id, focused_tab_kind, has_tab_shell, open_session_op,
-    open_terminal_op, open_view_tab_op, replace_preview_session_op, split_focused_op,
-    split_tab_op, tab_count,
+    open_terminal_op, open_view_tab_op, replace_preview_session_op, split_focused_op, split_tab_op,
+    tab_count,
 };
 use mahcode_app::model::layout::{
     BranchStep, LayoutNode, MAX_GROUPS, MAX_RATIO, MAX_TABS, MIN_RATIO, OpenTabInput, SplitDir,
@@ -147,7 +147,13 @@ fn enforces_group_and_tab_limits_and_nested_ratio_path() {
     for i in 1..MAX_GROUPS + 4 {
         let target = format!("g{}", i - 1);
         let new_gid = format!("g{i}");
-        layout = split_group(layout, &target, &new_gid, SplitDir::Row, SplitOpts::default());
+        layout = split_group(
+            layout,
+            &target,
+            &new_gid,
+            SplitDir::Row,
+            SplitOpts::default(),
+        );
     }
     assert_eq!(layout.groups.len(), MAX_GROUPS);
 
@@ -219,17 +225,26 @@ fn layout_ops_focus_open_split_close_and_cycle() {
     assert!(close_focused_op(closed).groups["g1"].tab_ids.is_empty());
 
     let single = base();
-    assert_eq!(split_tab_op(single.clone(), "t1", SplitDir::Row, "g2"), single);
+    assert_eq!(
+        split_tab_op(single.clone(), "t1", SplitDir::Row, "g2"),
+        single
+    );
     let two = open_session_op(base(), "s2", NewIds::new("t2", "x"), false, None, 1_001);
     let out = split_tab_op(two, "t2", SplitDir::Row, "g2");
     assert_eq!(out.groups["g2"].tab_ids, vec!["t2"]);
     assert_eq!(out.groups["g1"].tab_ids, vec!["t1"]);
 
     let two = open_session_op(base(), "s2", NewIds::new("t2", "x"), false, None, 1_001);
-    assert_eq!(focused_session_id(Some(&close_focused_op(two.clone()))), Some("s1"));
+    assert_eq!(
+        focused_session_id(Some(&close_focused_op(two.clone()))),
+        Some("s1")
+    );
     let gone = close_session_op(two.clone(), "s1");
     assert_eq!(
-        gone.tabs.values().map(|t| t.ref_id.as_str()).collect::<Vec<_>>(),
+        gone.tabs
+            .values()
+            .map(|t| t.ref_id.as_str())
+            .collect::<Vec<_>>(),
         vec!["s2"]
     );
     assert_eq!(
@@ -241,10 +256,16 @@ fn layout_ops_focus_open_split_close_and_cycle() {
     );
 
     let split_cycle = open_session_op(base(), "s2", NewIds::new("t2", "g2"), true, None, 1_001);
-    assert_eq!(cycle_group_op(split_cycle.clone(), -1).active_group_id, "g1");
+    assert_eq!(
+        cycle_group_op(split_cycle.clone(), -1).active_group_id,
+        "g1"
+    );
     assert_eq!(cycle_group_op(split_cycle, 1).active_group_id, "g1");
     let two_cycle = open_session_op(base(), "s2", NewIds::new("t2", "x"), false, None, 1_001);
-    assert_eq!(focused_session_id(Some(&cycle_tab_op(two_cycle, 1))), Some("s1"));
+    assert_eq!(
+        focused_session_id(Some(&cycle_tab_op(two_cycle, 1))),
+        Some("s1")
+    );
 }
 
 #[test]
@@ -277,8 +298,15 @@ fn replace_preview_session_replaces_in_place_and_never_overwrites_pinned() {
 
     let pinned: HashSet<String> = ["manager".to_owned()].into_iter().collect();
     let start = create_default_session_layout("manager", "t-mgr", "g1", 1_000);
-    let with_child =
-        replace_preview_session_op(start, "child-1", next_ids(), false, None, Some(&pinned), 1_001);
+    let with_child = replace_preview_session_op(
+        start,
+        "child-1",
+        next_ids(),
+        false,
+        None,
+        Some(&pinned),
+        1_001,
+    );
     assert_eq!(with_child.groups["g1"].tab_ids.len(), 2);
     assert!(find_tab_by_ref(&with_child, TabKind::Session, "manager").is_some());
     assert_eq!(focused_session_id(Some(&with_child)), Some("child-1"));
@@ -299,7 +327,10 @@ fn replace_preview_session_replaces_in_place_and_never_overwrites_pinned() {
 
     let after_close = close_focused_op(with_child2);
     assert_eq!(tab_count(Some(&after_close)), 1);
-    assert_eq!(after_close.groups["g1"].active_tab_id.as_deref(), Some("t-mgr"));
+    assert_eq!(
+        after_close.groups["g1"].active_tab_id.as_deref(),
+        Some("t-mgr")
+    );
     assert_eq!(focused_session_id(Some(&after_close)), Some("manager"));
     assert!(has_tab_shell(Some(&after_close), pinned.len()));
 
@@ -320,14 +351,25 @@ fn open_view_tab_and_open_terminal_reuse_existing() {
         .unwrap();
     assert_eq!(with_mem.tabs[&mem_tid].title.as_deref(), Some("Memories"));
 
-    let with_auto =
-        open_view_tab_op(with_mem, TabKind::Automations, next_ids(), None, None, 1_002);
-    assert_eq!(focused_tab_kind(Some(&with_auto)), Some(TabKind::Automations));
+    let with_auto = open_view_tab_op(
+        with_mem,
+        TabKind::Automations,
+        next_ids(),
+        None,
+        None,
+        1_002,
+    );
+    assert_eq!(
+        focused_tab_kind(Some(&with_auto)),
+        Some(TabKind::Automations)
+    );
     assert_eq!(with_auto.tabs.len(), 3);
 
-    let back_to_mem =
-        open_view_tab_op(with_auto, TabKind::Memories, next_ids(), None, None, 1_003);
-    assert_eq!(focused_tab_kind(Some(&back_to_mem)), Some(TabKind::Memories));
+    let back_to_mem = open_view_tab_op(with_auto, TabKind::Memories, next_ids(), None, None, 1_003);
+    assert_eq!(
+        focused_tab_kind(Some(&back_to_mem)),
+        Some(TabKind::Memories)
+    );
     assert_eq!(back_to_mem.tabs.len(), 3);
 
     let term = open_terminal_op(base(), "term-1", next_ids(), Some("Terminal"), None, 1_001);
@@ -335,7 +377,10 @@ fn open_view_tab_and_open_terminal_reuse_existing() {
     let term_tid = term_tid.to_owned();
     assert_eq!(term.tabs[&term_tid].title.as_deref(), Some("Terminal"));
     let gid = term.active_group_id.clone();
-    assert_eq!(term.groups[&gid].active_tab_id.as_deref(), Some(term_tid.as_str()));
+    assert_eq!(
+        term.groups[&gid].active_tab_id.as_deref(),
+        Some(term_tid.as_str())
+    );
     assert_eq!(term.groups[&gid].tab_ids.len(), 2);
     let again = open_terminal_op(term, "term-1", next_ids(), None, None, 1_002);
     assert_eq!(again.tabs.len(), 2);

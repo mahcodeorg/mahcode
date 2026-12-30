@@ -192,6 +192,7 @@ impl State {
         self.picker = PickerState::default();
         self.layout = None;
         self.layout_sync.reset();
+        self.tab_ui.reset();
         self.layout_seq = 0;
         self.overview = overview::Overview::default();
         self.preferences = preferences::Preferences::default();

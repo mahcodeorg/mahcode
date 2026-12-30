@@ -666,8 +666,12 @@ impl State {
                     session.selected_model = selected_model;
                 }
             }
+            Event::SessionDeleted { session_id } => {
+                self.on_session_deleted(&session_id);
+                after.sessions = true;
+                after.bots |= self.bot_of(&session_id).is_some();
+            }
             Event::SessionRenamed { session_id }
-            | Event::SessionDeleted { session_id }
             | Event::SessionAttentionChanged { session_id } => {
                 after.sessions = true;
                 after.bots |= self.bot_of(&session_id).is_some();
