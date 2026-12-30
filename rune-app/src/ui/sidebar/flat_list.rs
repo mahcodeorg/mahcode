@@ -40,12 +40,12 @@ pub(super) fn fill(s: &State, group: &SidebarGroup, cx: &Ctx<'_>, body: El) -> E
 
 fn card(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>, active: Option<&str>) -> El {
     let selected = active == Some(node.workspace.id.as_str());
-    let mut out = col()
-        .key(format!("flat-{}", node.workspace.id))
-        .w_full()
-        .min_w(0.0)
-        .child(space_rows::flat(s, node, cx, selected));
+    let line = space_rows::flat(s, node, cx, selected);
     let sessions = session_list(s, node, cx);
+    if sessions.is_empty() && node.children.is_empty() {
+        return line;
+    }
+    let mut out = col().w_full().min_w(0.0).child(line);
     if !sessions.is_empty() {
         out = out.child(
             col()
