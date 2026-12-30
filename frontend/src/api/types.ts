@@ -22,7 +22,7 @@ import type { SessionPermissionInfo } from './permissions';
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool';
 export type SessionStatus = 'running' | 'idle' | 'faulted' | 'completed';
-export type PermissionCapability = 'read' | 'write' | 'automation';
+export type PermissionCapability = 'read' | 'write' | 'shell' | 'automation';
 export type PermissionDecision = 'allow_once' | 'allow_directory' | 'deny';
 
 export interface TokenUsage {
@@ -710,7 +710,7 @@ export interface PermissionRequestedMessage {
   canonical_target: string;
   suggested_directory: string;
   capability: PermissionCapability;
-  /** Full human-readable description (automation approvals). */
+  /** Full human-readable description (automation and shell approvals). */
   detail?: string | null;
 }
 

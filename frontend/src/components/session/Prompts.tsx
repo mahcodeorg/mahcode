@@ -86,20 +86,41 @@ export function PermissionPrompt({
   prompt: PermissionRequestedMessage;
   onDecide: (decision: PermissionDecision) => void;
 }) {
-  if (prompt.capability === 'automation') {
+  if (prompt.capability === 'automation' || prompt.capability === 'shell') {
+    const isShell = prompt.capability === 'shell';
+    const hasCommand = Boolean(prompt.detail && prompt.detail.trim().length > 0);
     return (
       <div className="rounded-xl border border-warn/50 bg-warn/5 p-3 sm:p-4">
         <div className="mb-2 flex gap-2">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
-          <div className="min-w-0 text-sm">
+          <div className="min-w-0 flex-1 text-sm">
             <p className="font-medium">
-              {prompt.tool_name === 'send_telegram'
-                ? 'The bot wants to send files to Telegram'
-                : 'The agent wants to change an automation'}
+              {isShell ? (
+                <>
+                  <span className="font-mono">{prompt.tool_name}</span> wants to run a command
+                </>
+              ) : prompt.tool_name === 'send_telegram' ? (
+                'The bot wants to send files to Telegram'
+              ) : (
+                'The agent wants to change an automation'
+              )}
             </p>
-            <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-raised p-2 font-mono text-xs text-muted">
-              {prompt.detail || prompt.canonical_target}
-            </pre>
+            {isShell ? (
+              <>
+                {hasCommand ? (
+                  <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-raised p-2 font-mono text-xs text-muted">
+                    {prompt.detail}
+                  </pre>
+                ) : (
+                  <p className="mt-2 text-xs text-muted">Command was not sent.</p>
+                )}
+                <p className="mt-1.5 break-all font-mono text-xs text-muted">{prompt.canonical_target}</p>
+              </>
+            ) : (
+              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-raised p-2 font-mono text-xs text-muted">
+                {prompt.detail || prompt.canonical_target}
+              </pre>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap justify-end gap-2">
