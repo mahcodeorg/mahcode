@@ -69,6 +69,8 @@ mod memories_load_guard;
 mod memories_page;
 #[path = "../memories_page_review.rs"]
 mod memories_page_review;
+#[path = "../model_switch_icons.rs"]
+mod model_switch_icons;
 #[path = "../overview.rs"]
 mod overview;
 #[path = "../overview_compact.rs"]

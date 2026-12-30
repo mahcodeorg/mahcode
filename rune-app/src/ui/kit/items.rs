@@ -100,7 +100,7 @@ pub fn meter(theme: &Theme, meter: Meter<'_>) -> El {
     meter_inner(theme, meter, false)
 }
 
-/// Compact meter for the overview: 2 px gap between label and bar, 4 px bar height.
+/// Compact meter for the overview: 5 px gap between label and bar, 2 px vertical padding, 4 px bar height.
 pub fn meter_compact(theme: &Theme, meter: Meter<'_>) -> El {
     meter_inner(theme, meter, true)
 }
@@ -132,7 +132,7 @@ fn meter_inner(theme: &Theme, meter: Meter<'_>, compact: bool) -> El {
     );
     let mut block = col().w_full().child(line);
     block = if compact {
-        block.gap(2.0)
+        block.gap(5.0).py(2.0)
     } else {
         block.gap(space::XS).py(space::HAIR)
     };
