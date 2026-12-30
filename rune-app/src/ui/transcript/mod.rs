@@ -14,7 +14,7 @@ use chrono::NaiveDate;
 use rune::{El, Tx, col, row, text};
 
 use super::kit::{self, Prose, Theme, Tone, radius, size, space};
-use super::{State, chat, time};
+use super::{State, chat, copy, time};
 use crate::model::rows::{Delivery, Gap, Row, RowKind, TurnStatus};
 
 use tool::fold;
@@ -70,10 +70,11 @@ pub fn view(
                 *telegram,
                 delivery.as_ref(),
                 (compacting, since_ms, reduced_motion),
+                narrow,
             )
         }
         RowKind::Worker(report, at) => cards::worker(s, theme, key, report, at, open),
-        RowKind::Ping { name, body, at } => cards::ping(theme, key, name, body, at, open),
+        RowKind::Ping { name, body, at } => cards::ping(s, theme, key, name, body, at, open),
         RowKind::Mailbox(mail, at) => cards::mailbox(theme, key, mail, at, open),
         RowKind::Mail {
             peer,
@@ -110,10 +111,7 @@ pub fn view(
         ),
         RowKind::Access(request) => cards::access(s, theme, request),
         RowKind::Quota(limit) => cards::quota(theme, key, limit, open),
-        RowKind::Reply { text } => {
-            let max_w = if narrow { 340.0 } else { chat::COLUMN - 48.0 };
-            pictures::reply_markdown(s, theme, key, text, max_w, reduced_motion)
-        }
+        RowKind::Reply { text } => reply(s, theme, key, text, narrow, reduced_motion),
         RowKind::Thinking { text } => thinking(theme, key, text, open),
         RowKind::Tool { call, running } => {
             tool::view(s, theme, key, call, *running, open, narrow, reduced_motion)
@@ -127,12 +125,12 @@ pub fn view(
             open,
             can_toggle,
         } => turn(theme, key, fold, *status, *open, *can_toggle),
-        RowKind::Compaction { summary } => compaction(theme, key, summary, open),
+        RowKind::Compaction { summary } => compaction(s, theme, key, summary, narrow, open),
         RowKind::Note {
             title,
             text,
             failed,
-        } => cards::note(theme, key, title, text, *failed, open),
+        } => cards::note(s, theme, key, title, text, *failed, open),
     };
     let entering = s.app_prefs.message_animations
         && !reduced_motion
@@ -174,6 +172,7 @@ fn user(
     telegram: bool,
     delivery: Option<&(String, Delivery)>,
     (compacting, compacting_since_ms, reduced_motion): (bool, Option<i64>, bool),
+    narrow: bool,
 ) -> El {
     let split = crate::model::attachments::split_attachments(message);
     let session_id = s.chat_id().unwrap_or_default();
@@ -251,26 +250,53 @@ fn user(
         .fill(colors.fill)
         .border(1.0, colors.border)
         .child(inner);
-    let mut foot = row().gap(space::S).center_y();
-    if telegram {
-        foot = foot.child(kit::meta_line(
+    // As in the web app, the button copies what was written, not the names of what came with it.
+    let copy = (!split.text.is_empty()).then(|| {
+        let written = split.text.clone();
+        copy::button(
+            s,
             theme,
-            &kit::icons::PLANE,
-            "via Telegram",
-            theme.faint,
-        ));
-    }
+            &format!("copy-msg-{key}"),
+            "Copy message",
+            narrow,
+            move |_| written.clone(),
+        )
+    });
+    // "Copy" and the time show together: always on a phone, else on hover and keyboard focus.
+    let mut strip = row().gap(space::S).center_y();
     let below = match delivery {
-        Some((id, delivery)) => delivery_line(
-            theme,
-            id,
-            delivery,
-            (compacting, compacting_since_ms, reduced_motion),
-        ),
+        Some((id, delivery)) => {
+            let line = delivery_line(
+                theme,
+                id,
+                delivery,
+                (compacting, compacting_since_ms, reduced_motion),
+            );
+            row()
+                .w_full()
+                .justify_end()
+                .center_y()
+                .gap(space::S)
+                .children(copy)
+                .child(col().min_w(0.0).child(line))
+        }
         // As tall as the "Sending…" line it replaces.
-        None => foot
-            .child(kit::stamp(theme, &time::clock(at)))
-            .min_h(theme.text(size::SMALL, 500.0).line_height),
+        None => {
+            let mut stamp = kit::stamp(theme, &time::clock(at));
+            if !narrow {
+                stamp = stamp.group_opacity(0.0, 1.0);
+            }
+            strip = strip.children(copy).child(stamp);
+            if telegram {
+                strip = strip.child(kit::meta_line(
+                    theme,
+                    &kit::icons::PLANE,
+                    "via Telegram",
+                    theme.faint,
+                ));
+            }
+            strip.min_h(theme.text(size::SMALL, 500.0).line_height)
+        }
     };
     let bubble = match delivery {
         // Not in the chat yet: drawn fainter.
@@ -281,6 +307,7 @@ fn user(
         .w_full()
         .items_end()
         .gap(space::XS)
+        .hover_group()
         .pl(space::XXL + space::XXL)
         .child(bubble)
         .child(below)
@@ -370,6 +397,35 @@ fn delivery_line(
     }
 }
 
+/// The agent's words, with the button that copies them under it.
+fn reply(
+    s: &State,
+    theme: &Theme,
+    key: &str,
+    source: &str,
+    narrow: bool,
+    reduced_motion: bool,
+) -> El {
+    let max_w = if narrow { 340.0 } else { chat::COLUMN - 48.0 };
+    let body = pictures::reply_markdown(s, theme, key, source, narrow, max_w, reduced_motion);
+    let id = key.to_owned();
+    let copy = copy::button(
+        s,
+        theme,
+        &format!("copy-msg-{key}"),
+        "Copy message",
+        narrow,
+        // The source as it is stored, not as it is drawn.
+        move |s: &State| s.message_text(&id),
+    );
+    col()
+        .w_full()
+        .gap(space::XS)
+        .hover_group()
+        .child(body)
+        .child(row().w_full().child(copy))
+}
+
 /// The line a turn's steps fold into.
 fn turn(
     theme: &Theme,
@@ -447,7 +503,7 @@ fn thinking(theme: &Theme, key: &str, body: &str, open: bool) -> El {
     ))
 }
 
-fn compaction(theme: &Theme, key: &str, summary: &str, open: bool) -> El {
+fn compaction(s: &State, theme: &Theme, key: &str, summary: &str, narrow: bool, open: bool) -> El {
     let element = format!("line-{key}");
     let row_key = key.to_owned();
     let held = element.clone();
@@ -469,7 +525,7 @@ fn compaction(theme: &Theme, key: &str, summary: &str, open: bool) -> El {
             .radius(radius::L)
             .fill(theme.panel)
             .border(1.0, theme.hairline)
-            .child(kit::markdown::<State>(
+            .child(kit::markdown_decorated::<State>(
                 theme,
                 key,
                 summary,
@@ -477,6 +533,8 @@ fn compaction(theme: &Theme, key: &str, summary: &str, open: bool) -> El {
                     card: true,
                     breaks: false,
                 },
+                kit::alt_text(theme),
+                |document| copy::code_buttons(s, theme, key, narrow, document),
             )),
     )
 }

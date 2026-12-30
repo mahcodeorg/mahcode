@@ -794,6 +794,7 @@ pub fn reply_markdown(
     theme: &Theme,
     key: &str,
     source: &str,
+    narrow: bool,
     max_w: f32,
     reduced_motion: bool,
 ) -> El {
@@ -822,7 +823,7 @@ pub fn reply_markdown(
     }
     let st = PicStyle::from_theme(theme);
     let next_index = RefCell::new(0usize);
-    kit::markdown_with_images::<State>(
+    kit::markdown_decorated::<State>(
         theme,
         key,
         source,
@@ -854,6 +855,7 @@ pub fn reply_markdown(
                 reduced_motion,
             ))
         },
+        |document| crate::ui::copy::code_buttons(s, theme, key, narrow, document),
     )
 }
 

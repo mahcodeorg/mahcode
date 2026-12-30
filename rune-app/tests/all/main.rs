@@ -33,6 +33,10 @@ mod composer_attachments;
 mod composer_attachments_fixes;
 #[path = "../context_bar.rs"]
 mod context_bar;
+#[path = "../copy_message.rs"]
+mod copy_message;
+#[path = "../copy_tools.rs"]
+mod copy_tools;
 #[path = "../diff_gallery.rs"]
 mod diff_gallery;
 #[path = "../diff_perf.rs"]
