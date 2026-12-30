@@ -135,7 +135,7 @@ fn the_header_bars_right_side_is_empty_and_the_overview_button_is_in_the_chat_he
     let mut h = Harness::new("fw_header_right", WIDE);
     h.click("bot-b1");
     h.serve();
-    let bar = h.rect("header-bar");
+    let bar = h.rect("tab-strip");
     let toggle = h.rect("overview-toggle");
     assert!(
         toggle[1] >= bar[1] + bar[3],
@@ -162,7 +162,7 @@ fn the_overview_button_is_there_only_with_a_bot_open() {
     h.click("bot-b1");
     h.serve();
     assert!(h.shows("overview-toggle"));
-    assert_eq!(h.text("header-bar-title"), "Gardener");
+    assert!(h.shows("tab-strip"));
     let before = h.state(|s| {
         s.overview
             .open_in(mahcode_app::ui::overview::place_in_window(

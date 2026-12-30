@@ -120,16 +120,16 @@ impl State {
         if self.input_blocked(&session_id) {
             return;
         }
-        let previous = if self.managed.is_some() {
+        let (previous, bot_changed) = if self.managed_session_id().is_some() {
             let Some(session) = self.overview.store.session_mut(&session_id) else {
                 return;
             };
             if session.selected_model.as_deref() == Some(model.as_str()) {
                 return;
             }
-            session.selected_model.replace(model.clone())
+            (session.selected_model.replace(model.clone()), None)
         } else {
-            let Some(id) = self.selected.clone() else {
+            let Some(id) = self.selected_bot_id().map(str::to_owned) else {
                 return;
             };
             let Some(bot) = self.bots.iter_mut().find(|b| b.id == id) else {
@@ -138,8 +138,11 @@ impl State {
             if bot.selected_model.as_deref() == Some(model.as_str()) {
                 return;
             }
-            bot.selected_model.replace(model.clone())
+            (bot.selected_model.replace(model.clone()), Some(id))
         };
+        if let Some(bot_id) = bot_changed {
+            self.quota_model_changed(&bot_id, previous.as_deref());
+        }
         // A question about the model just left no longer applies.
         self.cancel_switch();
         self.ask(Request::SetModel {
@@ -171,14 +174,19 @@ impl State {
             }
             (Err(error), None) => {
                 // A later pick owns the value now: only undo what this request set.
+                let mut rolled_back_bot = None;
                 if let Some(bot) = self.bots.iter_mut().find(|b| b.session_id == session_id) {
                     if bot.selected_model.as_deref() == Some(model) {
                         bot.selected_model = previous;
+                        rolled_back_bot = Some(bot.id.clone());
                     }
                 } else if let Some(session) = self.overview.store.session_mut(session_id)
                     && session.selected_model.as_deref() == Some(model)
                 {
                     session.selected_model = previous;
+                }
+                if let Some(bot_id) = rolled_back_bot {
+                    self.quota_model_changed(&bot_id, Some(model));
                 }
                 if let Some(chat) = self.chats.get_mut(session_id) {
                     chat.failure = Some(format!("Could not change the model: {error}"));

@@ -130,18 +130,20 @@ fn rule(theme: &Theme) -> El {
     el().w_full().h(1.0).shrink_by(0.0).fill(theme.hairline)
 }
 
-/// A star, the tool's spark, or the provider's first letter.
+/// A star, the provider's brand icon, or the provider's first letter.
 fn mark(theme: &Theme, provider: &str) -> El {
     let boxed = row().size(18.0, 18.0).shrink_by(0.0).center();
-    match provider {
-        FAVORITES => boxed.child(icons::view(&icons::STAR, 15.0, theme.attention)),
-        "claude-code" => boxed.child(icons::view(&icons::SPARK, 15.0, theme.attention)),
-        _ => boxed.radius(radius::S).border(1.0, theme.border).child(
-            text(provider_label(provider).chars().take(1).collect::<String>())
-                .font(theme.text(size::TINY, 700.0))
-                .color(theme.muted),
-        ),
+    if provider == FAVORITES {
+        return boxed.child(icons::view(&icons::STAR, 15.0, theme.attention));
     }
+    if let Some(icon) = super::super::provider_icon(theme, provider, 15.0) {
+        return boxed.child(icon);
+    }
+    boxed.radius(radius::S).border(1.0, theme.border).child(
+        text(provider_label(provider).chars().take(1).collect::<String>())
+            .font(theme.text(size::TINY, 700.0))
+            .color(theme.muted),
+    )
 }
 
 fn press_provider<S: 'static>(view: El, key: &str, host: Host<S>) -> El {

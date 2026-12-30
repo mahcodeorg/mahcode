@@ -21,6 +21,7 @@ pub mod sidebar;
 mod state;
 pub(crate) use state::Role;
 pub mod status_bar;
+pub mod tabs;
 pub mod time;
 pub mod transcript;
 pub mod viewer;
@@ -46,6 +47,10 @@ pub const NARROW: f32 = 900.0;
 pub const CLOCK_WAKE: rune::WakeKey = rune::WakeKey::new(0x636c_6f63_6b31_u64);
 /// Key for removing closed compaction card slots after `slide_in` settles.
 const COMPACTION_HIDE_WAKE: rune::WakeKey = rune::WakeKey::new(0x636d_7068_6964_u64);
+/// Key for debounced workspace layout PUTs.
+pub const LAYOUT_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x6c61_7973_796e_u64);
+/// Key for debounced `pinned_tabs` PUTs.
+pub const PINNED_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x7069_6e73_796e_u64);
 
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
@@ -55,10 +60,13 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.poll_compaction_live(clock, tx);
     dirty |= s.poll_memories_search(clock, tx);
     dirty |= s.poll_app_settings(clock, tx);
+    dirty |= s.poll_layout_sync(clock, tx);
+    dirty |= s.poll_pinned_sync(clock, tx);
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= s.poll_drawer(clock, tx);
     dirty |= transcript::rail::poll(s, clock, tx);
+    dirty |= transcript::entrance::poll(s, clock, tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
     {
@@ -163,7 +171,7 @@ fn titlebar_room(key: &'static str, height: f32, theme: &Theme) -> Option<El> {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let dark = s.dark.unwrap_or_else(|| cx.env().system_dark);
     let reduced_motion = cx.is_reduced_motion();
-    let mut theme = Theme::with_font_size(dark, s.app_prefs.font_size);
+    let mut theme = Theme::with_font_scale(dark, s.app_prefs.font_size, cx.system_text_scale());
     theme.avatar_motion = !reduced_motion && (cx.window_focused() || rune::is_headless());
     let (width, height) = cx.window_size();
     let narrow = width < NARROW;
@@ -194,13 +202,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(theme.canvas)
         .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused))
-        .on_key_preview(|s: &mut State, ev, tx| {
+        .on_key_preview(move |s: &mut State, ev, tx| {
             if ev.key == rune::Key::Escape && s.drawer.is_open() && !s.overlay_open() {
                 s.close_drawer(tx);
                 return true;
             }
             if app_settings::panels::is_toggle_sidebar_shortcut(&ev.key, ev.mods) {
                 s.toggle_panel_sidebar_open();
+                return true;
+            }
+            if !narrow && !s.overlay_open() && s.handle_tab_shortcut(&ev.key, ev.mods) {
                 return true;
             }
             s.handle_server_shortcut(ev)
@@ -210,7 +221,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 
     if !s.bots_loaded {
-        let auth_strip = servers::auth_notice(s, &theme);
+        let show_welcome =
+            crate::app_entry::should_open_pairing_on_start(cfg!(target_os = "android"), &s.servers);
+        let auth_strip = (!show_welcome)
+            .then(|| servers::auth_notice(s, &theme))
+            .flatten();
         let has_auth = auth_strip.is_some();
         let auth_strip = auth_strip.map(|n| {
             col()
@@ -220,37 +235,49 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .pr(theme.insets.right)
                 .child(n)
         });
-        let bar_wrap = row()
-            .w_full()
-            .pt(if has_auth {
-                0.0
-            } else {
-                theme.insets.strip_top
-            })
-            .pl(theme.insets.left)
-            .pr(theme.insets.right)
-            .justify_center()
-            .child(
-                col()
-                    .w_full()
-                    .max_w(sidebar::WIDTH)
-                    .child(servers::bar::view(s, &theme, narrow, reduced_motion)),
-            );
+        let bar_wrap = (!show_welcome).then(|| {
+            row()
+                .w_full()
+                .pt(if has_auth {
+                    0.0
+                } else {
+                    theme.insets.strip_top
+                })
+                .pl(theme.insets.left)
+                .pr(theme.insets.right)
+                .justify_center()
+                .child(
+                    col()
+                        .w_full()
+                        .max_w(sidebar::WIDTH)
+                        .child(servers::bar::view(s, &theme, narrow, reduced_motion)),
+                )
+        });
+        let top_pad = if show_welcome {
+            theme.insets.strip_top
+        } else {
+            0.0
+        };
         let mut root = root
             .children(make_strip())
             .children(auth_strip)
-            .child(bar_wrap)
+            .children(bar_wrap)
             .child(
                 col()
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
+                    .pt(top_pad)
                     .pl(theme.insets.left)
                     .pr(theme.insets.right)
                     .pb(theme.insets.bottom_or_keyboard())
-                    .child(match &s.bots_error {
-                        Some(error) => unreachable(&theme, &s.server_address(), error),
-                        None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
+                    .child(if show_welcome {
+                        servers::welcome::view(&theme)
+                    } else {
+                        match &s.bots_error {
+                            Some(error) => unreachable(&theme, &s.server_address(), error),
+                            None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
+                        }
                     }),
             )
             .children(servers::overlays(
@@ -271,13 +298,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let rail_w = if narrow { 0.0 } else { frame::rail::WIDTH };
     let show_sidebar = app_settings::panels::sidebar_visible(&s.app_prefs, true);
     let sidebar_w = s.sidebar_width(width);
-    let place = overview::place_in_window_with_sidebar(width, narrow, show_sidebar, sidebar_w);
-    // The status bar floats over the room [`status_bar::slot`] keeps at the bottom: nothing the
-    // window lays out may reach into it.
-    let status_h = if status_bar::slot(s, width).is_some() {
-        status_bar::HEIGHT
-    } else {
+    let content_w = (width - theme.insets.left - theme.insets.right).max(0.0);
+    let place = overview::place_in_window_with_sidebar(content_w, narrow, show_sidebar, sidebar_w);
+    // The status bar (and wide bottom safe area) floats over the room [`status_bar::slot`] keeps
+    // at the bottom: nothing the window lays out may reach into it.
+    let status_h = if narrow || theme.insets.keyboard > 0.0 {
         0.0
+    } else {
+        let bar = if s.sidebar.store.ui_state.prefs.panels.status_bar_visible {
+            status_bar::HEIGHT
+        } else {
+            0.0
+        };
+        bar + theme.insets.bottom
     };
     // What lies under the top bar: on a phone the Mac's strip, on a wide window the header bar.
     let top_h = if narrow {
@@ -298,7 +331,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
                     overview::panel(s, bot, &theme, place, reduced_motion, max_h)
                 }
-                None if s.managed.is_none() => phone_empty(s, &theme),
+                None if s.managed_session_id().is_none() => phone_empty(s, &theme),
                 bot => main_pane(s, bot, &theme, true, place, reduced_motion),
             }
         };
@@ -338,7 +371,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             automations::view(s, &theme, width, false)
         } else if s.active_page == ActivePage::Memories {
             memories::view(s, &theme, false, reduced_motion)
-        } else if bot.is_some() || s.managed.is_some() {
+        } else if s
+            .focused_tab_kind()
+            .is_some_and(|k| k != crate::model::layout::TabKind::Session)
+        {
+            kit::centered_note(&theme, "Unsupported tab", "").key("unsupported-tab-pane")
+        } else if bot.is_some() || s.managed_session_id().is_some() {
             main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
             empty_note(s, &theme)
@@ -376,18 +414,33 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // or landscape phones with a top safe area, they start below `safe_top`.
         let lights_room = if strip_h > 0.0 { bar_h } else { wide_top };
         let left_of_bar = frame::rail::WIDTH + if show_sidebar { sidebar_w } else { 0.0 };
-        let header = frame::header_bar::view(
-            s,
-            &theme,
-            frame::header_bar::Bar {
-                title: &title,
-                subtitle: subtitle.as_deref(),
-                sidebar_open: show_sidebar,
-                inset: (cx.titlebar_inset() - left_of_bar).max(0.0),
-                top_inset: wide_top,
-                height: bar_h,
-            },
-        );
+        let bar_inset = (cx.titlebar_inset() - left_of_bar).max(0.0);
+        let header = if tabs::shows_strip(s, narrow) {
+            tabs::strip::view(
+                s,
+                cx,
+                &theme,
+                tabs::strip::StripBar {
+                    sidebar_open: show_sidebar,
+                    inset: bar_inset,
+                    top_inset: wide_top,
+                    height: bar_h,
+                },
+            )
+        } else {
+            frame::header_bar::view(
+                s,
+                &theme,
+                frame::header_bar::Bar {
+                    title: &title,
+                    subtitle: subtitle.as_deref(),
+                    sidebar_open: show_sidebar,
+                    inset: bar_inset,
+                    top_inset: wide_top,
+                    height: bar_h,
+                },
+            )
+        };
         let sidebar_view = show_sidebar.then(|| {
             el().key("sidebar-column")
                 .w(sidebar_w)
@@ -438,7 +491,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     )
                     .child(chat_column),
             )
-            .children(status_bar::slot(s, width))
+            .children(status_bar::slot(
+                s,
+                width,
+                theme.insets.bottom,
+                theme.insets.keyboard,
+            ))
     };
     let mut root = root
         .child(body)
@@ -455,6 +513,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if let Some(menu) = sidebar::menu::overlay(s, &theme) {
         root = root.child(menu);
+    }
+    if let Some(tab_menu) = tabs::menu::overlay(s, &theme, width, height) {
+        root = root.child(tab_menu);
     }
     if let Some(opts) = sidebar::options::overlay(s, &theme, width, height) {
         root = root.child(opts);
@@ -478,7 +539,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         && !s.input_blocked(&chat_id)
     {
         // The picker is as wide as the message box it hangs from.
-        let mut chat_width = width;
+        let mut chat_width = (width - theme.insets.left - theme.insets.right).max(0.0);
         if !narrow {
             chat_width -=
                 rail_w + app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar_w);
@@ -551,7 +612,7 @@ fn window_title(s: &State) -> (String, Option<String>) {
         ActivePage::Chat => {}
     }
     let branch = |id: &str| s.chats.get(id).and_then(|c| c.branch.clone());
-    if let Some(id) = &s.managed {
+    if let Some(id) = s.managed_session_id() {
         let title = s
             .overview
             .store
@@ -610,7 +671,7 @@ fn main_pane(
             .child(pane)
     };
     let mut pane = col().w_full().grow(1.0).min_h(0.0);
-    let Some(id) = &s.managed else {
+    let Some(id) = s.managed_session_id() else {
         return around(pane.children(chat));
     };
     let session =

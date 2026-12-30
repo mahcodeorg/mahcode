@@ -27,6 +27,11 @@ pub enum PrepareCommand {
         attachment_id: String,
         path: PathBuf,
     },
+    Handle {
+        session_id: String,
+        attachment_id: String,
+        handle: rune::FileHandle,
+    },
     PastedImage {
         session_id: String,
         attachment_id: String,
@@ -197,6 +202,82 @@ pub fn prepare_path(id: String, path: &Path) -> Result<ComposerAttachment, Strin
     }
 }
 
+/// Reads, validates, and (for accepted pictures) scales a platform-neutral [`rune::FileHandle`]
+/// (used on Android SAF `content://` URIs and desktop file pickers).
+pub fn prepare_handle(id: String, handle: &rune::FileHandle) -> Result<ComposerAttachment, String> {
+    if let Some(path) = handle.path() {
+        return prepare_path(id, path);
+    }
+    let raw_name = handle.name().trim();
+    let name = if raw_name.is_empty() {
+        "file".to_owned()
+    } else {
+        raw_name.to_owned()
+    };
+    if let Some(size) = handle.size()
+        && let Some(reason) = reject_reason(&name, size)
+    {
+        return Err(reason);
+    }
+    let mut reader = handle
+        .reader()
+        .map_err(|e| format!("{name}: could not be read: {e}"))?;
+    let mut buf = Vec::with_capacity(
+        handle
+            .size()
+            .and_then(|s| usize::try_from(s).ok())
+            .unwrap_or(0)
+            .min(MAX_FILE_BYTES as usize),
+    );
+    reader
+        .by_ref()
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("{name}: could not be read: {e}"))?;
+    if let Some(reason) = reject_reason(&name, buf.len() as u64) {
+        return Err(reason);
+    }
+    let mime_hint = handle.mime();
+    let is_image = is_accepted_image_ext(Path::new(&name))
+        || mime_hint
+            .is_some_and(|m| matches!(m, "image/png" | "image/jpeg" | "image/gif" | "image/webp"))
+        || sniff_image_mime(&buf).is_some();
+    if is_image {
+        let orig_mime = sniff_image_mime(&buf).or(mime_hint).unwrap_or("image/png");
+        let (bytes, mime, dims) =
+            prepare_image_bytes(buf, orig_mime).map_err(|err| format!("{name}: {err}"))?;
+        Ok(ComposerAttachment {
+            id,
+            name,
+            size: bytes.len() as u64,
+            kind: AttachmentKind::Picture {
+                bytes: Arc::from(bytes),
+                mime,
+                dims,
+            },
+            phase: UploadPhase::Ready,
+            progress: 0.0,
+            stored: None,
+            upload_id: None,
+        })
+    } else {
+        Ok(ComposerAttachment {
+            id,
+            name,
+            size: buf.len() as u64,
+            kind: AttachmentKind::File {
+                path: None,
+                bytes: Some(Arc::from(buf)),
+                mime: mime_hint.unwrap_or("application/octet-stream").to_owned(),
+            },
+            phase: UploadPhase::Ready,
+            progress: 0.0,
+            stored: None,
+            upload_id: None,
+        })
+    }
+}
+
 /// Validates and scales a pasted PNG image.
 pub fn prepare_pasted(
     id: String,
@@ -240,6 +321,22 @@ pub fn run(rx: Receiver<PrepareCommand>, deliver: impl Fn(PrepareEvent)) {
                 attachment_id,
                 path,
             } => match prepare_path(attachment_id.clone(), &path) {
+                Ok(attachment) => deliver(PrepareEvent::Ready {
+                    session_id,
+                    attachment_id,
+                    attachment: Box::new(attachment),
+                }),
+                Err(error) => deliver(PrepareEvent::Failed {
+                    session_id,
+                    attachment_id,
+                    error,
+                }),
+            },
+            PrepareCommand::Handle {
+                session_id,
+                attachment_id,
+                handle,
+            } => match prepare_handle(attachment_id.clone(), &handle) {
                 Ok(attachment) => deliver(PrepareEvent::Ready {
                     session_id,
                     attachment_id,

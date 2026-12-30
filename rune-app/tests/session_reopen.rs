@@ -111,8 +111,11 @@ fn a_chat_picked_while_the_reconnect_waits_is_not_taken_away() {
     state.apply(Reply::Bots(Ok(vec![bot("b1", "s1"), bot("b2", "s2")])));
     state.select("b2");
     sessions(&mut state, vec![worker("w1", false)]);
-    assert!(state.managed.is_none(), "the user's own pick stands");
-    assert_eq!(state.selected.as_deref(), Some("b2"));
+    assert!(
+        state.managed_session_id().is_none(),
+        "the user's own pick stands"
+    );
+    assert_eq!(state.selected_bot_id(), Some("b2"));
 }
 
 #[test]
@@ -124,7 +127,7 @@ fn a_reconnect_still_reopens_the_session_when_nothing_else_was_picked() {
     assert!(state.reconnect());
     state.apply(Reply::Bots(Ok(vec![bot("b1", "s1"), bot("b2", "s2")])));
     sessions(&mut state, vec![worker("w1", false)]);
-    assert_eq!(state.managed.as_deref(), Some("w1"));
+    assert_eq!(state.managed_session_id(), Some("w1"));
 }
 
 #[test]
@@ -138,7 +141,7 @@ fn going_back_to_the_list_cancels_the_reopening() {
     state.apply(Reply::Bots(Ok(vec![bot("b1", "s1"), bot("b2", "s2")])));
     sessions(&mut state, vec![worker("w1", false)]);
     assert!(
-        state.managed.is_none(),
+        state.managed_session_id().is_none(),
         "the user left the session; the reconnect does not bring it back"
     );
 }

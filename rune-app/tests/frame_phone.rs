@@ -43,7 +43,10 @@ fn picking_a_chat_closes_the_drawer() {
     let mut h = open_chat("fp_pick");
     assert_eq!(h.drawer(), (false, false));
     assert!(!h.shows("drawer-panel"));
-    assert_eq!(h.state(|s| s.selected.clone()), Some("b1".into()));
+    assert_eq!(
+        h.state(|s| s.selected_bot_id().map(str::to_owned)),
+        Some("b1".into())
+    );
 }
 
 #[test]

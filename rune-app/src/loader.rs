@@ -117,6 +117,20 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             let _ = source.mark_read(&session_id);
             return None;
         }
+        Request::WorkspaceLayout { workspace_id, seq } => Reply::WorkspaceLayout {
+            result: source.workspace_layout(&workspace_id),
+            workspace_id,
+            seq,
+        },
+        Request::SaveWorkspaceLayout {
+            workspace_id,
+            seq,
+            request,
+        } => Reply::WorkspaceLayoutSaved {
+            result: source.put_workspace_layout(&workspace_id, &request),
+            workspace_id,
+            seq,
+        },
         Request::Save(_) => return None,
     })
 }

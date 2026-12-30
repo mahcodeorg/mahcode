@@ -2,9 +2,10 @@
 
 use rune::{El, col, row, text};
 
-use crate::model::app_prefs::{FontSizePref, ThemePref};
+use crate::model::app_prefs::{FontSizePref, ThemePref, UserBubbleStyle};
 use crate::ui::State;
-use crate::ui::kit::{self, Segment, Theme, Tone, size, space};
+use crate::ui::kit::{self, Segment, Theme, Tone, radius, size, space};
+use crate::ui::transcript::bubble;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum GroupByChoice {
@@ -145,6 +146,74 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
     let display = kit::settings_group(theme, "Display", None, display_rows)
         .key("app-settings-appearance-display");
 
+    let bubble_options = [
+        Segment::new(UserBubbleStyle::Neutral, "Neutral"),
+        Segment::new(UserBubbleStyle::Tinted, "Tinted"),
+        Segment::new(UserBubbleStyle::Accent, "Accent"),
+        Segment::new(UserBubbleStyle::Outline, "Outline"),
+    ];
+    let preview_colors = bubble::user_colors(theme, s.app_prefs.user_bubble_style);
+    let preview_bubble = row()
+        .w_full()
+        .justify_end()
+        .px(space::L)
+        .pb(space::M + 2.0)
+        .child(
+            col()
+                .key("app-settings-user-bubble-preview")
+                .max_w(360.0)
+                .px(space::L)
+                .py(space::M)
+                .radius(radius::L)
+                .fill(preview_colors.fill)
+                .border(1.0, preview_colors.border)
+                .child(
+                    text("Looks good — let's ship it.")
+                        .font(theme.text(size::BODY, 400.0))
+                        .color(preview_colors.fg)
+                        .wrap(),
+                ),
+        );
+    let chat_group = kit::settings_group(
+        theme,
+        "Chat",
+        None,
+        vec![
+            kit::setting_row(
+                theme,
+                "Message animations",
+                Some("Slide in newly sent and arriving messages. Follows system reduced motion when enabled."),
+                Some(kit::switch(
+                    theme,
+                    "app-settings-message-animations",
+                    "Message animations",
+                    s.app_prefs.message_animations,
+                    false,
+                    |st: &mut State| st.set_message_animations(!st.app_prefs.message_animations),
+                )),
+            ),
+            col()
+                .w_full()
+                .child(responsive_segmented_row(
+                    theme,
+                    phone,
+                    "Your message style",
+                    "Choose how your sent messages look in the chat.",
+                    Some(288.0),
+                    kit::segmented(
+                        theme,
+                        "app-settings-user-bubble-style",
+                        "Your message style",
+                        &bubble_options,
+                        s.app_prefs.user_bubble_style,
+                        State::set_user_bubble_style,
+                    ),
+                ))
+                .child(preview_bubble),
+        ],
+    )
+    .key("app-settings-appearance-chat");
+
     let mut page = col()
         .w_full()
         .gap(space::XL)
@@ -169,7 +238,7 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
             Tone::Neutral,
             "Loading layout preferences…",
         ));
-        return page;
+        return page.child(chat_group);
     }
 
     if let Some(err) = ui_error {
@@ -203,7 +272,7 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
                 "Sidebar and panel layout options appear once connected.",
             ));
         }
-        return page;
+        return page.child(chat_group);
     }
 
     let sidebar = &s.sidebar.store.ui_state.prefs.sidebar;
@@ -344,14 +413,16 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
                     theme,
                     "app-settings-panels-right-panel-open",
                     "Bot overview open",
-                    s.app_prefs.right_panel_open,
+                    s.app_prefs.overview_open,
                     false,
-                    State::toggle_panel_right_panel_open,
+                    State::toggle_panel_overview_open,
                 )),
             ),
         ],
     );
-    page = page.child(panels_group.key("app-settings-appearance-panels"));
+    page = page
+        .child(panels_group.key("app-settings-appearance-panels"))
+        .child(chat_group);
 
     page
 }

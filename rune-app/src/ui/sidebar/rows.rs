@@ -160,7 +160,7 @@ fn running_managed(cx: &Ctx<'_>, bot: &Bot) -> usize {
 }
 
 fn selected(s: &State, bot: &Bot) -> bool {
-    s.selected.as_deref() == Some(bot.id.as_str()) && s.managed.is_none()
+    s.selected_bot_id() == Some(bot.id.as_str()) && s.managed_session_id().is_none()
 }
 
 /// A bot in the folded strip.
@@ -229,7 +229,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
         .map(Vec::as_slice)
         .unwrap_or(&[]);
     let can_fold =
-        crate::model::sidebar::bot_sessions::can_fold_sessions(managed, s.managed.as_deref());
+        crate::model::sidebar::bot_sessions::can_fold_sessions(managed, s.managed_session_id());
     let counts = bot_counts_text(
         if managed.is_empty() {
             bot.details.managed_session_count
@@ -517,6 +517,7 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
         ring_state(session_ui_state(session, false))
     };
     let session_id = session.id.clone();
+    let drag_sid = session.id.clone();
     kit::session_row(
         cx.theme,
         &format!("sess-{}", session.id),
@@ -529,11 +530,15 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
             model: model.as_ref().map(|(n, f)| (n.as_str(), *f)),
             ago: &ago,
             pinned: session.pinned_at.is_some(),
-            selected: s.managed.as_deref() == Some(session.id.as_str()),
+            selected: s.managed_session_id() == Some(session.id.as_str()),
             reduced_motion: cx.reduced_motion,
         },
         move |st: &mut State| st.open_listed(&session_id),
     )
+    .drag_payload(crate::ui::tabs::SessionDragPayload {
+        session_id: drag_sid,
+    })
+    .drag_preview_opacity(0.8)
 }
 
 pub fn worktree_row_el(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
@@ -549,8 +554,7 @@ pub fn worktree_row_el(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
         .max_by(|a, b| last_at(a).cmp(last_at(b)))
         .map(|x| x.id.clone());
     let selected = s
-        .managed
-        .as_deref()
+        .managed_session_id()
         .is_some_and(|open| latest.as_deref() == Some(open))
         && node.workspace.kind != crate::model::sidebar::types::WorkspaceKind::Primary;
     let on_press = latest.map(|id| move |st: &mut State| st.open_listed(&id));

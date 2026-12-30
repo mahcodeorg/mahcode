@@ -227,11 +227,11 @@ fn a_session_opens_and_back_returns_to_the_same_place() {
     let before = h.rect(&anchor).unwrap();
 
     h.click("session-done");
-    assert_eq!(h.rt.state.managed.as_deref(), Some("done"));
+    assert_eq!(h.rt.state.managed_session_id(), Some("done"));
     assert!(h.rect("chat-done").is_some());
 
     h.click("session-back");
-    assert!(h.rt.state.managed.is_none());
+    assert!(h.rt.state.managed_session_id().is_none());
     let after = h.rect(&anchor).expect("still mounted");
     assert!((after[1] - before[1]).abs() < 1.0, "{before:?} {after:?}");
 }
@@ -304,7 +304,7 @@ fn delete_asks_first_keeps_a_refusal_and_leaves_on_success() {
     h.click("delete-dialog-confirm");
     h.answer(act, Ok(Outcome::default()));
     assert!(h.rt.state.overview.deleting.is_none());
-    assert!(h.rt.state.managed.is_none(), "back to the bot");
+    assert!(h.rt.state.managed_session_id().is_none(), "back to the bot");
 }
 
 #[test]
@@ -316,7 +316,10 @@ fn the_floating_card_sits_at_the_top_right() {
         (card[0] + card[2] - (1500.0 - 16.0)).abs() < 0.5,
         "{card:?}"
     );
-    let strip_h = h.rect("header-bar").map_or(0.0, |r| r[3]);
+    let strip_h = h
+        .rect("header-bar")
+        .or_else(|| h.rect("tab-strip"))
+        .map_or(0.0, |r| r[3]);
     assert!(
         (card[1] - (strip_h + overview::HEADER + overview::MARGIN)).abs() < 0.5,
         "{card:?}"

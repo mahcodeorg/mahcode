@@ -75,8 +75,7 @@ impl State {
 
     pub fn active_workspace(&self) -> Option<&Workspace> {
         let managed_ws_id = self
-            .managed
-            .as_deref()
+            .managed_session_id()
             .and_then(|id| self.overview.store.session(id))
             .and_then(|s| s.workspace_id.as_deref());
         let ws_id = managed_ws_id.or(self.sidebar.store.ui_state.active_workspace_id.as_deref())?;

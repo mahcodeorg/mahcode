@@ -16,9 +16,8 @@ const EVENTS_EVERY: Duration = Duration::from_secs(30);
 /// The web's quota poll.
 const QUOTA_EVERY: Duration = Duration::from_secs(120);
 
-/// The quota meter that applies to the bot's model.
-pub fn quota_want(bot: &Bot, force: bool) -> Option<Want> {
-    let model = bot.selected_model.as_deref()?;
+/// The quota meter that applies to a model id.
+pub fn quota_want_for_model(model: &str, force: bool) -> Option<Want> {
     let provider = Provider::of(model)?;
     Some(Want::Quota {
         provider,
@@ -29,6 +28,12 @@ pub fn quota_want(bot: &Bot, force: bool) -> Option<Want> {
         },
         force,
     })
+}
+
+/// The quota meter that applies to the bot's model.
+pub fn quota_want(bot: &Bot, force: bool) -> Option<Want> {
+    let model = bot.selected_model.as_deref()?;
+    quota_want_for_model(model, force)
 }
 
 /// The sections a bot's panel has, as far as they are read.
@@ -78,29 +83,61 @@ impl State {
         self.bots.iter().find(|b| b.id == id)
     }
 
+    fn watch_list(&self, wants: &[Want]) -> Vec<(Want, Duration)> {
+        let mut watch = Vec::new();
+        if !self.sidebar.connected() {
+            watch.push((Want::Sessions, SESSIONS_EVERY));
+        }
+        for want in wants {
+            match want {
+                Want::Context(_) | Want::Mailbox(_) => watch.push((want.clone(), EVENTS_EVERY)),
+                Want::Quota { .. } => watch.push((want.clone(), QUOTA_EVERY)),
+                _ => {}
+            }
+        }
+        watch
+    }
+
     /// The panel came into view: read everything and keep it current while it stays.
     pub fn overview_shown(&mut self, bot_id: &str) {
         let Some(bot) = self.bot_by_id(bot_id) else {
             return;
         };
         let wants = wants(bot, McpMode::Cached, false);
-        let mut watch = Vec::new();
-        if !self.sidebar.connected() {
-            watch.push((Want::Sessions, SESSIONS_EVERY));
-        }
+        let watch = self.watch_list(&wants);
         for want in &wants {
-            match want {
-                Want::Context(_) | Want::Mailbox(_) => watch.push((want.clone(), EVENTS_EVERY)),
-                Want::Quota { .. } => watch.push((want.clone(), QUOTA_EVERY)),
-                Want::Mcp { session, .. } => {
-                    self.overview.discover.insert(session.clone());
-                }
-                _ => {}
+            if let Want::Mcp { session, .. } = want {
+                self.overview.discover.insert(session.clone());
             }
         }
         self.overview.watching = Some(bot_id.to_owned());
         for want in wants {
             self.request(want);
+        }
+        self.overview.send(Command::Watch(watch));
+    }
+
+    /// Keeps the watched quota meter in sync when a bot's selected model changes or rolls back.
+    pub(in crate::ui) fn quota_model_changed(
+        &mut self,
+        bot_id: &str,
+        previous_model: Option<&str>,
+    ) {
+        if self.overview.watching.as_deref() != Some(bot_id) {
+            return;
+        }
+        let Some(bot) = self.bot_by_id(bot_id) else {
+            return;
+        };
+        let old_quota = previous_model.and_then(|m| quota_want_for_model(m, false));
+        let new_quota = quota_want(bot, false);
+        if old_quota == new_quota {
+            return;
+        }
+        let wants = wants(bot, McpMode::Cached, false);
+        let watch = self.watch_list(&wants);
+        if let Some(quota) = new_quota {
+            self.request(quota);
         }
         self.overview.send(Command::Watch(watch));
     }
@@ -201,7 +238,10 @@ impl State {
     /// The daemon said a session changed: read the list now instead of at the next poll.
     pub(in crate::ui) fn overview_sessions_changed(&mut self) {
         // The sidebar lists sessions whether or not the panel is open.
-        if self.sidebar.connected() || self.overview.watching.is_some() || self.managed.is_some() {
+        if self.sidebar.connected()
+            || self.overview.watching.is_some()
+            || self.managed_session_id().is_some()
+        {
             self.request(Want::Sessions);
         }
     }
@@ -216,8 +256,7 @@ impl State {
 
     fn fetched(&mut self, want: Want, result: Result<Data, String>) {
         let open = self
-            .managed
-            .as_deref()
+            .managed_session_id()
             .and_then(|id| self.overview.store.session(id))
             .map(|s| (s.updated_at.clone(), s.status.clone()));
         self.overview.store.apply(&want, result);
@@ -234,6 +273,8 @@ impl State {
             Want::Sessions => {
                 self.sessions_changed(open);
                 self.reopen_managed_session(false);
+                self.prune_stale_session_tabs();
+                self.sync_layout_workspace();
             }
             Want::Context(bot_id) => {
                 if let Some(ctx) = self.overview.store.context(bot_id).data.cloned() {
@@ -253,7 +294,7 @@ impl State {
 
     /// Keeps the session that is open in step with its entry.
     fn sessions_changed(&mut self, before: Option<(String, String)>) {
-        let Some(id) = self.managed.clone() else {
+        let Some(id) = self.managed_session_id().map(str::to_owned) else {
             return;
         };
         let now = self
@@ -296,9 +337,10 @@ impl State {
                         self.overview.deleting = None;
                         self.overview.store.remove_session(&id);
                         self.chats.remove(&id);
-                        if self.managed.as_deref() == Some(&id) {
+                        if self.managed_session_id() == Some(id.as_str()) {
                             self.close_managed();
                         }
+                        self.on_session_deleted(&id, false);
                         self.forget_session(&id);
                     }
                     Err(refusal) => {

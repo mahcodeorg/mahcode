@@ -3,6 +3,8 @@
 
 mod listing;
 
+#[path = "../android_phone_fixes.rs"]
+mod android_phone_fixes;
 #[path = "../automations_page.rs"]
 mod automations_page;
 #[path = "../background_process.rs"]
@@ -47,6 +49,12 @@ mod frame_phone_more;
 mod frame_wide;
 #[path = "../headless.rs"]
 mod headless;
+#[path = "../layout_ops.rs"]
+mod layout_ops;
+#[path = "../layout_sync.rs"]
+mod layout_sync;
+#[path = "../layout_sync_fixes.rs"]
+mod layout_sync_fixes;
 #[path = "../left_menu_l2.rs"]
 mod left_menu_l2;
 #[path = "../left_menu_l2_resize.rs"]
@@ -65,6 +73,10 @@ mod memories_load_guard;
 mod memories_page;
 #[path = "../memories_page_review.rs"]
 mod memories_page_review;
+#[path = "../message_entrance.rs"]
+mod message_entrance;
+#[path = "../model_switch_icons.rs"]
+mod model_switch_icons;
 #[path = "../overview.rs"]
 mod overview;
 #[path = "../overview_compact.rs"]
@@ -167,6 +179,8 @@ mod step2c_activity_and_compaction;
 mod step3_compaction_fixes;
 #[path = "../step3_compaction_live.rs"]
 mod step3_compaction_live;
+#[path = "../tab_strip.rs"]
+mod tab_strip;
 #[path = "../text_selection.rs"]
 mod text_selection;
 #[path = "../tool_groups.rs"]

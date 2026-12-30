@@ -444,7 +444,7 @@ fn opening_an_unlisted_session_closes_either_page() {
     h.rt.update(|state, _| state.open_unlisted("s-unlisted"));
     h.serve();
     assert_eq!(h.rt.state.active_page, ActivePage::Chat);
-    assert_eq!(h.rt.state.managed.as_deref(), Some("s-unlisted"));
+    assert_eq!(h.rt.state.managed_session_id(), Some("s-unlisted"));
     assert!(!h.has("memories-view"));
 
     h.rt.update(|state, _| {

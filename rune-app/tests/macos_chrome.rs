@@ -169,7 +169,7 @@ fn traffic_lights_overlap_no_control_in_wide_or_narrow() {
 
         // Wide, the header bar is the title bar; narrow, the strip is.
         let strip = h.rect(if size == WIDE {
-            "header-bar"
+            "tab-strip"
         } else {
             "titlebar-strip"
         });
@@ -241,7 +241,7 @@ fn traffic_lights_overlap_no_control_in_wide_or_narrow() {
 #[test]
 fn titlebar_strip_drags_the_window() {
     let mut h = Harness::new("chrome_drag", WIDE, true);
-    let strip = h.rect("header-bar");
+    let strip = h.rect("tab-strip");
     let x = strip[0] + strip[2] * 0.5;
     let y = strip[1] + strip[3] * 0.5;
     h.rt.pointer_move(x, y);
@@ -259,9 +259,9 @@ fn titlebar_strip_drags_the_window() {
 #[test]
 fn full_screen_hides_the_strip_when_inset_is_zero() {
     let mut h = Harness::new("chrome_fullscreen", WIDE, true);
-    assert!(h.rt.presented("header-bar").is_some());
+    assert!(h.rt.presented("tab-strip").is_some());
     assert!(h.rect("server-bar-wrap")[1] > 0.0);
-    let with_strip = h.rect("header-bar")[3];
+    let with_strip = h.rect("tab-strip")[3];
 
     // Entering full screen on macOS drops `titlebar_inset()` to 0.
     h.rt.set_titlebar_inset(0.0);
@@ -271,7 +271,7 @@ fn full_screen_hides_the_strip_when_inset_is_zero() {
         "full screen must hide titlebar-strip"
     );
     // The header bar stays, at its own height, with no room kept for the window buttons.
-    let bar = h.rect("header-bar");
+    let bar = h.rect("tab-strip");
     assert!(
         bar[3] <= with_strip + 0.5 && (bar[3] - 40.0).abs() < 0.5,
         "{bar:?}"
@@ -292,8 +292,8 @@ fn full_screen_hides_the_strip_when_inset_is_zero() {
     // Exiting full screen restores the strip.
     h.rt.set_titlebar_inset(Chrome::DEFAULT.titlebar_inset());
     h.settle();
-    assert!(h.rt.presented("header-bar").is_some());
-    assert!(h.rect("header-bar")[3] >= 40.0);
+    assert!(h.rt.presented("tab-strip").is_some());
+    assert!(h.rect("tab-strip")[3] >= 40.0);
     assert!(h.rect("server-bar-wrap")[1] >= h.rect("sidebar-titlebar")[3] - 0.5);
     assert!(h.rect("chat-head")[1] > 0.0);
 }
@@ -301,7 +301,7 @@ fn full_screen_hides_the_strip_when_inset_is_zero() {
 #[test]
 fn wide_overview_card_fits_under_the_strip() {
     let h = Harness::with_options("chrome_wide_overview", WIDE, true, true, 24);
-    let strip = h.rect("header-bar");
+    let strip = h.rect("tab-strip");
     let card = h.rect("overview-b1");
     assert!(
         card[1] >= strip[3] - 0.5,

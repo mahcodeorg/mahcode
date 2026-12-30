@@ -1,8 +1,6 @@
 //! Quota settings page, matching `QuotaTab.tsx` and `UsageSettings.tsx`.
 
-use std::sync::OnceLock;
-
-use rune::{Color, El, Icon, Pixels, SurfaceFit, Tx, col, el, row, text};
+use rune::{El, Icon, Tx, col, el, row, text};
 
 use crate::model::picker::Catalog;
 use crate::model::settings::quota::{
@@ -62,56 +60,25 @@ fn open_warmup_picker(s: &mut State, tx: &mut Tx) {
     picker::open(s, picker_host(), WARMUP_ANCHOR_KEY, tx);
 }
 
-fn antigravity_pixels() -> Option<&'static Pixels> {
-    static PIXELS: OnceLock<Option<Pixels>> = OnceLock::new();
-    PIXELS
-        .get_or_init(|| {
-            let bytes = include_bytes!("../../../assets/google-antigravity-icon.png");
-            let (w, h, rgba) = rune::image::raster_rgba_contain(
-                bytes,
-                64,
-                64,
-                rune::image::ImageLimits::default(),
-            )
-            .ok()?;
-            Some(Pixels::from_rgba(w, h, rgba))
-        })
-        .as_ref()
-}
-
 pub(in crate::ui) fn provider_mark(theme: &Theme, id: &str, label: &str) -> El {
     let boxed = row()
         .key(format!("app-settings-usage-mark-{id}"))
         .size(16.0, 16.0)
         .shrink_by(0.0)
         .center();
-    match id {
-        "claude" | "claude-code" => boxed.child(icons::view(
-            &icons::PROVIDER_CLAUDE,
-            15.0,
-            Color::srgb_u8(217, 119, 87),
-        )),
-        "codex" => boxed.child(icons::view(&icons::PROVIDER_CODEX, 15.0, theme.fg)),
-        "antigravity" => {
-            if let Some(pixels) = antigravity_pixels() {
-                boxed.child(el().size(16.0, 16.0).pixels_fit(pixels, SurfaceFit::Fit))
-            } else {
-                boxed
-            }
-        }
-        _ => {
-            let initial = label.chars().next().unwrap_or('?').to_ascii_uppercase();
-            boxed
-                .radius(5.0)
-                .border(1.0, theme.border)
-                .fill(theme.fg.alpha(0.04))
-                .child(
-                    text(initial.to_string())
-                        .font(theme.text(9.0, 600.0))
-                        .color(theme.muted),
-                )
-        }
+    if let Some(icon) = kit::provider_icon(theme, id, 15.0) {
+        return boxed.child(icon);
     }
+    let initial = label.chars().next().unwrap_or('?').to_ascii_uppercase();
+    boxed
+        .radius(5.0)
+        .border(1.0, theme.border)
+        .fill(theme.fg.alpha(0.04))
+        .child(
+            text(initial.to_string())
+                .font(theme.text(9.0, 600.0))
+                .color(theme.muted),
+        )
 }
 
 fn disabled_icon_button(theme: &Theme, key: &str, icon: &'static Icon, label: &str) -> El {

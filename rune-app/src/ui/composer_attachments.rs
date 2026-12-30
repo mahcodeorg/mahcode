@@ -430,7 +430,8 @@ pub fn drop_overlay(theme: &Theme) -> El {
         )
 }
 
-/// `+` button at the left of the composer toolbar; opens a multi-file dialog.
+/// `+` button at the left of the composer toolbar; opens a multi-file picker that delivers
+/// [`rune::FileHandle`]s so it works on desktop and Android SAF (`content://` URIs).
 pub fn attach_button(theme: &Theme, enabled: bool) -> El {
     kit::icon_button(
         theme,
@@ -442,10 +443,10 @@ pub fn attach_button(theme: &Theme, enabled: bool) -> El {
                 title: "Attach files".into(),
                 ..Default::default()
             };
-            tx.open_files(options, |s: &mut State, res, _| {
-                if let Ok(Some(paths)) = res {
-                    s.attach_paths(&paths);
-                }
+            tx.pick_files(options, |s: &mut State, res, _| match res {
+                Ok(Some(handles)) => s.attach_handles(&handles),
+                Ok(None) => {}
+                Err(err) => s.record_attachment_error(format!("Could not open files: {err}")),
             });
         },
     )

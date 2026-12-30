@@ -92,7 +92,7 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
         .then_some(State::open_picker);
     let mut leading = vec![
         composer_attachments::attach_button(theme, !target.private),
-        kit::model_label(theme, &name, effort, choose),
+        kit::model_label(theme, target.selected_model, &name, effort, choose),
     ];
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
         leading.push(kit::branch_label(theme, branch));
@@ -125,8 +125,10 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     }
     let bottom_pad = if theme.insets.keyboard > 0.0 {
         theme.insets.keyboard + space::M
-    } else {
+    } else if narrow {
         theme.insets.bottom.max(space::M)
+    } else {
+        space::M
     };
     col()
         .w_full()

@@ -200,6 +200,7 @@ impl State {
             || self.viewer.is_some()
             || self.process_log.is_some()
             || self.sidebar.menu.is_some()
+            || self.tab_ui.menu.is_some()
             || self.sidebar.options_open
             || self.sidebar.fork.is_some()
             || self.overview.deleting.is_some()

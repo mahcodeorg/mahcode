@@ -142,11 +142,11 @@ fn app_prefs_persist_and_reload_with_send_on_enter_default() {
         font_size: FontSizePref::Large,
         send_on_enter: false,
         sidebar_open: false,
-        right_panel_open: true,
+        overview_open: true,
         ..AppPrefs::default()
     };
     assert!(legacy.prefs.sidebar_open);
-    assert!(legacy.prefs.right_panel_open);
+    assert!(legacy.prefs.overview_open);
     let saved = Saved {
         prefs: prefs.clone(),
         ..Saved::default()
@@ -203,11 +203,11 @@ fn panel_layout_helpers_control_sidebar_and_right_panel() {
     ));
 
     let mut overview = Overview::default();
-    prefs.right_panel_open = true;
+    prefs.overview_open = true;
     panels::sync_right_panel(&prefs, &mut overview);
     assert!(overview.open_in(mahcode_app::ui::overview::Place::Beside));
 
-    prefs.right_panel_open = false;
+    prefs.overview_open = false;
     panels::sync_right_panel(&prefs, &mut overview);
     assert!(!overview.open_in(mahcode_app::ui::overview::Place::Beside));
 }

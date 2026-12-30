@@ -44,24 +44,96 @@ impl FontSizePref {
     }
 }
 
+/// Visual preset for the person's own message bubbles in the chat transcript.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UserBubbleStyle {
+    #[default]
+    Neutral,
+    Tinted,
+    Accent,
+    Outline,
+}
+
 fn default_true() -> bool {
     true
 }
 
+#[derive(Deserialize)]
+#[serde(default)]
+struct AppPrefsDe {
+    theme: ThemePref,
+    font_size: FontSizePref,
+    #[serde(default = "default_true")]
+    send_on_enter: bool,
+    #[serde(default = "default_true")]
+    sidebar_open: bool,
+    overview_open: Option<bool>,
+    right_panel_open: Option<bool>,
+    #[serde(default)]
+    sidebar_width: Option<u16>,
+    #[serde(default = "default_true")]
+    message_animations: bool,
+    #[serde(default)]
+    user_bubble_style: UserBubbleStyle,
+}
+
+impl Default for AppPrefsDe {
+    fn default() -> Self {
+        Self {
+            theme: ThemePref::default(),
+            font_size: FontSizePref::default(),
+            send_on_enter: true,
+            sidebar_open: true,
+            overview_open: None,
+            right_panel_open: None,
+            sidebar_width: None,
+            message_animations: true,
+            user_bubble_style: UserBubbleStyle::default(),
+        }
+    }
+}
+
+impl From<AppPrefsDe> for AppPrefs {
+    fn from(raw: AppPrefsDe) -> Self {
+        let AppPrefsDe {
+            theme,
+            font_size,
+            send_on_enter,
+            sidebar_open,
+            overview_open,
+            right_panel_open,
+            sidebar_width,
+            message_animations,
+            user_bubble_style,
+        } = raw;
+        Self {
+            theme,
+            font_size,
+            send_on_enter,
+            sidebar_open,
+            overview_open: overview_open.or(right_panel_open).unwrap_or(true),
+            sidebar_width,
+            message_animations,
+            user_bubble_style,
+        }
+    }
+}
+
 /// Persisted client-side preferences, stored alongside drafts/outbox in `Saved`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "AppPrefsDe")]
 pub struct AppPrefs {
     pub theme: ThemePref,
     pub font_size: FontSizePref,
-    #[serde(default = "default_true")]
     pub send_on_enter: bool,
-    #[serde(default = "default_true")]
     pub sidebar_open: bool,
-    #[serde(default = "default_true")]
-    pub right_panel_open: bool,
-    #[serde(default)]
+    pub overview_open: bool,
     pub sidebar_width: Option<u16>,
+    #[serde(default = "default_true")]
+    pub message_animations: bool,
+    #[serde(default)]
+    pub user_bubble_style: UserBubbleStyle,
 }
 
 impl Default for AppPrefs {
@@ -71,8 +143,10 @@ impl Default for AppPrefs {
             font_size: FontSizePref::default(),
             send_on_enter: true,
             sidebar_open: true,
-            right_panel_open: true,
+            overview_open: true,
             sidebar_width: None,
+            message_animations: true,
+            user_bubble_style: UserBubbleStyle::default(),
         }
     }
 }
@@ -127,7 +201,7 @@ const APP_SECTIONS: &[SectionMeta] = &[
     SectionMeta {
         id: SettingsSection::Appearance,
         label: "Appearance",
-        keywords: "theme dark light text size font sidebar panel layout",
+        keywords: "theme dark light text size font sidebar panel layout animation slide bubble style chat",
     },
     SectionMeta {
         id: SettingsSection::Keyboard,
