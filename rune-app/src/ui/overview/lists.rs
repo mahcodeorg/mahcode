@@ -428,7 +428,7 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
             return kit::note(theme, "No quota figures available.", theme.faint).px(4.0);
         }
         let stale = figures.stale;
-        let mut body = col().w_full().px(4.0).gap(6.0);
+        let mut body = col().w_full().px(4.0).gap(10.0);
         if let Some(error) = figures
             .error
             .as_deref()
