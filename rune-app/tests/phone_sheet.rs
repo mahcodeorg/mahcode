@@ -53,13 +53,19 @@ fn sheet_drag_follows_finger_snaps_back_and_closes_on_distance_or_flick() {
     let gy = grab[1] + grab[3] * 0.5;
     let rest_y = h.rect("overview-sheet")[1];
 
-    // Small drag (35px < threshold): follows finger while held, then snaps back.
-    h.swipe_hold((gx, gy), (gx, gy + 35.0), 6, 0.3, true);
+    // Small drag (35px < threshold): commits after 8px slop without an 8px jump, then follows finger.
+    h.swipe_hold((gx, gy), (gx, gy + 12.0), 4, 0.1, true);
     assert!(h.state(|s| s.overview.sheet.is_dragging()));
+    let at_commit = h.rect("overview-sheet")[1];
+    assert!(
+        (at_commit - rest_y).abs() < 4.0,
+        "no 8px jump on commit: rest={rest_y} at_commit={at_commit}"
+    );
+    h.swipe_hold((gx, gy + 12.0), (gx, gy + 35.0), 4, 0.15, true);
     let dragged_y = h.rect("overview-sheet")[1];
     assert!(
-        (dragged_y - (rest_y + 35.0)).abs() < 4.0,
-        "sheet followed finger: rest={rest_y} dragged={dragged_y}"
+        dragged_y > rest_y + 15.0 && dragged_y < rest_y + 35.0,
+        "sheet followed finger from anchor: rest={rest_y} dragged={dragged_y}"
     );
     h.lift((gx, gy + 35.0));
     h.settle();
@@ -79,17 +85,78 @@ fn sheet_drag_follows_finger_snaps_back_and_closes_on_distance_or_flick() {
     );
     assert!(h.rt.find("overview-sheet").is_none());
 
-    // Quick flick downward (60px in 0.05s => > 0.5 px/ms): closes.
+    // Quick flick downward (70px in 0.05s => > 0.5 px/ms): closes.
     h.click("overview-toggle");
     let grab = h.rect("overview-sheet-grabber");
     let gy = grab[1] + grab[3] * 0.5;
-    h.swipe((gx, gy), (gx, gy + 60.0), 4, 0.05);
+    h.swipe((gx, gy), (gx, gy + 70.0), 4, 0.05);
     h.settle();
     assert!(
         !h.state(|s| s.overview.sheet.is_open()),
         "velocity flick closes"
     );
     assert!(h.rt.find("overview-sheet").is_none());
+}
+
+#[test]
+fn both_sheets_apply_bottom_safe_area_once_when_keyboard_hidden() {
+    let mut h = open_chat("ps_safe_bottom");
+    h.rt.set_safe_area([47.0, 0.0, 34.0, 0.0]);
+    h.rt.frame(0.0);
+
+    // Overview sheet: panel reaches 844, content clears 844 - 34 = 810 by exactly one inset.
+    h.click("overview-toggle");
+    let sheet = h.rect("overview-sheet");
+    let ov_panel = h.rect("overview-b1");
+    assert!((sheet[1] + sheet[3] - 844.0).abs() < 1.0);
+    assert!(
+        (ov_panel[1] + ov_panel[3] - 810.0).abs() < 1.0,
+        "overview content clears 34pt bottom safe area once: {ov_panel:?}"
+    );
+
+    // With keyboard open (300pt), bottom safe area is replaced by keyboard inset (ends at 544).
+    h.rt.set_keyboard_inset(300.0);
+    h.rt.frame(0.016);
+    let ov_kb = h.rect("overview-b1");
+    assert!(
+        (ov_kb[1] + ov_kb[3] - 544.0).abs() < 1.0,
+        "overview content ends at 544 with keyboard: {ov_kb:?}"
+    );
+
+    // Telemetry sheet: same single bottom safe-area inset when keyboard hidden, none when shown.
+    h.rt.set_keyboard_inset(0.0);
+    h.rt.frame(0.016);
+    h.click("overview-toggle");
+    h.tap("telemetry-chip");
+    let tel_sheet = h.rect("telemetry-sheet");
+    let tel_panel = h.rect("telemetry-panel-s1");
+    assert!((tel_sheet[1] + tel_sheet[3] - 844.0).abs() < 1.0);
+    assert!(
+        (tel_panel[1] + tel_panel[3] - 810.0).abs() < 1.0,
+        "telemetry content clears 34pt bottom safe area once: {tel_panel:?}"
+    );
+    h.rt.set_keyboard_inset(300.0);
+    h.rt.frame(0.016);
+    let tel_kb = h.rect("telemetry-panel-s1");
+    assert!(
+        (tel_kb[1] + tel_kb[3] - 544.0).abs() < 1.0,
+        "telemetry content ends at 544 with keyboard: {tel_kb:?}"
+    );
+}
+
+#[test]
+fn toggle_telemetry_does_not_stack_telemetry_sheet_over_overview_sheet() {
+    let mut h = open_chat("ps_no_stack");
+    h.click("overview-toggle");
+    assert!(h.rt.find("overview-sheet").is_some());
+
+    h.rt.update(|s, _| s.toggle_telemetry());
+    h.settle();
+    assert!(
+        h.rt.find("overview-sheet").is_none(),
+        "opening telemetry sheet closes overview sheet"
+    );
+    assert!(h.rt.find("telemetry-sheet").is_some());
 }
 
 #[test]
@@ -137,7 +204,10 @@ fn a_release_slides_to_rest_and_the_next_drag_still_follows() {
 
     h.swipe_hold((gx, gy), (gx, gy + 30.0), 5, 0.3, true);
     let again = h.rect("overview-sheet")[1];
-    assert!((again - rest - 30.0).abs() < 4.0, "follows again: {again}");
+    assert!(
+        again > rest + 10.0 && again < rest + 30.0,
+        "follows again from anchor: rest={rest} again={again}"
+    );
     h.lift((gx, gy + 30.0));
 }
 

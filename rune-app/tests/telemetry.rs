@@ -345,11 +345,283 @@ fn another_chats_events_and_a_chat_switch_leave_the_panel_alone() {
 #[test]
 fn the_ring_alone_is_repainted_and_nothing_asks_for_frames_at_rest() {
     let mut h = chat("tel_rest", PHONE);
+    let ring = h.rect("telemetry-chip");
     step(&mut h, "s1", 60_000);
-    if let Some(hints) = h.rt.damage_hints() {
-        assert!(hints.full_reason.is_none(), "{:?}", hints.full_reason);
-    }
+    let hints = h.rt.damage_hints().expect("damage hints reported");
+    assert!(hints.full_reason.is_none(), "{:?}", hints.full_reason);
+    let rects = hints.dirty_rects();
+    assert!(
+        !rects.is_empty(),
+        "ring update produces bounded damage rects"
+    );
+    assert!(
+        rects.iter().any(|r| {
+            let [rx, ry, rw, rh] = [r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32];
+            rx < ring[0] + ring[2]
+                && rx + rw > ring[0]
+                && ry < ring[1] + ring[3]
+                && ry + rh > ring[1]
+        }),
+        "damage rects {rects:?} must include ring {ring:?}"
+    );
     assert!(!h.rt.animating());
     assert!(h.rt.wake_deadline().is_none(), "no frames at rest");
     assert!(!h.rt.has_layer_effects_in_chunks(), "no layers");
+}
+
+#[test]
+fn managed_and_standalone_sessions_show_ring_and_panel_on_phone_and_desktop() {
+    for (name, size) in [("tel_sess_phone", PHONE), ("tel_sess_desk", DESKTOP)] {
+        let mut h = Harness::new(name, size);
+        h.rt.update(|s, _| {
+            s.bots = vec![];
+            s.apply_overview(mahcode_app::model::overview::worker::Message::Fetched(
+                mahcode_app::model::overview::api::Want::Sessions,
+                Ok(mahcode_app::model::overview::api::Data::Sessions(vec![
+                    mahcode_app::model::overview::types::Session {
+                        id: "sess-1".to_owned(),
+                        project_id: "p1".to_owned(),
+                        title: Some("Standalone".to_owned()),
+                        agent: "claude".to_owned(),
+                        working_dir: Some("/work/greenhouse".to_owned()),
+                        created_at: "2026-03-01T09:00:00Z".to_owned(),
+                        ..Default::default()
+                    },
+                ])),
+            ));
+            s.models = vec![mahcode_app::model::types::Model {
+                id: "anthropic/claude-sonnet-4".to_owned(),
+                name: "Claude Sonnet 4".to_owned(),
+                provider: "anthropic".to_owned(),
+                context_window: Some(200_000),
+                is_default: true,
+                ..Default::default()
+            }];
+            s.online = true;
+            s.open_managed("sess-1");
+        });
+        h.settle();
+        h.rt.update(|s, _| {
+            let chat = s.chats.entry("sess-1".to_owned()).or_default();
+            chat.transcript
+                .merge_latest(vec![answer("m1", usage(28_000, 800, 200_000))]);
+        });
+        h.settle();
+
+        assert!(h.shows("telemetry-chip"), "{name}: ring visible in session");
+        assert_eq!(
+            h.text("telemetry-percent"),
+            if size.0 < 900.0 { "14" } else { "14%" }
+        );
+        h.click("telemetry-chip");
+        let panel_key = if size.0 < 900.0 {
+            "telemetry-sheet"
+        } else {
+            "telemetry-popover"
+        };
+        assert!(h.rt.find(panel_key).is_some(), "{name}: {panel_key} opens");
+        assert_eq!(h.text("telemetry-agent"), "claude");
+        assert_eq!(h.text("telemetry-path"), "/work/greenhouse");
+    }
+}
+
+#[test]
+fn managed_session_to_bot_switch_closes_sheets_and_popover() {
+    for (name, size, key) in [
+        ("tel_m2b_phone", PHONE, "telemetry-sheet"),
+        ("tel_m2b_desk", DESKTOP, "telemetry-popover"),
+    ] {
+        let mut h = chat(name, size);
+        h.rt.update(|s, _| {
+            s.apply_overview(mahcode_app::model::overview::worker::Message::Fetched(
+                mahcode_app::model::overview::api::Want::Sessions,
+                Ok(mahcode_app::model::overview::api::Data::Sessions(vec![
+                    mahcode_app::model::overview::types::Session {
+                        id: "m-1".to_owned(),
+                        parent_session_id: Some("s1".to_owned()),
+                        title: Some("Worker".to_owned()),
+                        ..Default::default()
+                    },
+                ])),
+            ));
+            s.open_managed("m-1");
+        });
+        h.settle();
+        h.click("telemetry-chip");
+        assert!(h.rt.find(key).is_some());
+
+        // Tap the owning bot in the sidebar while its managed session was open.
+        h.rt.update(|s, _| s.select("b1"));
+        h.settle();
+        assert!(
+            h.rt.find(key).is_none(),
+            "{name}: switching from managed session back to its bot closes {key}"
+        );
+        assert!(h.rt.find("overview-sheet").is_none());
+    }
+}
+
+#[test]
+fn opening_settings_or_status_overlays_closes_sheets_and_popover() {
+    let mut h = chat("tel_set_phone", PHONE);
+    h.tap("telemetry-chip");
+    assert!(h.rt.find("telemetry-sheet").is_some());
+    h.rt.update(|s, _| s.open_app_settings(None));
+    h.settle();
+    assert!(
+        h.rt.find("telemetry-sheet").is_none(),
+        "settings closes telemetry sheet"
+    );
+
+    h.rt.update(|s, _| s.close_app_settings());
+    h.settle();
+    h.click("overview-toggle");
+    assert!(h.rt.find("overview-sheet").is_some());
+    h.rt.update(|s, _| s.open_app_settings(None));
+    h.settle();
+    assert!(
+        h.rt.find("overview-sheet").is_none(),
+        "settings closes overview sheet"
+    );
+
+    let mut d = chat("tel_set_desk", DESKTOP);
+    d.click("telemetry-chip");
+    assert!(d.rt.find("telemetry-popover").is_some());
+    d.rt.update(|s, _| s.open_app_settings(None));
+    d.settle();
+    assert!(
+        d.rt.find("telemetry-popover").is_none(),
+        "settings closes telemetry popover"
+    );
+}
+
+#[test]
+fn panel_edge_states_and_session_rows() {
+    let mut h = chat("tel_edges", PHONE);
+    h.rt.update(|s, _| {
+        s.models = vec![mahcode_app::model::types::Model {
+            id: "claude-code/claude-sonnet-4".to_owned(),
+            name: "Claude Sonnet 4".to_owned(),
+            provider: "claude-code".to_owned(),
+            context_window: Some(200_000),
+            is_default: true,
+            ..Default::default()
+        }];
+        s.bots[0].selected_model = None;
+    });
+    let sent = wire_tap(&mut h);
+
+    // Watchdog unavailable + compaction settings invalid.
+    event(
+        &mut h,
+        r#"{"kind":"event","type":"watchdog_status","session_id":"s1",
+        "enabled":false,"available":false,"frequency_seconds":null,"running":false}"#,
+    );
+    event(
+        &mut h,
+        r#"{"kind":"event","type":"project_compaction_settings","session_id":"s1",
+        "model":null,"context_limit":null,"session_model_context_window":200000,
+        "custom_prompt":false,"settings_valid":false}"#,
+    );
+
+    h.tap("telemetry-chip");
+    assert!(
+        h.rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("unavailable (.mc/watchdog.md)"))
+    );
+    assert!(
+        h.rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Unavailable (.mc/compact.md)"))
+    );
+
+    // Compact now is disabled while running or disconnected.
+    h.rt.update(|s, _| s.bots[0].status = "running".to_owned());
+    h.settle();
+    sent.borrow_mut().clear();
+    h.click("telemetry-compact");
+    assert!(sent.borrow().is_empty(), "disabled while running");
+
+    h.rt.update(|s, _| {
+        s.bots[0].status = "idle".to_owned();
+        s.online = false;
+    });
+    h.settle();
+    h.click("telemetry-compact");
+    assert!(sent.borrow().is_empty(), "disabled while disconnected");
+}
+
+#[test]
+fn cmd_i_toggles_telemetry_on_desktop_and_phone() {
+    for (name, size, key) in [
+        ("tel_cmdi_phone", PHONE, "telemetry-sheet"),
+        ("tel_cmdi_desk", DESKTOP, "telemetry-popover"),
+    ] {
+        let mut h = chat(name, size);
+        h.click("composer-box");
+        let shortcut = rune::KeyEvent {
+            key: Key::Text("i".into()),
+            mods: rune::Mods::CTRL,
+        };
+        h.rt.key(shortcut.clone());
+        h.settle();
+        assert!(h.rt.find(key).is_some(), "{name}: Cmd/Ctrl+I opens {key}");
+        h.rt.update(|s, _| s.toggle_telemetry());
+        h.settle();
+        assert!(h.rt.find(key).is_none(), "{name}: Cmd/Ctrl+I closes {key}");
+    }
+}
+
+#[test]
+fn prepending_older_messages_leaves_token_totals_unchanged() {
+    let mut h = chat("tel_prepend", PHONE);
+    h.tap("telemetry-chip");
+    assert_eq!(h.text("telemetry-input"), "42,000");
+    assert_eq!(h.text("telemetry-total"), "43,200");
+
+    h.rt.update(|s, _| {
+        let chat = s.chats.get_mut("s1").unwrap();
+        chat.transcript
+            .prepend_older(mahcode_app::model::types::Page {
+                messages: vec![answer("old-1", usage(99_000, 5_000, 200_000))],
+                has_more: false,
+            });
+    });
+    h.settle();
+    assert_eq!(h.text("telemetry-input"), "42,000");
+    assert_eq!(h.text("telemetry-total"), "43,200");
+}
+
+#[test]
+fn refresh_telemetry_quota_falls_back_to_default_model_and_loading_has_no_layers() {
+    let mut h = chat("tel_quota_fb", PHONE);
+    let (tx, rx) = std::sync::mpsc::channel();
+    h.rt.update(|s, _| {
+        s.overview.connect(tx);
+        s.bots[0].selected_model = None;
+        s.models = vec![mahcode_app::model::types::Model {
+            id: "claude-code/claude-sonnet-4".to_owned(),
+            name: "Claude Sonnet 4".to_owned(),
+            provider: "claude-code".to_owned(),
+            context_window: Some(200_000),
+            is_default: true,
+            ..Default::default()
+        }];
+    });
+    h.tap("telemetry-chip");
+    let cmds: Vec<_> = rx.try_iter().collect();
+    assert!(
+        cmds.iter().any(|c| matches!(
+            c,
+            mahcode_app::model::overview::worker::Command::Fetch(
+                mahcode_app::model::overview::api::Want::Quota { .. }
+            )
+        )),
+        "opening telemetry with no selected_model requests quota via default model"
+    );
+    assert!(
+        !h.rt.has_layer_effects_in_chunks(),
+        "telemetry sheet has no layers while quota is loading"
+    );
 }

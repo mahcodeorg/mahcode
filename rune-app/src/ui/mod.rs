@@ -543,6 +543,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         ));
     }
     if s.active_page == ActivePage::Chat
+        && !s.overlay_open()
         && let Some(popover) = telemetry::popover(s, &theme, height, reduced_motion)
     {
         root = root.child(popover);

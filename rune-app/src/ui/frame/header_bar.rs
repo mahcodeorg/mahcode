@@ -73,7 +73,7 @@ pub fn view(s: &State, theme: &Theme, bar: Bar<'_>) -> El {
 }
 
 /// The telemetry ring of the chat in front. On its own, so it can move to a tab strip.
-fn telemetry_button(s: &State, theme: &Theme) -> Option<El> {
+pub(in crate::ui) fn telemetry_button(s: &State, theme: &Theme) -> Option<El> {
     let session_id = (s.active_page == ActivePage::Chat)
         .then(|| s.chat_id())
         .flatten()?;

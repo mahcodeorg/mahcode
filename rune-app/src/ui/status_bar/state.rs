@@ -185,6 +185,8 @@ impl State {
 
     pub fn open_usage_history(&mut self) {
         self.status_bar.popover_open = false;
+        self.overview.sheet.close_now();
+        self.telemetry.close();
         self.status_bar.history_open = true;
         if self.status_bar.history_range_days != 30 {
             self.status_bar.history_range_days = 7;
@@ -240,6 +242,8 @@ impl State {
 
     pub fn open_status_bar_menu(&mut self) {
         self.close_usage_popover();
+        self.overview.sheet.close_now();
+        self.telemetry.close();
         self.status_bar.context_menu_open = true;
     }
 

@@ -25,6 +25,7 @@ const DISMISS_VELOCITY: f32 = 0.5;
 struct Gesture {
     height: f32,
     decided: bool,
+    anchor_dy: f32,
 }
 
 struct Settle {
@@ -109,6 +110,7 @@ impl SheetState {
                 self.gesture = Some(Gesture {
                     height: drag.h.max(1.0),
                     decided: false,
+                    anchor_dy: 0.0,
                 });
                 tx.live_only();
             }
@@ -125,6 +127,7 @@ impl SheetState {
                     }
                     if drag.dy > 0.0 && drag.dy > drag.dx.abs() {
                         g.decided = true;
+                        g.anchor_dy = drag.dy;
                         self.gesture = Some(g);
                     } else {
                         self.gesture = None;
@@ -132,7 +135,7 @@ impl SheetState {
                         return;
                     }
                 }
-                let dy = drag.dy.max(0.0);
+                let dy = (drag.dy - g.anchor_dy).max(0.0);
                 self.offset.snap([0.0, dy]);
                 let frac = (1.0 - dy / g.height).clamp(0.0, 1.0);
                 self.dim.snap(backdrop(frac));
@@ -148,7 +151,7 @@ impl SheetState {
                     tx.live_only();
                     return;
                 }
-                let dy = drag.dy.max(0.0);
+                let dy = (drag.dy - g.anchor_dy).max(0.0);
                 let velocity = drag.velocity[1] / 1000.0;
                 let threshold = (g.height * DISMISS_FRACTION).clamp(48.0, DISMISS_MAX);
                 let dismiss = !drag.cancelled()
@@ -258,11 +261,17 @@ pub fn view<S: 'static>(
         Some(s) => backdrop_el.live_fill(&s.dim),
         None => backdrop_el.live_fill(&state.dim),
     };
+    let bottom_pad = if theme.insets.keyboard == 0.0 {
+        theme.insets.bottom
+    } else {
+        0.0
+    };
     let sheet = col()
         .key(key.to_owned())
         .w_full()
         .min_h(0.0)
         .shrink_by(0.0)
+        .pb(bottom_pad)
         .radius(16.0)
         .fill(theme.panel)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.border.alpha(0.6))

@@ -410,18 +410,27 @@ pub fn quota(s: &State, model: &str, theme: &Theme) -> Option<El> {
     });
     let refresh = {
         let want = quota_want_for(model, true)?;
-        let mut button = kit::icon_button(
-            theme,
-            "quota-refresh",
-            &icons::REFRESH,
-            &format!("Refresh {}", provider.title()),
-            move |s: &mut State| s.request(want.clone()),
-        )
-        .size(24.0, 24.0);
+        let title = format!("Refresh {}", provider.title());
         if data.loading {
-            button = button.disabled(true).opacity(0.4);
+            rune::row()
+                .key("quota-refresh")
+                .size(24.0, 24.0)
+                .shrink_by(0.0)
+                .center()
+                .role("button")
+                .label(title)
+                .disabled(true)
+                .child(icons::view(&icons::REFRESH, 16.0, theme.faint))
+        } else {
+            kit::icon_button(
+                theme,
+                "quota-refresh",
+                &icons::REFRESH,
+                &title,
+                move |s: &mut State| s.request(want.clone()),
+            )
+            .size(24.0, 24.0)
         }
-        button
     };
     let body = loaded(theme, "quota", &data, want.clone(), |figures| {
         if !figures.available || figures.groups.is_empty() {

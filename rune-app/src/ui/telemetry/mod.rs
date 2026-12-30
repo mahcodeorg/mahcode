@@ -101,7 +101,7 @@ pub fn data(s: &State, session_id: &str) -> Data {
     let bot = s.bots.iter().find(|b| b.session_id == session_id);
     let session = s.overview.store.session(session_id);
 
-    let mut usage = chat.map_or_else(Usage::default, |c| Usage::of(&c.transcript.messages));
+    let mut usage = chat.map_or_else(Usage::default, |c| Usage::of(c.transcript.usage_messages()));
     for step in live.iter().flat_map(|l| &l.steps) {
         usage.add_step(step);
     }
@@ -112,9 +112,7 @@ pub fn data(s: &State, session_id: &str) -> Data {
         usage.last_input = Some(*tokens);
     }
 
-    let model = s
-        .session_model(session_id)
-        .or_else(|| s.models.iter().find(|m| m.is_default).map(|m| m.id.clone()));
+    let model = s.telemetry_model(session_id);
     let catalog = model.as_deref().and_then(|model| {
         let base = split_effort(model).0;
         s.models
@@ -167,6 +165,15 @@ pub fn data(s: &State, session_id: &str) -> Data {
 }
 
 impl State {
+    fn telemetry_model(&self, session_id: &str) -> Option<String> {
+        self.session_model(session_id).or_else(|| {
+            self.models
+                .iter()
+                .find(|m| m.is_default)
+                .map(|m| m.id.clone())
+        })
+    }
+
     /// The ring's button: a sheet on a phone, a popover on a wide window.
     pub fn toggle_telemetry(&mut self) {
         if self.telemetry.is_open() {
@@ -174,6 +181,7 @@ impl State {
             return;
         }
         if self.drawer.window_width() < crate::ui::NARROW {
+            self.overview.sheet.close_now();
             self.telemetry.sheet.open();
         } else {
             self.telemetry.popover = true;
@@ -184,7 +192,7 @@ impl State {
     fn refresh_telemetry_quota(&mut self, force: bool) {
         let want = self
             .chat_id()
-            .and_then(|id| self.session_model(&id))
+            .and_then(|id| self.telemetry_model(&id))
             .and_then(|model| super::overview::quota_want_for(&model, force));
         if let Some(want) = want {
             self.request(want);

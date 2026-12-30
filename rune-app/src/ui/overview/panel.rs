@@ -258,11 +258,7 @@ pub fn view(
         .w_full()
         .px(10.0)
         .pt(content_pad)
-        .pb(if place == Place::Page && theme.insets.keyboard == 0.0 {
-            space::S + theme.insets.bottom
-        } else {
-            space::S
-        })
+        .pb(space::S)
         .gap(0.0);
     if let Some(failed) = failed {
         content = content.child(col().w_full().py(4.0).px(4.0).child(failed));

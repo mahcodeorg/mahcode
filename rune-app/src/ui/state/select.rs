@@ -22,6 +22,8 @@ impl State {
         // Picking a chat is the user's word: no reconnect may pull them out of it afterwards.
         self.reopen_managed = None;
         self.reset_drawer();
+        self.overview.sheet.close_now();
+        self.telemetry.close();
         let was_covered = self.close_pages();
         let was_managed = self.managed.is_some() || was_covered;
         if self.chat_id().as_deref() != Some(&session_id) {
@@ -34,9 +36,6 @@ impl State {
         if opened {
             self.overview.list_open = false;
             self.overview.deleting = None;
-            self.overview.sheet.close_now();
-            self.telemetry.close();
-            self.telemetry.close();
             self.close_compaction_live();
             self.close_process_log();
             self.picker.open = false;
