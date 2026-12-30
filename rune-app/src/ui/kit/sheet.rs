@@ -235,6 +235,7 @@ pub fn grabber(theme: &Theme, key: &str) -> El {
 }
 
 /// Renders the bottom sheet over the chat if mounted. Put it after the chat in the phone view.
+#[allow(clippy::too_many_arguments)]
 pub fn view<S: 'static>(
     state: &SheetState,
     theme: &Theme,
