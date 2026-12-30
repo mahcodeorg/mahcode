@@ -12,6 +12,7 @@ Order: P1 first, then P2, P3, P4. Inside a group any order; items that touch dif
 - [x] **2. Answer questions and permission requests.** Both arrive and show as "attention", but there is no way to answer. Web: `session/Prompts.tsx`; socket commands `answer_question`, `answer_permission`. Also for a request that comes from a subagent (`prompt_session_id`).
 - [x] **3. Left menu: session menu** (right click and "…"): Rename, Fork session, Pin, Mark as read/unread, Move to workspace…, Copy name / ID / resume command, Archive, Delete with a question first; the same for several selected sessions. Web: `sidebar/SidebarMenus.tsx`, `SidebarDialogs.tsx`, `selection.ts`.
 - [ ] **4. Create:** new session, new workspace, add project, create bot with the avatar picker, delete bot. Web: `layout/NewSessionDialog.tsx`, `session/DraftSessionPane.tsx`, `sidebar/NewWorkspaceDialog.tsx`, `bots/CreateBotDialog.tsx`, `BotAvatarPicker.tsx`.
+  Part A done: create project and personal bots, delete bot.
 - [ ] **5. Copy** a whole message and a code block. Web: `ui/CopyButton.tsx`, `Transcript.tsx`, `Markdown.tsx`.
 - [ ] **6. Live thinking** in the chat: "Thinking" with its last line while it runs, "Thought for 8s" after, unfolds. Web: `ThinkingBlock.tsx`, `tools/QuietToolGroup.tsx`.
 

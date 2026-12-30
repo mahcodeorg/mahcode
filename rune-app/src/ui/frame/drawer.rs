@@ -151,8 +151,10 @@ impl State {
     pub fn reset_drawer(&mut self) {
         self.drawer.reset();
         self.sidebar.menu = None;
-        self.sidebar.bot_dialog = None;
+        // A dialog waiting for its reply stays, to show what came of it.
+        self.sidebar.bot_dialog.take_if(|f| !f.pending);
         self.sidebar.options_open = false;
+        self.sidebar.bots_empty_open = false;
     }
 
     /// Opens the drawer with a slide.
@@ -178,8 +180,9 @@ impl State {
             return;
         }
         self.sidebar.menu = None;
-        self.sidebar.bot_dialog = None;
+        self.sidebar.bot_dialog.take_if(|f| !f.pending);
         self.sidebar.options_open = false;
+        self.sidebar.bots_empty_open = false;
         let clock = tx.clock();
         let (window_width, reduced_motion) = self.drawer.window.get();
         let pw = swipe::panel_width(window_width);

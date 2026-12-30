@@ -333,7 +333,7 @@ impl State {
         }
     }
 
-    fn finalize_session_delete(&mut self, session_id: &str) {
+    pub(in crate::ui) fn finalize_session_delete(&mut self, session_id: &str) {
         self.on_session_deleted(session_id, false);
         self.forget_session(session_id);
         self.overview.store.remove_session(session_id);

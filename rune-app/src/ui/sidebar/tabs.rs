@@ -103,6 +103,14 @@ pub fn tabs(s: &State, theme: &Theme, maps: &SidebarMaps<'_>) -> El {
         }
         track = track.child(tab);
     }
+    let add = (active == Tab::Personal).then(|| {
+        kit::add_button(
+            theme,
+            "new-personal-bot",
+            "New personal bot",
+            |st: &mut State| st.open_new_personal_bot_dialog(),
+        )
+    });
     row()
         .key("sidebar-tabs-header")
         .w_full()
@@ -111,4 +119,6 @@ pub fn tabs(s: &State, theme: &Theme, maps: &SidebarMaps<'_>) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
         .child(track)
+        .child(row().grow(1.0))
+        .children(add)
 }

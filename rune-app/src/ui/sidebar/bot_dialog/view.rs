@@ -102,7 +102,7 @@ pub(super) fn input(
 fn line(input: El) -> El {
     input
         .single_line()
-        .on_submit(|s: &mut State, _| s.submit_fork_dialog())
+        .on_submit(|s: &mut State, _| s.submit_bot_dialog())
 }
 
 fn check_row(
@@ -208,14 +208,7 @@ fn name_row(theme: &Theme, form: &BotDialog) -> El {
             "Release Manager"
         },
         form.pending,
-        |s| {
-            &mut s
-                .sidebar
-                .bot_dialog
-                .as_mut()
-                .expect("fork dialog open")
-                .name
-        },
+        |s| &mut s.sidebar.bot_dialog.as_mut().expect("bot dialog open").name,
     ))
     .on_input_change(|s: &mut State, _| {
         if let Some(form) = &mut s.sidebar.bot_dialog {
@@ -329,7 +322,7 @@ fn instructions(theme: &Theme, form: &BotDialog) -> El {
                 .sidebar
                 .bot_dialog
                 .as_mut()
-                .expect("fork dialog open")
+                .expect("bot dialog open")
                 .instructions
         },
     )
@@ -363,7 +356,7 @@ fn body(s: &State, theme: &Theme, form: &BotDialog) -> El {
                     .sidebar
                     .bot_dialog
                     .as_mut()
-                    .expect("fork dialog open")
+                    .expect("bot dialog open")
                     .belongs_to
             },
         ))
@@ -395,7 +388,7 @@ fn body(s: &State, theme: &Theme, form: &BotDialog) -> El {
                 .sidebar
                 .bot_dialog
                 .as_mut()
-                .expect("fork dialog open")
+                .expect("bot dialog open")
                 .description
         },
     ))
@@ -417,36 +410,37 @@ fn body(s: &State, theme: &Theme, form: &BotDialog) -> El {
         .children(parts::utility(s, theme, form).map(|el| el.key("fork-sec-utility")));
     if form.personal {
         body = body
-            .child(parts::folder(theme, form).key("fork-sec-folder"))
+            .child(parts::folder(s, theme, form).key("fork-sec-folder"))
             .child(parts::permissions(theme, form).key("fork-sec-permissions"));
     }
     body
 }
 
-/// Cancel and Fork, with what went wrong above them where it cannot scroll away.
-fn footer(theme: &Theme, form: &BotDialog) -> El {
+/// Cancel and submit, with what went wrong above them where it cannot scroll away.
+fn footer(theme: &Theme, form: &BotDialog, reduced_motion: bool) -> El {
     let mut cancel = kit::small_button(
         theme,
         "fork-cancel",
         None,
         "Cancel",
         Look::Quiet,
-        |s: &mut State| s.close_fork_dialog(),
+        |s: &mut State| s.close_bot_dialog(),
     );
     if form.pending {
         cancel = cancel.disabled(true).opacity(0.5);
     }
+    let (icon, words) = match (form.forking(), form.pending) {
+        (true, true) => (Some(&icons::GIT_FORK), "Forking\u{2026}"),
+        (true, false) => (Some(&icons::GIT_FORK), "Fork bot"),
+        (false, _) => (None, "Create bot"),
+    };
     let mut submit = kit::small_button(
         theme,
         "fork-submit",
-        Some(&icons::GIT_FORK),
-        if form.pending {
-            "Forking\u{2026}"
-        } else {
-            "Fork bot"
-        },
+        icon,
+        words,
         Look::Accent,
-        |s: &mut State| s.submit_fork_dialog(),
+        |s: &mut State| s.submit_bot_dialog(),
     );
     if !form.can_submit() {
         submit = submit.disabled(true).opacity(0.5);
@@ -483,17 +477,22 @@ fn footer(theme: &Theme, form: &BotDialog) -> El {
                 ),
         );
     }
+    let spinner = (form.pending && !form.forking()).then(|| {
+        kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion).key("bot-dialog-spinner")
+    });
     footer.child(
         row()
             .w_full()
             .gap(space::S)
             .justify_end()
+            .center_y()
+            .children(spinner)
             .child(cancel)
             .child(submit),
     )
 }
 
-pub fn dialog(s: &State, theme: &Theme) -> Option<El> {
+pub fn dialog(s: &State, theme: &Theme, reduced_motion: bool) -> Option<El> {
     let form = s.sidebar.bot_dialog.as_ref()?;
     let scrolled = theme.kit.scroll_bar(
         col()
@@ -511,16 +510,17 @@ pub fn dialog(s: &State, theme: &Theme) -> Option<El> {
         theme,
         Dialog {
             key: DIALOG_KEY,
-            title: if form.personal {
-                "Fork personal bot"
-            } else {
-                "Fork bot"
+            title: match (form.forking(), form.personal) {
+                (true, true) => "Fork personal bot",
+                (true, false) => "Fork bot",
+                (false, true) => "New personal bot",
+                (false, false) => "New bot",
             },
             subtitle: form.project_label.clone(),
             width: WIDTH,
             body: col().w_full().min_h(0.0).shrink_by(1.0).child(scrolled),
-            footer: Some(footer(theme, form)),
+            footer: Some(footer(theme, form, reduced_motion)),
         },
-        |s: &mut State| s.close_fork_dialog(),
+        |s: &mut State| s.close_bot_dialog(),
     ))
 }

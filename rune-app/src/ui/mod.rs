@@ -555,7 +555,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(automations::overlays(s, &theme, width, height, narrow))
         .children(app_settings::view(s, &theme, width, height))
         .children(memories::overlays(s, &theme, width, height, narrow));
-    if let Some(dialog) = sidebar::bot_dialog::dialog(s, &theme) {
+    if let Some(dialog) = sidebar::bot_dialog::dialog(s, &theme, reduced_motion) {
         root = root.child(dialog);
         root = root.children(sidebar::bot_dialog::picker(
             s, &theme, width, height, narrow,
@@ -573,6 +573,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(tab_menu) = tabs::menu::overlay(s, &theme, width, height) {
         root = root.child(tab_menu);
     }
+    root = root.children(sidebar::empty::project_menu(s, &theme));
     if let Some(opts) = sidebar::options::overlay(s, &theme, width, height) {
         root = root.child(opts);
     }

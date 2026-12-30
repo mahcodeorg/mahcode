@@ -230,14 +230,17 @@ fn threshold(theme: &Theme, form: &BotDialog) -> El {
     }
     let set = |s: &mut State, stop: usize| {
         if let Some(form) = s.sidebar.bot_dialog.as_mut().filter(|f| !f.pending) {
-            form.auto_compact_tokens =
-                AUTO_COMPACT_MIN + AUTO_COMPACT_STEP * stop.min(stops_last()) as u64;
+            let tokens = AUTO_COMPACT_MIN + AUTO_COMPACT_STEP * stop.min(stops_last()) as u64;
+            // A press on the stop already shown is not a choice.
+            form.threshold_moved |= tokens != snap_tokens(form.auto_compact_tokens);
+            form.auto_compact_tokens = tokens;
         }
     };
     let slider = kit::focusable(row(), theme)
         .key("fork-compact")
         .radius(radius::PILL)
-        .key_layer(move |s: &mut State, event, _| {
+        // Not a key layer: that would hold Tab here and take the arrows from the text fields.
+        .on_key(move |s: &mut State, event, _| {
             let next = match event.key {
                 Key::Left | Key::Down => at.saturating_sub(1),
                 Key::Right | Key::Up => at + 1,
@@ -299,7 +302,7 @@ pub(super) fn model_and_threshold(s: &State, theme: &Theme, form: &BotDialog) ->
     };
     let mut choose = row().w_full().gap(space::XS).center_y().child(
         model_button(theme, MODEL_KEY, &words, set, form.pending)
-            .on_press(|s: &mut State, tx: &mut rune::Tx| s.pick_fork_model(Picking::Model, tx)),
+            .on_press(|s: &mut State, tx: &mut rune::Tx| s.pick_dialog_model(Picking::Model, tx)),
     );
     if set && !form.pending {
         choose = choose.child(kit::small_button(
@@ -308,7 +311,7 @@ pub(super) fn model_and_threshold(s: &State, theme: &Theme, form: &BotDialog) ->
             None,
             "Clear",
             Look::Quiet,
-            |s: &mut State| s.clear_fork_model(),
+            |s: &mut State| s.clear_dialog_model(),
         ));
     }
     row()
@@ -380,7 +383,7 @@ fn own_model(
             own.is_some(),
             form.pending,
         )
-        .on_press(|s: &mut State, tx: &mut rune::Tx| s.pick_fork_model(Picking::Utility, tx)),
+        .on_press(|s: &mut State, tx: &mut rune::Tx| s.pick_dialog_model(Picking::Utility, tx)),
     );
     if own.is_some() && !form.pending {
         choose = choose.child(kit::small_button(
@@ -555,7 +558,18 @@ fn radio_row(theme: &Theme, key: &str, words: &str, active: bool, existing: bool
     r
 }
 
-pub(super) fn folder(theme: &Theme, form: &BotDialog) -> El {
+/// The path shown as an example fits the computer running mahcode (`exampleFolder`).
+fn example_folder(s: &State, form: &BotDialog) -> &'static str {
+    // A fork shows the plain one, as the web's does.
+    let health = s.health.as_ref().filter(|_| !form.forking());
+    match health.map(|h| h.os.as_str()) {
+        Some("windows") => "C:\\Users\\me\\Documents\\family",
+        Some("macos") => "/Users/me/Documents/family",
+        _ => "/home/me/Documents/family",
+    }
+}
+
+pub(super) fn folder(s: &State, theme: &Theme, form: &BotDialog) -> El {
     let mut out = group(theme, "Folder", None)
         .child(radio_row(
             theme,
@@ -580,7 +594,7 @@ pub(super) fn folder(theme: &Theme, form: &BotDialog) -> El {
                 "fork-folder-input",
                 "Existing folder path",
                 path,
-                "/home/me/Documents/family",
+                example_folder(s, form),
                 form.pending,
                 |s| {
                     s.sidebar
@@ -591,7 +605,7 @@ pub(super) fn folder(theme: &Theme, form: &BotDialog) -> El {
                 },
             )
             .single_line()
-            .on_submit(|s: &mut State, _| s.submit_fork_dialog()),
+            .on_submit(|s: &mut State, _| s.submit_bot_dialog()),
         );
     }
     out

@@ -6,12 +6,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use crate::model::api::ForkBotRequest;
+use crate::model::onboarding;
 use crate::model::source::Source;
 use crate::model::store;
+use crate::model::types::Bot;
 use crate::ui::{Reply, Request, State};
 
 /// How often the bots list is read again in case an event was missed.
 const REFRESH: Duration = Duration::from_secs(15);
+
+const UNKNOWN_OUTCOME: &str = "The connection was lost, so it is not known whether the bot was created. Check the bot list before creating it again.";
 
 /// `None` for a request that has no answer.
 pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
@@ -43,9 +48,21 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             result: source.permissions(&model),
             model,
         },
-        Request::ForkBot { bot_id, request } => Reply::BotForked {
-            result: source.fork_bot(&bot_id, &request).map(Box::new),
+        Request::ForkBot {
             bot_id,
+            request,
+            ticket,
+        } => Reply::BotMade {
+            result: source.fork_bot(&bot_id, &request).map(Box::new),
+            ticket,
+        },
+        Request::CreateBot {
+            project_id,
+            request,
+            ticket,
+        } => Reply::BotMade {
+            result: create_bot(source, project_id.as_deref(), &request),
+            ticket,
         },
         Request::Models => Reply::Models(source.models()),
         Request::Favorites => Reply::Favorites(source.favorites()),
@@ -293,4 +310,18 @@ pub fn run_with_stop(
         }
         deliver(reply);
     }
+}
+
+/// Sent once. Without a reply from the daemon the bot may or may not exist, and the words say so.
+fn create_bot(
+    source: &Source,
+    project: Option<&str>,
+    body: &ForkBotRequest,
+) -> Result<Box<Bot>, String> {
+    onboarding::api::create_bot(source, project, body)
+        .map(Box::new)
+        .map_err(|refusal| match source {
+            Source::Daemon(_) if refusal.status == 0 => UNKNOWN_OUTCOME.to_owned(),
+            _ => refusal.message,
+        })
 }

@@ -2,11 +2,11 @@
 //! (`onboarding.json`, `onboarding-setup.json`, `folders.json`, `engine-connect.json`,
 //! `check-model.json`) and refuses every write.
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::types::{
-    CheckResult, CliEngine, Code, ConnectView, FolderListing, Mark, NewBot, NewProject, Progress,
-    Setup,
+    CheckResult, CliEngine, Code, ConnectView, FolderListing, Mark, NewProject, Progress, Setup,
 };
 use crate::model::api::query;
 use crate::model::settings::api::{call_json, daemon, fixture_read};
@@ -97,7 +97,11 @@ pub fn create_project(source: &Source, body: &NewProject) -> Result<String, Refu
 }
 
 /// A project bot in `project`, or a personal bot without one.
-pub fn create_bot(source: &Source, project: Option<&str>, body: &NewBot) -> Result<Bot, Refusal> {
+pub fn create_bot(
+    source: &Source,
+    project: Option<&str>,
+    body: &impl Serialize,
+) -> Result<Bot, Refusal> {
     let client = daemon(source)?;
     let url = match project {
         Some(id) => format!("/api/projects/{}/bots", query(id)),

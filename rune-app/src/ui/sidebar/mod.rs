@@ -3,6 +3,7 @@
 pub mod bot_dialog;
 pub mod bot_sessions;
 pub mod drag;
+pub mod empty;
 pub mod menu;
 pub mod options;
 mod projects;
@@ -61,6 +62,10 @@ pub struct SidebarUi {
     pub bot_dialog: Option<bot_dialog::BotDialog>,
     /// The model picker opened from the Fork bot dialog.
     pub bot_picker: kit::picker::PickerState,
+    /// The project picked for a new bot in the empty Bots tab.
+    pub bots_empty_project: Option<String>,
+    /// Whether that list of projects is open.
+    pub bots_empty_open: bool,
     /// Active drag-to-reorder gesture on a bot row, if any.
     pub drag: Option<drag::BotDragState>,
     /// The row just let go, gliding into place.
@@ -167,6 +172,7 @@ impl State {
             return;
         }
         self.sidebar.tab = tab;
+        self.sidebar.bots_empty_open = false;
         self.sidebar.drag = None;
         self.sidebar.settle = None;
         self.sidebar.menu = None;
@@ -463,7 +469,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
                 empty,
                 "No bots yet",
                 "Create a bot inside a project to see it here.",
-                !s.bots_loaded,
+                !s.bots_loaded || !s.sidebar.store.projects_loaded,
             )
         }
         Tab::Personal => {
@@ -494,6 +500,10 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
             .px(space::L)
             .py(space::M)
             .child(kit::skeleton(theme, 5))
+    } else if is_empty && s.sidebar.tab == Tab::Bots {
+        empty::bots(s, theme)
+    } else if is_empty && s.sidebar.tab == Tab::Personal {
+        empty::personal(theme)
     } else if is_empty {
         kit::centered_note(theme, title, hint)
     } else {
