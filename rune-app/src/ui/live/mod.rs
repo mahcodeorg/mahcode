@@ -802,7 +802,11 @@ impl State {
             Event::WorkspaceCreated { workspace } | Event::WorkspaceUpdated { workspace } => {
                 self.read_sidebar(sidebar_api::Want::Workspaces(workspace.project_id));
             }
-            Event::WorkspaceDeleted { project_id } => {
+            Event::WorkspaceDeleted {
+                workspace_id,
+                project_id,
+            } => {
+                self.forget_workspace(&workspace_id);
                 self.read_sidebar(sidebar_api::Want::Workspaces(project_id));
             }
             Event::BotAccessChanged { session_id } => {

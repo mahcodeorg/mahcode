@@ -23,6 +23,7 @@ mod session_info;
 mod settings_actions;
 mod switch;
 mod tabs;
+pub mod workspace_actions;
 
 pub use pairing::{PairStep, PairingFlow, default_device_name, pairing_platform};
 pub use servers::{
@@ -176,6 +177,20 @@ pub enum Request {
         workspace_id: String,
         seq: u64,
     },
+    PatchWorkspace {
+        workspace_id: String,
+        patch: serde_json::Value,
+        seq: u64,
+    },
+    DeleteWorkspace {
+        workspace_id: String,
+        force: bool,
+        token: u64,
+    },
+    DeleteProject {
+        project_id: String,
+        token: u64,
+    },
     CreateProject {
         token: u64,
         path: String,
@@ -314,6 +329,21 @@ pub enum Reply {
         workspace_id: String,
         seq: u64,
         result: Result<crate::model::layout::LayoutDocument, String>,
+    },
+    WorkspacePatched {
+        workspace_id: String,
+        seq: u64,
+        result: Result<Box<crate::model::sidebar::types::Workspace>, String>,
+    },
+    WorkspaceDeleted {
+        workspace_id: String,
+        token: u64,
+        result: Result<(), crate::model::settings::types::Refusal>,
+    },
+    ProjectDeleted {
+        project_id: String,
+        token: u64,
+        result: Result<Vec<String>, crate::model::settings::types::Refusal>,
     },
     ProjectCreated {
         token: u64,
@@ -465,6 +495,7 @@ pub struct State {
     pub(super) pin_seq: u64,
     pub(super) pin_pending: HashMap<String, (u64, Option<String>, Option<String>)>,
     pub(super) session_actions: session_actions::SessionActionState,
+    pub(super) workspace_actions: workspace_actions::WorkspaceActionState,
     pub(super) prepare_tx: Option<Sender<PrepareCommand>>,
     pub(super) upload_tx: Option<Sender<UploadCommand>>,
     /// The open chat's unsent text.
@@ -594,6 +625,7 @@ impl State {
             pin_seq: 0,
             pin_pending: HashMap::new(),
             session_actions: session_actions::SessionActionState::default(),
+            workspace_actions: Default::default(),
             prepare_tx: None,
             upload_tx: None,
             draft: TextEdit::default(),

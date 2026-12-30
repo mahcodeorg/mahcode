@@ -167,6 +167,7 @@ impl State {
         self.composer_dragging = false;
         self.sidebar.menu = None;
         self.sidebar.session_menu = None;
+        self.sidebar.space_menu = None;
         self.tab_ui.menu = None;
         self.tab_ui.new_menu = false;
         if self.new_sessions.target.as_ref() != Some(&target) || model.is_some() {

@@ -151,6 +151,21 @@ impl State {
     pub fn apply(&mut self, reply: Reply) {
         match reply {
             Reply::WorkspaceCreated { token, result } => self.workspace_created(token, result),
+            Reply::WorkspacePatched {
+                workspace_id,
+                seq,
+                result,
+            } => self.on_workspace_patched(workspace_id, seq, result),
+            Reply::WorkspaceDeleted {
+                workspace_id,
+                token,
+                result,
+            } => self.on_workspace_delete_reply(workspace_id, token, result),
+            Reply::ProjectDeleted {
+                project_id,
+                token,
+                result,
+            } => self.on_project_delete_reply(project_id, token, result),
             Reply::ProjectCreated { token, result } => self.project_created(token, result),
             Reply::SessionCreated { key, token, result } => {
                 self.session_created(key, token, result, None);

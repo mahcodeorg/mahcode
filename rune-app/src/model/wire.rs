@@ -442,6 +442,8 @@ pub enum Event {
     },
     WorkspaceDeleted {
         #[serde(default)]
+        workspace_id: String,
+        #[serde(default)]
         project_id: String,
     },
     UiStateChanged {
