@@ -1,0 +1,33 @@
+//! Saving and restoring what survives a restart: drafts, the outbox, app preferences.
+
+use super::*;
+
+impl State {
+    pub fn restore(&mut self, saved: Saved) {
+        self.drafts = saved.drafts.into_iter().collect();
+        self.outbox.items = saved.outbox;
+        self.app_prefs = saved.prefs;
+        self.dark = self.app_prefs.theme.as_dark();
+        super::app_settings::panels::sync_right_panel(&self.app_prefs, &mut self.overview);
+    }
+
+    pub(in crate::ui) fn saved_snapshot(&self) -> Saved {
+        let mut saved = Saved {
+            drafts: self.drafts.clone().into_iter().collect(),
+            outbox: self.outbox.items.clone(),
+            prefs: self.app_prefs.clone(),
+        };
+        if let Some(session_id) = self.chat_id() {
+            saved.drafts.insert(session_id, self.draft.text.clone());
+        }
+        saved.drafts.retain(|_, text| !text.is_empty());
+        saved
+    }
+
+    pub(in crate::ui) fn save(&self) {
+        if !self.persists {
+            return;
+        }
+        self.ask(Request::Save(self.saved_snapshot()));
+    }
+}

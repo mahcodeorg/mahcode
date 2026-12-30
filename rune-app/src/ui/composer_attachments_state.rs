@@ -46,7 +46,7 @@ impl State {
 
     pub fn can_attach(&self) -> bool {
         self.chat_id()
-            .is_some_and(|id| !self.session_private(&id) && !self.is_child_session(&id))
+            .is_some_and(|id| !self.session_private(&id) && !self.input_blocked(&id))
     }
 
     pub fn attachments_of(&self, session_id: &str) -> &[ComposerAttachment] {

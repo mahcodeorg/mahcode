@@ -181,11 +181,18 @@ impl State {
             }
             Reply::BotDeleted { bot_id, result } => {
                 if result.is_ok() {
-                    self.bots.retain(|b| b.id != bot_id);
+                    let gone = self
+                        .bots
+                        .iter()
+                        .find(|b| b.id == bot_id)
+                        .map(|b| b.session_id.clone());
                     if self.selected.as_deref() == Some(&bot_id) {
-                        self.selected = None;
-                        self.managed = None;
+                        self.deselect();
                     }
+                    if let Some(session_id) = gone {
+                        self.drafts.remove(&session_id);
+                    }
+                    self.bots.retain(|b| b.id != bot_id);
                 }
                 let Some(ses) = self.preferences.session.as_mut() else {
                     return;

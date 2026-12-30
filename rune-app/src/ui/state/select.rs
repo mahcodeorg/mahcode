@@ -80,6 +80,16 @@ impl State {
         let Some(private) = self.overview.store.session(session_id).map(|s| s.private) else {
             return;
         };
+        self.open_managed_as(session_id, private);
+    }
+
+    /// Opens a session the sessions list does not hold (yet). It shows no composer and loads
+    /// nothing, as for a private chat, until the list arrives.
+    pub fn open_unlisted(&mut self, session_id: &str) {
+        self.open_managed_as(session_id, true);
+    }
+
+    fn open_managed_as(&mut self, session_id: &str, private: bool) {
         self.automations.open = false;
         let switching = self.chat_id().as_deref() != Some(session_id);
         if switching {
@@ -107,6 +117,42 @@ impl State {
             self.load_processes(session_id);
         }
         self.watch();
+    }
+
+    /// Opens again the session that was open over the chat before a reconnect, once the
+    /// sessions list holds it. `ask` fetches the list when it does not yet.
+    pub(in crate::ui) fn reopen_managed_session(&mut self, ask: bool) {
+        let Some(id) = self.reopen_managed.clone() else {
+            return;
+        };
+        if self.overview.store.session(&id).is_some() {
+            self.reopen_managed = None;
+            self.open_managed(&id);
+        } else if ask {
+            self.request(crate::model::overview::api::Want::Sessions);
+        }
+    }
+
+    /// A session was deleted: nothing of it is kept, neither its draft nor its files nor
+    /// anything still waiting to be sent. Call after the chat has been left, so leaving does not
+    /// park its draft again.
+    pub(in crate::ui) fn forget_session(&mut self, session_id: &str) {
+        self.drafts.remove(session_id);
+        self.pending_send.remove(session_id);
+        self.outbox.items.retain(|m| m.session_id != session_id);
+        if let Some(entry) = self.attachments.remove(session_id) {
+            for item in entry.items {
+                self.composer_thumbs.evict(&item.id);
+                if let Some(tx) = &self.upload_tx {
+                    let _ = tx.send(crate::model::uploads::UploadCommand::Cancel {
+                        session_id: session_id.to_owned(),
+                        attachment_id: item.id,
+                        upload_id: item.upload_id,
+                    });
+                }
+            }
+        }
+        self.save();
     }
 
     /// Back to the bot.
@@ -173,6 +219,7 @@ impl State {
         self.swap_draft(None);
         self.selected = None;
         self.managed = None;
+        self.composer_dragging = false;
         self.diff_ui.clear();
         self.rail.reset();
         self.watch();

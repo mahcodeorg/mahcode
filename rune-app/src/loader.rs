@@ -59,6 +59,7 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
         } => Reply::ModelSet {
             result: source.set_model(&session_id, &model, strategy),
             session_id,
+            model,
             previous,
             strategy,
         },

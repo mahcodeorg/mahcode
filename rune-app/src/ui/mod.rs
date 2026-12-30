@@ -17,6 +17,7 @@ mod send;
 pub mod servers;
 pub mod sidebar;
 mod state;
+pub(crate) use state::Role;
 pub mod time;
 pub mod transcript;
 pub mod viewer;
@@ -328,7 +329,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.picker.open
         && let Some(chat_id) = s.chat_id()
         && !s.session_private(&chat_id)
-        && !s.is_child_session(&chat_id)
+        && !s.input_blocked(&chat_id)
     {
         // The picker is as wide as the message box it hangs from.
         let mut chat_width = width;

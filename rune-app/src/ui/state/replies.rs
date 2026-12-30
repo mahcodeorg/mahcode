@@ -124,6 +124,7 @@ impl State {
                 {
                     self.select(&id);
                 }
+                self.reopen_managed_session(true);
                 self.settle_running();
                 self.send_queued();
             }
@@ -239,10 +240,11 @@ impl State {
             Reply::FavoritesSet { previous, result } => self.favorites_saved(previous, result),
             Reply::ModelSet {
                 session_id,
+                model,
                 previous,
                 strategy,
                 result,
-            } => self.model_set(&session_id, previous, strategy, result),
+            } => self.model_set(&session_id, &model, previous, strategy, result),
             Reply::Preview {
                 session_id,
                 message_id,

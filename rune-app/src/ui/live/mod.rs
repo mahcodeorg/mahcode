@@ -401,6 +401,11 @@ impl State {
                     bot.summarizing &= running;
                     after.bots = true;
                 }
+                if let Some(session) = self.overview.store.session_mut(&session_id) {
+                    session.status = status.clone();
+                    session.compacting &= running;
+                    session.summarizing &= running;
+                }
                 if !running {
                     self.mark_read_if_open(&session_id);
                 }
@@ -521,6 +526,9 @@ impl State {
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.summarizing = true;
                 }
+                if let Some(session) = self.overview.store.session_mut(&session_id) {
+                    session.summarizing = true;
+                }
             }
             Event::SessionMigrationFinished { session_id } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
@@ -530,6 +538,9 @@ impl State {
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.summarizing = false;
                     after.bots = true;
+                }
+                if let Some(session) = self.overview.store.session_mut(&session_id) {
+                    session.summarizing = false;
                 }
                 if self.chats.contains_key(&session_id) {
                     after.reload.insert(session_id);

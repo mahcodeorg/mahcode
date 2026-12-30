@@ -5,6 +5,7 @@ use std::rc::Rc;
 use chrono::Utc;
 use rune::{El, col, row};
 
+use super::super::Role;
 use super::super::kit::{self, Look, Theme, Tone, icons, space};
 use super::super::{State, chat, composer};
 use super::Place;
@@ -75,20 +76,7 @@ pub fn view(
     let mut actions = Vec::new();
     if let Some(x) = session.filter(|_| mine) {
         let id = x.id.clone();
-        if x.running() {
-            let mut stop = kit::small_button(
-                theme,
-                "session-stop",
-                Some(&icons::STOP),
-                "Stop",
-                Look::Quiet,
-                move |s: &mut State| s.stop_session(&id),
-            );
-            if s.overview.stopping.contains(&x.id) {
-                stop = stop.disabled(true).opacity(0.45);
-            }
-            actions.push(stop);
-        } else {
+        if !x.running() {
             actions.push(kit::small_button(
                 theme,
                 "session-delete",
@@ -130,7 +118,7 @@ pub fn view(
         )));
     }
     let private = session.is_some_and(|x| x.private);
-    let is_child = session.is_some_and(|x| x.parent_session_id.is_some());
+    let role = s.session_role(id);
     let summarizing = session.is_some_and(|x| x.summarizing);
     let has_attention = session.is_some_and(|x| x.attention().is_some());
     under = under.child(
@@ -165,7 +153,7 @@ pub fn view(
         reduced_motion,
     ));
     if !private {
-        if is_child {
+        if role == Some(Role::Child) {
             under = under.child(
                 row()
                     .key("session-child-view-only")
@@ -180,7 +168,14 @@ pub fn view(
                         theme.faint,
                     )),
             );
-        } else {
+        } else if role.is_some() {
+            under = under.children(super::super::waiting_banner::view(
+                s,
+                id,
+                theme,
+                narrow,
+                reduced_motion,
+            ));
             under = under.child(
                 composer::view(
                     s,

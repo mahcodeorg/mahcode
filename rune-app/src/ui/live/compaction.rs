@@ -98,6 +98,9 @@ impl State {
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.compacting = true;
                 }
+                if let Some(session) = self.overview.store.session_mut(&session_id) {
+                    session.compacting = true;
+                }
             }
             Event::CompactionCompleted {
                 session_id,
@@ -140,6 +143,9 @@ impl State {
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.compacting = false;
                     after.bots = true;
+                }
+                if let Some(session) = self.overview.store.session_mut(&session_id) {
+                    session.compacting = false;
                 }
                 if self.chats.contains_key(&session_id) {
                     after.reload.insert(session_id);

@@ -262,6 +262,7 @@ fn a_long_chat_asks_first_and_sends_after_the_answer() {
     confirm(&mut state);
     state.apply(Reply::ModelSet {
         session_id: "s1".into(),
+        model: "lantern/ember".into(),
         previous: None,
         strategy: Some("as_is"),
         result: Ok(()),
@@ -293,6 +294,7 @@ fn a_refused_choice_goes_back_and_says_so() {
     };
     state.apply(Reply::ModelSet {
         session_id: "s1".into(),
+        model: "lantern/ember".into(),
         previous,
         strategy: None,
         result: Err("no".into()),

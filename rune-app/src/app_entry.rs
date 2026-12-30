@@ -20,6 +20,7 @@ struct Options {
     servers_path: Option<PathBuf>,
     token_vault: Arc<dyn TokenVault>,
     bot: Option<String>,
+    open_session: Option<String>,
     settings: bool,
     settings_section: Option<SettingsSection>,
 }
@@ -111,6 +112,7 @@ fn options(args: &[String], env_url: Option<String>, headless: bool) -> Options 
         servers_path,
         token_vault,
         bot: value("--bot"),
+        open_session: value("--open-session"),
         settings: settings_section.is_some() || args.iter().any(|a| a == "--settings"),
         settings_section,
     }
@@ -156,6 +158,7 @@ pub fn run() {
         servers_path,
         token_vault,
         bot,
+        open_session,
         settings,
         settings_section,
     } = options(args, std::env::var("MAHCODE_URL").ok(), headless);
@@ -228,6 +231,7 @@ pub fn run() {
         0,
         StartOptions {
             bot,
+            open_session,
             settings,
             settings_section,
             headless,

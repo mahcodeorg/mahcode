@@ -17,7 +17,7 @@ impl State {
         let has_attachments = !self.attachments_of(&session_id).is_empty();
         if (text.is_empty() && !has_attachments)
             || self.session_private(&session_id)
-            || self.is_child_session(&session_id)
+            || self.input_blocked(&session_id)
             || asking
             || self.has_preparing_attachments(&session_id)
         {
@@ -152,7 +152,7 @@ impl State {
         let Some(session_id) = self.chat_id() else {
             return;
         };
-        if self.is_child_session(&session_id) {
+        if self.input_blocked(&session_id) {
             return;
         }
         let mine = self.outbox.take(id).map(|m| m.text);
@@ -186,7 +186,7 @@ impl State {
         let Some(session_id) = self.chat_id() else {
             return;
         };
-        if self.is_child_session(&session_id) {
+        if self.input_blocked(&session_id) {
             return;
         }
         let mine = self.outbox.take(id).is_some();
@@ -212,7 +212,7 @@ impl State {
     /// Interrupts the running work so a waiting message is taken at once.
     pub fn force_send(&mut self, id: &str) {
         if let (Some(session_id), Some(link)) = (self.chat_id(), &self.link)
-            && !self.is_child_session(&session_id)
+            && !self.input_blocked(&session_id)
         {
             link(Command::ForceSteer {
                 session_id,
@@ -244,7 +244,7 @@ impl State {
         let Some(session_id) = self.chat_id() else {
             return;
         };
-        if self.is_child_session(&session_id) {
+        if self.input_blocked(&session_id) {
             return;
         }
         let (Some(link), true) = (&self.link, self.online) else {

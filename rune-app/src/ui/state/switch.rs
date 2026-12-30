@@ -115,7 +115,7 @@ impl State {
         {
             let _ = store::save(path, &snapshot);
         }
-        let (mut attachments, mut reopen) = (HashMap::new(), None);
+        let (mut attachments, mut reopen, mut reopen_managed) = (HashMap::new(), None, None);
         if stay {
             attachments = std::mem::take(&mut self.attachments);
             for item in attachments.values_mut().flat_map(|a| &mut a.items) {
@@ -125,6 +125,7 @@ impl State {
                     item.upload_id = None;
                 }
             }
+            reopen_managed = self.managed.take().or_else(|| self.reopen_managed.take());
             reopen = self.selected.take().or_else(|| self.reopen.take());
         }
         // End the old connection before replacing channels or clearing state.
@@ -137,6 +138,7 @@ impl State {
         self.reset_for_server(server.name.clone());
         self.attachments = attachments;
         self.reopen = reopen;
+        self.reopen_managed = reopen_managed;
         if stay {
             self.restore(snapshot);
         }
@@ -204,6 +206,7 @@ impl State {
         self.attachments.clear();
         self.composer_dragging = false;
         self.pending_send.clear();
+        self.reopen_managed = None;
         self.upload_tx = None;
         self.draft = TextEdit::default();
         self.composer_focused = false;

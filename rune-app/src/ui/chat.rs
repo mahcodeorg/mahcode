@@ -342,7 +342,13 @@ pub fn view(
             narrow,
             reduced_motion,
         ))
-        .children(waiting_banner::view(s, bot, theme, narrow, reduced_motion))
+        .children(waiting_banner::view(
+            s,
+            &bot.session_id,
+            theme,
+            narrow,
+            reduced_motion,
+        ))
         .child(composer::view(s, composer::Target::from_bot(bot), theme, narrow).key("composer"));
     drop_target(
         col()

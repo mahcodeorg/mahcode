@@ -102,7 +102,7 @@ impl State {
         let Some(id) = self.chat_id() else {
             return;
         };
-        if self.session_private(&id) || self.is_child_session(&id) {
+        if self.session_private(&id) || self.input_blocked(&id) {
             return;
         }
         // What is pinned and signed in may have changed elsewhere.
@@ -117,7 +117,7 @@ impl State {
         let Some(session_id) = self.chat_id() else {
             return;
         };
-        if self.is_child_session(&session_id) {
+        if self.input_blocked(&session_id) {
             return;
         }
         let previous = if self.managed.is_some() {
@@ -153,6 +153,7 @@ impl State {
     pub(super) fn model_set(
         &mut self,
         session_id: &str,
+        model: &str,
         previous: Option<String>,
         strategy: Option<&'static str>,
         result: Result<(), String>,
@@ -169,9 +170,14 @@ impl State {
                 }
             }
             (Err(error), None) => {
+                // A later pick owns the value now: only undo what this request set.
                 if let Some(bot) = self.bots.iter_mut().find(|b| b.session_id == session_id) {
-                    bot.selected_model = previous;
-                } else if let Some(session) = self.overview.store.session_mut(session_id) {
+                    if bot.selected_model.as_deref() == Some(model) {
+                        bot.selected_model = previous;
+                    }
+                } else if let Some(session) = self.overview.store.session_mut(session_id)
+                    && session.selected_model.as_deref() == Some(model)
+                {
                     session.selected_model = previous;
                 }
                 if let Some(chat) = self.chats.get_mut(session_id) {

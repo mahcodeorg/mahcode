@@ -13,8 +13,10 @@ mod order;
 mod pairing;
 mod rebuild;
 mod replies;
+mod saved;
 mod select;
 mod servers;
+mod session_info;
 mod settings_actions;
 mod switch;
 
@@ -23,6 +25,7 @@ pub use servers::{
     AddServerOutcome, RELAY_NOT_REMEMBERED, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED,
     TokenEdit, UpdateServerOutcome, token_read_error,
 };
+pub(crate) use session_info::Role;
 pub use switch::SwitchOutcome;
 
 use super::composer_attachments::{ComposerThumbStore, PendingSend};
@@ -159,6 +162,8 @@ pub enum Reply {
     },
     ModelSet {
         session_id: String,
+        /// The model that was asked for: a failure only rolls back while it is still the value.
+        model: String,
         previous: Option<String>,
         strategy: Option<&'static str>,
         result: Result<(), String>,
@@ -345,6 +350,8 @@ pub struct State {
     pub confirm_switch: Option<(String, usize)>,
     /// The bot to open again once the bots are back after a reconnect.
     pub(super) reopen: Option<String>,
+    /// The managed session that was open over it, to open again once its list is back.
+    pub(super) reopen_managed: Option<String>,
     /// Server id whose remembered token is currently being loaded off the UI thread.
     pub connecting_to: Option<String>,
     /// Active relay pairing flow (survives `reset_for_server` so `Success` stays visible).
@@ -427,6 +434,7 @@ impl State {
             server_error: None,
             confirm_switch: None,
             reopen: None,
+            reopen_managed: None,
             connecting_to: None,
             pairing: None,
             connect_seq: 0,
@@ -484,61 +492,8 @@ impl State {
         self.bots.iter().find(|b| b.id == id)
     }
 
-    /// The selected bot's own session: where its draft, sending and Stop go.
-    pub fn own_session_id(&self) -> Option<String> {
-        self.bot().map(|b| b.session_id.clone())
-    }
-
-    /// The session whose transcript is in front.
-    pub fn chat_id(&self) -> Option<String> {
-        self.managed.clone().or_else(|| self.own_session_id())
-    }
-
-    pub fn running(&self, session_id: &str) -> bool {
-        is_running(session_id, &self.bots, &self.outbox, &self.overview.store)
-    }
-
     pub fn chat(&self) -> Option<&Chat> {
         self.chats.get(&self.chat_id()?)
-    }
-
-    pub(crate) fn session_private(&self, session_id: &str) -> bool {
-        self.bots
-            .iter()
-            .find(|b| b.session_id == session_id)
-            .map_or_else(
-                || {
-                    self.overview
-                        .store
-                        .session(session_id)
-                        .is_some_and(|s| s.private)
-                },
-                |b| b.private,
-            )
-    }
-
-    pub(crate) fn is_child_session(&self, session_id: &str) -> bool {
-        self.overview
-            .store
-            .session(session_id)
-            .is_some_and(|s| s.parent_session_id.is_some())
-    }
-
-    pub(crate) fn session_model_ref(&self, session_id: &str) -> Option<&str> {
-        self.bots
-            .iter()
-            .find(|b| b.session_id == session_id)
-            .and_then(|b| b.selected_model.as_deref())
-            .or_else(|| {
-                self.overview
-                    .store
-                    .session(session_id)
-                    .and_then(|s| s.selected_model.as_deref())
-            })
-    }
-
-    pub(crate) fn session_model(&self, session_id: &str) -> Option<String> {
-        self.session_model_ref(session_id).map(str::to_owned)
     }
 
     pub fn retry(&mut self) {
@@ -547,33 +502,5 @@ impl State {
         self.ask(Request::Health);
         self.ask(Request::BotOrder);
         self.ask(Request::Models);
-    }
-
-    pub fn restore(&mut self, saved: Saved) {
-        self.drafts = saved.drafts.into_iter().collect();
-        self.outbox.items = saved.outbox;
-        self.app_prefs = saved.prefs;
-        self.dark = self.app_prefs.theme.as_dark();
-        super::app_settings::panels::sync_right_panel(&self.app_prefs, &mut self.overview);
-    }
-
-    pub(super) fn saved_snapshot(&self) -> Saved {
-        let mut saved = Saved {
-            drafts: self.drafts.clone().into_iter().collect(),
-            outbox: self.outbox.items.clone(),
-            prefs: self.app_prefs.clone(),
-        };
-        if let Some(session_id) = self.chat_id() {
-            saved.drafts.insert(session_id, self.draft.text.clone());
-        }
-        saved.drafts.retain(|_, text| !text.is_empty());
-        saved
-    }
-
-    pub(super) fn save(&self) {
-        if !self.persists {
-            return;
-        }
-        self.ask(Request::Save(self.saved_snapshot()));
     }
 }
