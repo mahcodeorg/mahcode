@@ -126,7 +126,7 @@ fn the_daemon_decides_whether_it_opens() {
             ..facts()
         },
     );
-    assert!(!h.rt.state.onboarding.open && h.rt.state.onboarding.supported);
+    assert!(!h.rt.state.onboarding.open);
     assert!(marks(&server).is_empty());
     assert!(server.calls("GET /api/onboarding/setup").is_empty());
 
@@ -139,7 +139,7 @@ fn the_daemon_decides_whether_it_opens() {
     );
     h.rt.update(|s, _| s.retry());
     h.serve();
-    assert!(!h.rt.state.onboarding.open && !h.rt.state.onboarding.supported);
+    assert!(!h.rt.state.onboarding.open);
     assert_eq!(server.calls("GET /api/onboarding").len(), 1, "asked once");
 }
 

@@ -79,6 +79,8 @@ mod message_entrance;
 mod message_entrance_path;
 #[path = "../model_switch_icons.rs"]
 mod model_switch_icons;
+#[path = "../onboarding_auth.rs"]
+mod onboarding_auth;
 #[path = "../onboarding_bot.rs"]
 mod onboarding_bot;
 #[path = "../onboarding_flow.rs"]

@@ -66,8 +66,6 @@ pub struct Onboarding {
     epoch: u64,
     /// The daemon was asked whether to open, on this connection.
     asked: bool,
-    /// The daemon has the guide's routes.
-    pub supported: bool,
     pub open: bool,
     /// Where this server's draft is kept; `None` keeps it in memory only.
     pub draft_path: Option<PathBuf>,
@@ -82,6 +80,8 @@ pub struct Onboarding {
     looks: u8,
     look_at: Option<f64>,
     pub jobs: HashMap<CliEngine, Job>,
+    /// Takes what a code box without a job would type; never read.
+    stray_code: rune::TextEdit,
     /// Chosen once the models were read again after a sign-in.
     connected_pick: Option<ChoiceId>,
     /// Which copy button says "Copied", and until when.
@@ -363,6 +363,15 @@ pub fn view(
     if let Some(browser) = &o.browser {
         root = root.child(folders::view(theme, browser, narrow, reduced_motion));
     }
+    // The sign-in notice's "Update token" and "Pair again" open these.
+    root = root.children(super::servers::overlays(
+        s,
+        theme,
+        width,
+        height,
+        narrow,
+        reduced_motion,
+    ));
     if let Some(toast) = &s.toast {
         root = root.child(kit::toast_layer(theme, toast, |st: &mut State| {
             st.dismiss_toast();

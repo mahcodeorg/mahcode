@@ -174,8 +174,8 @@ fn steps(
 fn code_edit(s: &mut State, engine: CliEngine) -> &mut TextEdit {
     match s.onboarding.jobs.get_mut(&engine) {
         Some(job) => &mut job.code,
-        // The job is gone only when the box is too.
-        None => &mut s.draft,
+        // The job is gone only when the box is too. A code never goes anywhere else.
+        None => &mut s.onboarding.stray_code,
     }
 }
 

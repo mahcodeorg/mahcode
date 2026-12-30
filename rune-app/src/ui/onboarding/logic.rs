@@ -189,7 +189,6 @@ impl State {
         if let Reply::Progress(result) = answered.reply {
             match result {
                 Ok(progress) => {
-                    self.onboarding.supported = true;
                     if progress.show && !self.onboarding.open {
                         self.open_setup();
                         self.setup_send(Command::Mark(Mark::Started));
