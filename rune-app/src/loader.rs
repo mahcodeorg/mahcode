@@ -48,6 +48,23 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             bot_id,
         },
         Request::Models => Reply::Models(source.models()),
+        Request::CreateSession {
+            key,
+            token,
+            target,
+            model,
+            existing,
+        } => Reply::SessionCreated {
+            result: crate::model::create::api::create_session(
+                source,
+                &target,
+                model.as_deref(),
+                existing.as_deref(),
+            )
+            .map(Box::new),
+            key,
+            token,
+        },
         Request::Favorites => Reply::Favorites(source.favorites()),
         Request::Engines => Reply::Engines(source.engines()),
         Request::SetFavorites { ids, previous } => Reply::FavoritesSet {

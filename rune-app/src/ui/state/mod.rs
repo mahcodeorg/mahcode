@@ -169,6 +169,14 @@ pub enum Request {
         workspace_id: String,
         seq: u64,
     },
+    /// Makes a draft's session, or finishes the one an earlier try made.
+    CreateSession {
+        key: String,
+        token: u64,
+        target: crate::model::create::Target,
+        model: Option<String>,
+        existing: Option<String>,
+    },
     SaveWorkspaceLayout {
         workspace_id: String,
         seq: u64,
@@ -288,6 +296,14 @@ pub enum Reply {
         workspace_id: String,
         seq: u64,
         result: Result<crate::model::layout::LayoutDocument, String>,
+    },
+    SessionCreated {
+        key: String,
+        token: u64,
+        result: Result<
+            Box<crate::model::overview::types::Session>,
+            crate::model::create::api::SessionFailure,
+        >,
     },
     WorkspaceLayoutSaved {
         workspace_id: String,
@@ -431,6 +447,10 @@ pub struct State {
     /// Unsent text of the other chats, by session id.
     pub drafts: HashMap<String, String>,
     pub outbox: Outbox,
+    /// Sessions that do not exist yet.
+    pub new_sessions: super::draft::NewSessions,
+    /// The model last picked on this server, which a new session starts with.
+    pub last_model: Option<String>,
     /// The live connection is up.
     pub online: bool,
     /// It was up and broke, or never came up.
@@ -554,6 +574,8 @@ impl State {
             composer_focused: false,
             drafts: HashMap::new(),
             outbox: Outbox::default(),
+            new_sessions: Default::default(),
+            last_model: None,
             online: false,
             lost: false,
             auth: AuthState::Ok,

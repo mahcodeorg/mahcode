@@ -9,6 +9,8 @@ pub enum ActivePage {
     Chat,
     Automations,
     Memories,
+    /// The draft of a session that does not exist yet.
+    NewSession,
 }
 
 impl State {

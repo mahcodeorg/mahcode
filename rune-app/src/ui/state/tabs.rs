@@ -113,6 +113,7 @@ impl State {
 
     /// Opens a session in the preview slot without overwriting any pinned tab.
     pub fn open_session_in_preview(&mut self, session_id: &str) {
+        self.close_draft();
         if let Some(bot) = self.bots.iter().find(|b| b.session_id == session_id) {
             let bot_id = bot.id.clone();
             self.select(&bot_id);
@@ -250,6 +251,7 @@ impl State {
     }
 
     pub fn activate_layout_tab(&mut self, group_id: &str, tab_id: &str) {
+        self.close_draft();
         let prev_sid = self.chat_id();
         let Some(layout) = self.layout.take() else {
             return;
@@ -389,6 +391,7 @@ impl State {
     /// Removes any pinned tab and layout tab referencing a deleted session.
     /// `remote == true` (live WS event) closes locally without writing back to the server.
     pub(in crate::ui) fn on_session_deleted(&mut self, session_id: &str, remote: bool) {
+        self.forget_new_session(session_id);
         if self.reopen_managed.as_deref() == Some(session_id) {
             self.reopen_managed = None;
         }
@@ -457,6 +460,20 @@ impl State {
     }
 
     pub(in crate::ui) fn handle_tab_shortcut(&mut self, key: &Key, mods: Mods) -> bool {
+        if self.active_page == crate::ui::ActivePage::NewSession {
+            // Over a draft, close leaves the draft; any other tab key leaves it on its way.
+            let close = (mods.cmd || mods.ctrl)
+                && !mods.alt
+                && !mods.shift
+                && matches!(key, Key::Text(s) if s.eq_ignore_ascii_case("w"));
+            let other = matches!(key, Key::Tab) && mods.ctrl && !mods.cmd && !mods.alt;
+            if close || other {
+                self.close_draft();
+            }
+            if close {
+                return true;
+            }
+        }
         if matches!(key, Key::Tab) && mods.ctrl && !mods.cmd && !mods.alt {
             self.cycle_tab(if mods.shift { -1 } else { 1 });
             return true;

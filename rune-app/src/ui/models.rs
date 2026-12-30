@@ -23,7 +23,11 @@ pub(super) fn picker_data<'a>(s: &'a State, value: Option<&'a str>) -> picker::D
 }
 
 fn open_data(s: &State) -> picker::Data<'_> {
-    let value = s.chat_id().and_then(|id| s.session_model_ref(&id));
+    let value = if s.new_session_target().is_some() {
+        s.draft_model_ref()
+    } else {
+        s.chat_id().and_then(|id| s.session_model_ref(&id))
+    };
     picker_data(s, value)
 }
 
@@ -99,11 +103,13 @@ pub(super) fn switch_card(switch: &Switch, theme: &Theme) -> El {
 
 impl State {
     pub fn open_picker(&mut self, tx: &mut Tx) {
-        let Some(id) = self.chat_id() else {
-            return;
-        };
-        if self.session_private(&id) || self.input_blocked(&id) {
-            return;
+        if self.new_session_target().is_none() {
+            let Some(id) = self.chat_id() else {
+                return;
+            };
+            if self.session_private(&id) || self.input_blocked(&id) {
+                return;
+            }
         }
         // What is pinned and signed in may have changed elsewhere.
         self.ask(Request::Favorites);
@@ -114,6 +120,10 @@ impl State {
     /// Saves the choice at once, as the web does.
     /// In a managed/standalone session, changes THAT session's model, never the bot's.
     pub fn change_model(&mut self, model: String) {
+        if self.new_session_target().is_some() {
+            self.pick_draft_model(model);
+            return;
+        }
         let Some(session_id) = self.chat_id() else {
             return;
         };
@@ -143,6 +153,8 @@ impl State {
         if let Some(bot_id) = bot_changed {
             self.quota_model_changed(&bot_id, previous.as_deref());
         }
+        self.last_model = Some(model.clone());
+        self.save();
         // A question about the model just left no longer applies.
         self.cancel_switch();
         self.ask(Request::SetModel {

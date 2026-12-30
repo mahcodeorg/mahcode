@@ -87,6 +87,12 @@ mod message_entrance;
 mod message_entrance_path;
 #[path = "../model_switch_icons.rs"]
 mod model_switch_icons;
+#[path = "../new_session_draft.rs"]
+mod new_session_draft;
+#[path = "../new_session_failures.rs"]
+mod new_session_failures;
+#[path = "../new_session_files.rs"]
+mod new_session_files;
 #[path = "../onboarding_auth.rs"]
 mod onboarding_auth;
 #[path = "../onboarding_bot.rs"]

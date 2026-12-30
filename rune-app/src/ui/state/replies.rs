@@ -150,6 +150,9 @@ impl State {
 
     pub fn apply(&mut self, reply: Reply) {
         match reply {
+            Reply::SessionCreated { key, token, result } => {
+                self.session_created(key, token, result, None);
+            }
             Reply::BotsFetched(started, result) => {
                 if let Ok(bots) = &result {
                     for bot in bots {
