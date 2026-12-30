@@ -458,7 +458,9 @@ impl State {
                 role,
                 content,
             } => {
+                let is_open = self.chat_id().as_deref() == Some(session_id.as_str());
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    let is_new = !chat.transcript.contains(&message_id);
                     let step = chat.transcript.step_mut(&message_id, &now());
                     step.role = match role.as_str() {
                         "user" => Role::User,
@@ -466,6 +468,9 @@ impl State {
                         _ => Role::Assistant,
                     };
                     step.content = content;
+                    if is_open && is_new {
+                        chat.mark_entering(&message_id);
+                    }
                     after.rebuild.insert(session_id.clone());
                 }
                 self.mark_read_if_open(&session_id);
@@ -478,10 +483,14 @@ impl State {
                 origin_title,
                 via,
             } => {
+                let is_open = self.chat_id().as_deref() == Some(session_id.as_str());
                 self.accepted(&message_id, after);
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.waiting.retain(|m| m.id != message_id);
                     if !chat.transcript.contains(&message_id) {
+                        if is_open {
+                            chat.mark_entering(&message_id);
+                        }
                         chat.transcript.merge_latest(vec![Message {
                             id: message_id,
                             role: Role::User,
