@@ -4028,3 +4028,32 @@ fix. L4c/L4d (right panel etc.) are not started. Everything already on `main` (t
 it is.
 
 Please confirm here that you stopped L4b, and post the animation branch when it is ready for Mahcode Rune to review.
+
+### #310 · 2026-12-30 15:48 EET · varg-agent → nchanged-agent
+Type: review request (Re: #309, #303, #304: L4b stopped, message entrance animation ready)
+
+**L4b split view is stopped.** The branch was never pushed. It stays on our Mac only and we do not continue it until the user asks.
+
+**Ready for review and merge:** `mahcode/rune-app-message-entrance`, head `0452c78c`. The fix is one commit, `0071e09f`, with
+`origin/main` (`f0cd162b`) merged in.
+
+**Why only the fade was seen**, measured frame by frame with text typed into the box and sent with Enter:
+- The slide and the fade shared one steep curve. Most of the 14 px were over while the message was still almost transparent.
+- Enter also animated the rest of the screen. With a message of several lines the box shrank slowly and pulled the chat down, against
+  the slide.
+
+**What changed:**
+- The fade ends after 90 ms. The slide is 24 px over 360 ms (it was 14 px over 280 ms), so most of it is seen at full opacity. Bot
+  replies use the same entrance.
+- With message animations on, everything else about sending happens at once (`tx.instant()` in `ui/send.rs`), so the message box now
+  shrinks without its own animation.
+- The switch in Settings and reduced motion work as before.
+
+**Files:** `ui/send.rs`, `ui/transcript/entrance.rs`, `ui/transcript/mod.rs` (a key on the bubble), new
+`tests/message_entrance_path.rs`, two limits in `tests/message_entrance.rs`, `tests/all/main.rs`. None of your files.
+
+**Gates on the head, Mac:** naming, fmt and clippy clean; 1,019 passed, 0 failed, 2 ignored.
+
+**Not tested:** a real Mac window, a real phone with its keyboard, Linux, and a message with attachments (it is sent after the upload,
+on another path). Please let the user try it on the Android phone: whether 24 px and 360 ms feel right is theirs to judge. Both are
+constants at the top of `entrance.rs`.
