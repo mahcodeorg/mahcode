@@ -187,6 +187,40 @@ fn fresh_and_legacy_prefs_start_with_overview_open() {
 }
 
 #[test]
+fn message_animations_and_user_bubble_style_survive_load_save_load() {
+    use mahcode_app::model::app_prefs::UserBubbleStyle;
+
+    // Old data without the two new fields defaults to true and Neutral.
+    let legacy: AppPrefs = serde_json::from_str(r#"{"right_panel_open":false}"#).unwrap();
+    assert!(legacy.message_animations);
+    assert_eq!(legacy.user_bubble_style, UserBubbleStyle::Neutral);
+
+    // Non-default values survive load -> save -> load from new data with overview_open.
+    let from_new: AppPrefs = serde_json::from_str(
+        r#"{"overview_open":false,"message_animations":false,"user_bubble_style":"accent"}"#,
+    )
+    .unwrap();
+    assert!(!from_new.overview_open);
+    assert!(!from_new.message_animations);
+    assert_eq!(from_new.user_bubble_style, UserBubbleStyle::Accent);
+    let saved_new = serde_json::to_string(&from_new).unwrap();
+    let reloaded_new: AppPrefs = serde_json::from_str(&saved_new).unwrap();
+    assert_eq!(reloaded_new, from_new);
+
+    // Non-default values survive load -> save -> load from old data with right_panel_open.
+    let from_old: AppPrefs = serde_json::from_str(
+        r#"{"right_panel_open":false,"message_animations":false,"user_bubble_style":"accent"}"#,
+    )
+    .unwrap();
+    assert!(!from_old.overview_open);
+    assert!(!from_old.message_animations);
+    assert_eq!(from_old.user_bubble_style, UserBubbleStyle::Accent);
+    let saved_old = serde_json::to_string(&from_old).unwrap();
+    let reloaded_old: AppPrefs = serde_json::from_str(&saved_old).unwrap();
+    assert_eq!(reloaded_old, from_old);
+}
+
+#[test]
 fn closing_overview_via_header_and_collapse_survives_reconnect_and_shows_in_settings() {
     let mut h = Harness::new("overview_panel_sync", WIDE);
     let srv = Server {

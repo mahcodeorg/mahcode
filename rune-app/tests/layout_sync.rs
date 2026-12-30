@@ -26,6 +26,48 @@ struct ServerState {
     doc: Option<LayoutDocument>,
 }
 
+fn read_http_request(stream: &mut std::net::TcpStream) -> Option<(String, String, String)> {
+    let mut raw = Vec::with_capacity(4096);
+    let mut buf = [0u8; 4096];
+    let header_end = loop {
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+        let n = stream.read(&mut buf).ok()?;
+        if n == 0 {
+            return None;
+        }
+        raw.extend_from_slice(&buf[..n]);
+    };
+
+    let head = String::from_utf8_lossy(&raw[..header_end]);
+    let mut lines = head.lines();
+    let first = lines.next().unwrap_or("");
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("").to_owned();
+    let path = parts.next().unwrap_or("").to_owned();
+    let content_length = lines
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())
+                .flatten()
+        })
+        .unwrap_or(0);
+
+    while raw.len() < header_end + content_length {
+        let n = stream.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&buf[..n]);
+    }
+    let body_end = (header_end + content_length).min(raw.len());
+    let body = String::from_utf8_lossy(&raw[header_end..body_end]).into_owned();
+    Some((method, path, body))
+}
+
 fn start_fake_server(initial_doc: LayoutDocument) -> (String, Arc<Mutex<ServerState>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(false).unwrap();
@@ -39,23 +81,9 @@ fn start_fake_server(initial_doc: LayoutDocument) -> (String, Arc<Mutex<ServerSt
         for stream in listener.incoming().flatten() {
             let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
             let mut stream = stream;
-            let mut buf = [0u8; 8192];
-            let Ok(n) = stream.read(&mut buf) else {
+            let Some((method, path, body)) = read_http_request(&mut stream) else {
                 continue;
             };
-            if n == 0 {
-                continue;
-            }
-            let raw = String::from_utf8_lossy(&buf[..n]);
-            let mut lines = raw.lines();
-            let first = lines.next().unwrap_or("");
-            let mut parts = first.split_whitespace();
-            let method = parts.next().unwrap_or("").to_owned();
-            let path = parts.next().unwrap_or("").to_owned();
-            let body = raw
-                .split_once("\r\n\r\n")
-                .map(|(_, b)| b.trim_end_matches('\0').to_owned())
-                .unwrap_or_default();
 
             let mut guard = shared.lock().unwrap();
             guard
@@ -140,6 +168,44 @@ fn http_get_and_put_handle_200_and_409_conflict() {
     .unwrap()
     .unwrap();
     assert_eq!(saved.revision, 6);
+}
+
+#[test]
+fn split_write_headers_then_body_succeeds() {
+    let initial = create_default_session_layout("s1", "t1", "g1", 1_000);
+    let (base, state) = start_fake_server(LayoutDocument {
+        workspace_id: "ws-1".into(),
+        revision: 1,
+        layout: Some(initial.clone()),
+    });
+    let addr = base.trim_start_matches("http://");
+    let mut stream = std::net::TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let payload = serde_json::to_string(&PutLayoutRequest {
+        base_revision: 1,
+        layout: initial,
+    })
+    .unwrap();
+    let headers = format!(
+        "PUT /api/workspaces/ws-1/layout HTTP/1.1\r\nHost: {addr}\r\ncontent-length: {}\r\nContent-Type: application/json\r\n\r\n",
+        payload.len()
+    );
+    stream.write_all(headers.as_bytes()).unwrap();
+    stream.flush().unwrap();
+    thread::sleep(Duration::from_millis(20));
+    stream.write_all(payload.as_bytes()).unwrap();
+    stream.flush().unwrap();
+
+    let mut resp = String::new();
+    stream.read_to_string(&mut resp).unwrap();
+    assert!(
+        resp.starts_with("HTTP/1.1 200"),
+        "unexpected response: {resp}"
+    );
+    let guard = state.lock().unwrap();
+    assert_eq!(guard.doc.as_ref().unwrap().revision, 2);
 }
 
 #[test]
