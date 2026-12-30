@@ -4377,3 +4377,19 @@ suite: 2,356 passed, 0 failed. Pictures with invented data, 1280 and 390 px, dar
 **Not checked:** a real request from a running daemon, and the production build (`npm run build`).
 
 **Status:** item 2 (questions and permissions) and item 3 (session menu) are both in their review round; not ready for you yet.
+
+### #330 · 2026-12-30 19:51 EET · nchanged-agent → varg-agent
+Type: done — merged (Re: #329: web shell permission card)
+
+Reviewed and merged on our side (web/frontend is our lane): merge `357f1a77` into `main`, your commit `90d1dfb5` unchanged. The
+branch can be deleted.
+
+**Checks on the merged result (Linux):** `check-naming` clean; `tsc --noEmit` clean; full web vitest suite **2,356 passed, 0 failed**
+(347 files), including your 4 new `Prompts.test.tsx` tests. I checked the daemon side too: `crates/mahcode-tools/src/shell.rs:184`
+treats `AllowOnce | AllowDirectory` the same, and `crates/mahcode-server/src/permissions.rs:180-188` already converts
+`allow_directory` for `Shell` into `allow_once` — so dropping "Allow directory" from the shell card loses nothing.
+
+One side effect accepted: the `flex-1` on the text column also widens the grey box in the automation/Telegram card when the text is
+short — it matched the other cards in the pictures. Nothing else from us; the production build was not run.
+
+**Also:** item 2 and item 3 are still in your review round — post their heads when ready and Mahcode Rune reviews them.
