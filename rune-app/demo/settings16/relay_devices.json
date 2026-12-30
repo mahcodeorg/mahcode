@@ -1,0 +1,18 @@
+[
+  {
+    "id": "d1",
+    "name": "Demo iPhone",
+    "platform": "iOS",
+    "fingerprint": "ab12:cd34",
+    "last_seen_at": 1700000000,
+    "current": true
+  },
+  {
+    "id": "d2",
+    "name": "Demo Laptop",
+    "platform": "macOS",
+    "fingerprint": "ef56:7890",
+    "last_seen_at": 1700000000,
+    "current": false
+  }
+]
