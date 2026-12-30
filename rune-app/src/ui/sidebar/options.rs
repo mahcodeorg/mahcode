@@ -1,13 +1,14 @@
 //! Popover menu for sidebar grouping, sorting, filtering, and visibility toggles.
 //! Matches `frontend/src/components/sidebar/SidebarOptionsMenu.tsx`.
 
-use rune::{Align, El, ScrollSpec, Tx, col, el, row, text};
+use rune::{Align, Color, El, ScrollSpec, Shadow, Side, Tx, col, row, text};
 
 use super::super::State;
-use super::super::kit::{self, Popover, Theme, focusable, icons, radius, size, space};
+use super::super::kit::{self, Theme, focusable, icons, radius, size, space};
 
 pub const MENU_KEY: &str = "sidebar-options-menu";
 pub const ANCHOR_KEY: &str = "sidebar-options-btn";
+const FOOTER_ANCHOR_KEY: &str = "sidebar-footer";
 const WIDTH: f32 = 240.0;
 
 const GROUP_BY: &[(&str, &str)] = &[
@@ -66,7 +67,7 @@ impl State {
 fn section_label(theme: &Theme, title: &str) -> El {
     row().w_full().px(space::S).pb(space::XS).child(
         text(title.to_uppercase())
-            .font(theme.text(size::MICRO, 600.0))
+            .font(theme.text(size::MICRO, 600.0).tracking(0.6))
             .color(theme.muted),
     )
 }
@@ -225,7 +226,7 @@ pub fn overlay(s: &State, theme: &Theme, _width: f32, height: f32) -> Option<El>
     let body = theme.kit.scroll_bar(
         col()
             .w_full()
-            .grow(1.0)
+            .max_h((height - 104.0).max(160.0))
             .min_h(0.0)
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -237,25 +238,27 @@ pub fn overlay(s: &State, theme: &Theme, _width: f32, height: f32) -> Option<El>
     );
 
     let card = col()
-        .w_full()
-        .h_full()
+        .key(MENU_KEY)
+        .w(WIDTH)
         .min_h(0.0)
+        .radius(radius::XL)
+        .fill(theme.panel)
+        .border(1.0, theme.border)
+        .role("dialog")
+        .box_shadow(Shadow {
+            x: 0.0,
+            y: 12.0,
+            blur: 36.0,
+            spread: 0.0,
+            color: Color::srgb(0x000000).alpha(if theme.dark { 0.55 } else { 0.18 }),
+            inset: false,
+        })
+        .modal_tx(true, |st: &mut State, tx: &mut Tx| {
+            st.close_sidebar_options(tx, true)
+        })
         .child(header)
         .child(body)
-        .child(el().h(0.0));
+        .anchored_fit(FOOTER_ANCHOR_KEY, Side::Top, Align::Start, space::XS);
 
-    let pop_h = (height - 64.0).clamp(240.0, 500.0);
-    Some(kit::popover(
-        theme,
-        Popover {
-            key: MENU_KEY,
-            anchor: ANCHOR_KEY,
-            sheet: false,
-            width: WIDTH,
-            height: pop_h,
-            align: Align::End,
-        },
-        |st: &mut State, tx: &mut Tx| st.close_sidebar_options(tx, true),
-        card,
-    ))
+    Some(card)
 }

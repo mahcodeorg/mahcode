@@ -42,7 +42,7 @@ fn nav_button(theme: &Theme, btn: NavBtn) -> El {
         } else {
             theme.fg.alpha(0.0)
         })
-        .hover_fill(theme.raised)
+        .hover_fill(theme.fg.alpha(0.10))
         .on_press(btn.on_press)
         .child(icons::view(
             btn.icon,
@@ -109,10 +109,10 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
         theme,
         NavBtn {
             key: OPTIONS_KEY,
-            icon: &icons::SLIDERS_HORIZONTAL,
+            icon: &icons::LIST_FILTER,
             label: "Sidebar options",
             word: false,
-            active: s.sidebar.options_open,
+            active: false,
             h: btn_h,
             on_press: State::toggle_sidebar_options,
         },
@@ -133,7 +133,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
     }
 
     let mut foot = rune::col()
-        .key("drawer-footer")
+        .key("sidebar-footer")
         .w_full()
         .shrink_by(0.0)
         .px(space::S)

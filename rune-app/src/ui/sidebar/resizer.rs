@@ -11,7 +11,6 @@ pub const SIDEBAR_MAX: f32 = 560.0;
 pub const SIDEBAR_DEFAULT: f32 = 336.0;
 pub const HANDLE_KEY: &str = "sidebar-resizer";
 const KEY_STEP: f32 = 16.0;
-const DOUBLE_CLICK_SECS: f64 = 0.35;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResizeDrag {
@@ -87,11 +86,9 @@ fn handle_drag(st: &mut State, drag: &mut Drag, tx: &mut Tx, width: f32, viewpor
                 start_width: width,
                 last_width: width,
             });
-            tx.live_only();
         }
         Phase::Move => {
-            let start = st.sidebar.resize_drag.map_or(width, |d| d.start_width);
-            let next = clamp_sidebar_width(start + (drag.x - drag.start_x), viewport);
+            let next = clamp_sidebar_width(width + (drag.x - drag.start_x), viewport);
             let prev = st.sidebar.resize_drag.map_or(width, |d| d.last_width);
             if (next - prev).abs() < 0.5 {
                 // Sub-pixel or clamped movement: skip relayout of the chat column.
@@ -101,11 +98,13 @@ fn handle_drag(st: &mut State, drag: &mut Drag, tx: &mut Tx, width: f32, viewpor
             st.set_sidebar_width(Some(next), false, viewport);
         }
         Phase::Up => {
-            let start = st.sidebar.resize_drag.map_or(width, |d| d.start_width);
+            let Some(drag_state) = st.sidebar.resize_drag else {
+                return;
+            };
             let next = if drag.cancelled() {
-                start
+                drag_state.start_width
             } else {
-                clamp_sidebar_width(start + (drag.x - drag.start_x), viewport)
+                drag_state.last_width
             };
             st.set_sidebar_width(Some(next), true, viewport);
         }
@@ -115,12 +114,18 @@ fn handle_drag(st: &mut State, drag: &mut Drag, tx: &mut Tx, width: f32, viewpor
 /// 8 px drag handle pinned to the right edge of `sidebar-column`.
 pub fn view(s: &State, theme: &Theme, width: f32, viewport: f32) -> El {
     let dragging = s.sidebar.resize_drag.is_some();
-    let line_color = if dragging {
+    let focused = s.sidebar.resizer_focused;
+    let line_color = if dragging || focused {
         theme.accent
     } else {
         Color::TRANSPARENT
     };
+    let mut line = el().w(1.0).h_full().fill(line_color);
+    if !dragging && !focused {
+        line = line.hover_fill(theme.accent.alpha(0.6));
+    }
     focusable(row(), theme)
+        .hover_group()
         .key(HANDLE_KEY)
         .pin(None, Some(0.0), Some(-4.0), Some(0.0))
         .w(8.0)
@@ -129,21 +134,14 @@ pub fn view(s: &State, theme: &Theme, width: f32, viewport: f32) -> El {
         .label("Resize sidebar")
         .help("Drag to resize · double-click to reset")
         .cursor(Cursor::ResizeColumn)
+        .on_focus_change(|st: &mut State, is_focused, _| {
+            st.sidebar.resizer_focused = is_focused;
+        })
         .on_drag(move |st: &mut State, drag: &mut Drag, tx: &mut Tx| {
             handle_drag(st, drag, tx, width, viewport);
         })
-        .on_press(move |st: &mut State, tx: &mut Tx| {
-            let now = tx.clock();
-            if st
-                .sidebar
-                .resize_last_click_at
-                .is_some_and(|prev| now - prev <= DOUBLE_CLICK_SECS)
-            {
-                st.sidebar.resize_last_click_at = None;
-                st.set_sidebar_width(None, true, viewport);
-            } else {
-                st.sidebar.resize_last_click_at = Some(now);
-            }
+        .on_double_press(move |st: &mut State| {
+            st.set_sidebar_width(None, true, viewport);
         })
         .on_key(move |st: &mut State, ev, _tx: &mut Tx| match ev.key {
             Key::Left => {
@@ -160,5 +158,5 @@ pub fn view(s: &State, theme: &Theme, width: f32, viewport: f32) -> El {
             }
             _ => false,
         })
-        .child(el().w(1.0).h_full().fill(line_color))
+        .child(line)
 }

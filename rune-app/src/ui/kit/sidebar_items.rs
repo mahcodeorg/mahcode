@@ -448,6 +448,7 @@ pub fn bot_row<M>(
     let mut line1 = row()
         .w_full()
         .min_w(0.0)
+        .h(18.0)
         .gap(space::S)
         .center_y()
         .child(names);
@@ -494,6 +495,8 @@ pub fn bot_row<M>(
         .key(format!("{key}-facts"))
         .w_full()
         .min_w(0.0)
+        .mt(2.0)
+        .h(16.0)
         .gap(5.0)
         .center_y()
         .child(facts);
@@ -510,16 +513,18 @@ pub fn bot_row<M>(
         line3 = line3.child(el().w(34.0).shrink_by(0.0));
     }
 
-    let mut bottom_left = col().w_full().min_w(0.0).gap(space::HAIR);
+    let mut bottom_left = col().w_full().min_w(0.0);
     if let Some(role) = data.role
         && !role.is_empty()
     {
         bottom_left = bottom_left.child(
-            text(role.to_owned())
-                .font(theme.text(size::SMALL, 400.0))
-                .color(theme.muted)
-                .truncate()
-                .w_full(),
+            row().w_full().min_w(0.0).h(16.0).center_y().child(
+                text(role.to_owned())
+                    .font(theme.text(size::SMALL, 400.0))
+                    .color(theme.muted)
+                    .truncate()
+                    .w_full(),
+            ),
         );
     }
     bottom_left = bottom_left.child(line3);
@@ -528,7 +533,6 @@ pub fn bot_row<M>(
         .key(format!("{key}-text"))
         .grow(1.0)
         .min_w(0.0)
-        .gap(space::HAIR)
         .child(line1)
         .child(bottom_left);
 

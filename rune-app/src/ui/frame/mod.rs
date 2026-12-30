@@ -6,7 +6,6 @@ pub mod drawer;
 pub mod footer;
 pub mod header_bar;
 pub mod phone_header;
-pub mod pinned_strip;
 pub mod rail;
 pub mod swipe;
 

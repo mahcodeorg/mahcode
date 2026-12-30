@@ -247,10 +247,12 @@ impl State {
                 seq,
                 result,
             } => {
-                if let Some((expected, _)) = self.pin_pending.get(&session_id)
-                    && *expected == seq
+                if self
+                    .pin_pending
+                    .get(&session_id)
+                    .is_some_and(|(expected, _)| *expected == seq)
+                    && let Some((_, prev_pinned_at)) = self.pin_pending.remove(&session_id)
                 {
-                    let (_, prev_pinned_at) = self.pin_pending.remove(&session_id).unwrap();
                     match result {
                         Ok(updated) => {
                             self.overview

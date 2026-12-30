@@ -179,7 +179,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .window_drag()
         })
     };
-    let root = col()
+    let mut root = col()
         .w_full()
         .h_full()
         .fill(theme.canvas)
@@ -195,6 +195,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
             s.handle_server_shortcut(ev)
         });
+    if s.sidebar.resize_drag.is_some() {
+        root = root.cursor(rune::Cursor::ResizeColumn);
+    }
 
     if !s.bots_loaded {
         let bar_wrap = row().w_full().justify_center().child(
@@ -345,7 +348,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 sidebar_open: show_sidebar,
                 inset: (cx.titlebar_inset() - left_of_bar).max(0.0),
                 height: bar_h,
-                reduced_motion,
             },
         );
         let sidebar_view = show_sidebar.then(|| {

@@ -6,8 +6,7 @@
   "project_id": "p1",
   "description": "Looks after plants",
   "icon": "avatar:201",
-  "status": "idle",
-  "selected_model": "anthropic/claude-opus-5-5#high"
+  "status": "idle"
  },
  {
   "id": "b2",
@@ -15,7 +14,6 @@
   "name": "Waterer",
   "project_id": "p1",
   "icon": "avatar:216",
-  "status": "idle",
-  "selected_model": "anthropic/claude-opus-5-5#high"
+  "status": "idle"
  }
 ]

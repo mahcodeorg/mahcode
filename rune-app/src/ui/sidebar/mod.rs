@@ -71,12 +71,10 @@ pub struct SidebarUi {
     pub dialog_opener: Option<String>,
     /// Whether the `SidebarOptionsMenu` popover is open.
     pub options_open: bool,
-    /// Pinned chip currently hovered in the header strip.
-    pub hovered_pinned: Option<String>,
     /// Active drag-to-resize gesture on the sidebar's right edge.
     pub resize_drag: Option<resizer::ResizeDrag>,
-    /// Timestamp of the last click on the resize handle, for double-click reset.
-    pub resize_last_click_at: Option<f64>,
+    /// Whether the resize handle currently holds keyboard focus.
+    pub resizer_focused: bool,
     collapsed_seeded: bool,
     commands: Option<Sender<Command>>,
 }

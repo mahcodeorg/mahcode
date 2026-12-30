@@ -21,7 +21,7 @@ Order: P1 first, then P2, P3, P4. Inside a group any order; items that touch dif
 The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `shell/AppShell`. Hand it over with pictures of web and app side by side, wide and 390, with the same invented data.
 
 - [x] **L1. Frame:** item 7 (the rail as `LeftNavRail.tsx` on main), the header bar (`HeaderBar`: the button for the left menu and the title; its right side stays empty until the review panel, L4) and the phone drawer (item 31). Settings can be reached with one click from every screen. Controls whose target does not exist yet stay out.
-- [x] **L2. Left menu:** compare every row, header and space with `WorkspaceSidebarPane.tsx` and `sidebar/*`; footer (`SidebarFooter.tsx`), width by dragging (part of item 22), pinned strip (part of item 23). Controls whose target does not exist yet (Search, +, Add project, session/workspace/project menus) stay out until their items land.
+- [x] **L2. Left menu:** compare every row, header and space with `WorkspaceSidebarPane.tsx` and `sidebar/*`; footer (`SidebarFooter.tsx`), width by dragging (part of item 22). Controls whose target does not exist yet (Search, +, Add project, session/workspace/project menus) stay out until their items land.
 - [x] **L3. Status bar** (item 17). Left out: "Manage accounts · coming soon" (a disabled entry in the web), and the per-provider quota chips the web shows for a daemon without `/api/usage` (the app shows no strip then). The bar floats pinned over a 24 px slot, so a change in it does not lay out the window again, by construction. That is not measured: Rune has no layout counter, and its paint damage is per draw batch (a bar change damages the lower half of the window, not the whole), so `tests/status_bar_live.rs` only checks that a bar change is no whole-window repaint and leaves the top alone. Counts of background processes of chats nobody watches are corrected on a session status event, on focus and on reconnect; a process that ends while its session stays idle and unwatched is only seen then.
 - [ ] **L4. Tabs and split view, right panel** (items 28 and 29): moved up from P4, a short plan first.
 
@@ -46,7 +46,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [ ] **20. Changing the model in mid-chat:** the banner with the choice of how to carry the context over, and its progress. Web: `MigrationBanner.tsx`, `useModelSwitch.ts`, `SummaryProgressCard.tsx`.
 - [ ] **21. Hand off** to a new session, **branch picker**, **combine sessions** with progress. Web: `CommandDialogs.tsx`, `BranchPicker.tsx`, `CombineSessionsModal.tsx`, `CombineProgressBanner.tsx`.
 - [ ] **22. Detail card** on hovering a session; menu width by dragging, remembered (`SidebarResizer.tsx` done in L2; `SessionDetailPopover.tsx` still to do).
-- [ ] **23. Pinned sessions strip**, private chat, sign-in and empty states (`PinnedSessionsStrip.tsx` done in L2; private chat, sign-in and empty states still to do).
+- [ ] **23. Pinned sessions strip**, private chat, sign-in and empty states (pinned strip dropped on web main (`afef6520`); pinned tabs belong to L4). Web: `session/private/*`, `SignInPanel.tsx`, `SessionEmptyState.tsx`.
 - [ ] **24. Files in chat:** download a sent file, open a linked file. Web: `FileChips.tsx`, `fileDownload.ts`.
 - [ ] **25. Voice input.** Web: `useDictation.ts`, `DictationOverlay.tsx`.
 - [ ] **26. "Set up mahcode"** guide. Web: `onboarding/*`.
