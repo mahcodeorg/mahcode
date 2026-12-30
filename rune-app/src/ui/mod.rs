@@ -284,7 +284,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let place = overview::place_in_window_with_sidebar(content_w, narrow, show_sidebar, sidebar_w);
     // The status bar (and wide bottom safe area) floats over the room [`status_bar::slot`] keeps
     // at the bottom: nothing the window lays out may reach into it.
-    let status_h = if narrow {
+    let status_h = if narrow || theme.insets.keyboard > 0.0 {
         0.0
     } else {
         let bar = if s.sidebar.store.ui_state.prefs.panels.status_bar_visible {
@@ -357,12 +357,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .focused_tab_kind()
             .is_some_and(|k| k != crate::model::layout::TabKind::Session)
         {
-            kit::centered_note(
-                &theme,
-                "Unsupported tab",
-                "This tab type cannot be displayed in the app yet.",
-            )
-            .key("unsupported-tab-pane")
+            kit::centered_note(&theme, "Unsupported tab", "").key("unsupported-tab-pane")
         } else if bot.is_some() || s.managed_session_id().is_some() {
             main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
@@ -478,7 +473,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     )
                     .child(chat_column),
             )
-            .children(status_bar::slot(s, width, theme.insets.bottom))
+            .children(status_bar::slot(
+                s,
+                width,
+                theme.insets.bottom,
+                theme.insets.keyboard,
+            ))
     };
     let mut root = root
         .child(body)

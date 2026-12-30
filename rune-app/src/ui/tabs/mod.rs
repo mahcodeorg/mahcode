@@ -17,7 +17,8 @@ pub struct SessionDragPayload {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabDragPayload {
     pub tab_id: String,
-    pub session_id: String,
+    pub kind: crate::model::layout::TabKind,
+    pub ref_id: String,
 }
 
 /// Payload attached to a pinned tab for reordering within the pinned section.

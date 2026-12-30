@@ -3,30 +3,48 @@
 use rune::{Cursor, El, row, text};
 
 use super::{PinnedTabDragPayload, SessionDragPayload, TabDragPayload};
+use crate::model::layout::TabKind;
 use crate::model::layout::pinned::tab_kind_label;
 use crate::model::sidebar::types::PinnedTabItem;
-use crate::ui::State;
 use crate::ui::kit::{MenuAnchor, Theme, icons, radius, size};
+use crate::ui::{ActivePage, State};
 
 pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El {
-    let label = if item.kind == "session" {
-        if s.bots.iter().any(|b| b.session_id == item.target)
-            || s.overview.store.session(&item.target).is_some()
+    let kind_str = item.kind_str();
+    let target = item.target_str();
+    let label = if kind_str == "session" {
+        if s.bots.iter().any(|b| b.session_id == target)
+            || s.overview.store.session(target).is_some()
         {
-            s.session_tab_label(&item.target)
+            s.session_tab_label(target)
         } else {
             item.title
                 .clone()
-                .unwrap_or_else(|| tab_kind_label(&item.kind).to_owned())
+                .unwrap_or_else(|| tab_kind_label(kind_str).to_owned())
         }
     } else {
         item.title
             .clone()
-            .unwrap_or_else(|| tab_kind_label(&item.kind).to_owned())
+            .unwrap_or_else(|| tab_kind_label(kind_str).to_owned())
     };
-    let active = item.kind == "session" && s.focused_session_id() == Some(item.target.as_str());
+    let active = match kind_str {
+        "session" => s.active_page == ActivePage::Chat && s.focused_session_id() == Some(target),
+        "memories" => s.active_page == ActivePage::Memories,
+        "automations" => s.active_page == ActivePage::Automations,
+        _ => false,
+    };
     let hovered = s.tab_ui.hovered_pinned.as_deref() == Some(item.id.as_str());
-    let is_bot = item.kind == "session" && s.bots.iter().any(|b| b.session_id == item.target);
+    let is_bot = kind_str == "session" && s.bots.iter().any(|b| b.session_id == target);
+
+    let subtitle = if kind_str == "session" {
+        session_subtitle(s, target)
+    } else {
+        None
+    };
+    let tooltip = match subtitle {
+        Some(sub) => format!("{label} · {sub}"),
+        None => label.clone(),
+    };
 
     let pin_id = item.id.clone();
     let pin_id_hover = item.id.clone();
@@ -34,15 +52,30 @@ pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El 
     let pin_id_unpin = item.id.clone();
     let pin_id_drag = item.id.clone();
     let pin_id_menu = item.id.clone();
-    let session_id_menu = item.target.clone();
+    let target_menu = target.to_owned();
+    let kind_menu = match kind_str {
+        "session" => TabKind::Session,
+        "memories" => TabKind::Memories,
+        "automations" => TabKind::Automations,
+        "terminal" => TabKind::Terminal,
+        "diff" => TabKind::Diff,
+        "file" => TabKind::File,
+        other => TabKind::Other(other.to_owned()),
+    };
     let item_click = item.clone();
     let key = format!("pinned-tab-{}", item.id);
     let menu_key = key.clone();
 
-    let lead_icon = if is_bot { &icons::BOT } else { &icons::MESSAGE };
+    let lead_icon = match kind_str {
+        "session" if is_bot => &icons::BOT,
+        "session" => &icons::MESSAGE,
+        "memories" => &icons::SPARK,
+        "automations" => &icons::CALENDAR,
+        _ => &icons::FILE_TEXT,
+    };
     let mut tab = row()
         .key(key)
-        .h(30.0)
+        .h(32.0)
         .max_w(220.0)
         .shrink_by(0.0)
         .px(10.0)
@@ -52,6 +85,7 @@ pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El 
         .cursor(Cursor::Pointer)
         .no_window_drag()
         .label(label.clone())
+        .help(tooltip)
         .border(1.0, if active { theme.border } else { theme.hairline })
         .fill(if active {
             theme.raised
@@ -83,6 +117,7 @@ pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El 
                 .radius(radius::M)
                 .cursor(Cursor::Pointer)
                 .label(format!("Unpin {label}"))
+                .help(format!("Unpin {label}"))
                 .on_press(move |st: &mut State| st.unpin_tab(&pin_id_unpin))
                 .child(icons::view(&icons::CLOSE, 11.0, theme.muted)),
         );
@@ -109,7 +144,8 @@ pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El 
     .on_secondary_press(move |st: &mut State, p, _| {
         st.open_tab_menu(
             pin_id_menu.clone(),
-            session_id_menu.clone(),
+            kind_menu.clone(),
+            target_menu.clone(),
             MenuAnchor::Point([p.x, p.y]),
             Some(menu_key.clone()),
         );
@@ -128,6 +164,38 @@ pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El 
         st.pin_session(&payload.session_id, Some(index));
     })
     .on_payload_drop_as(move |st: &mut State, payload: &TabDragPayload, _, _| {
-        st.pin_session(&payload.session_id, Some(index));
+        if payload.kind == TabKind::Session {
+            st.pin_session(&payload.ref_id, Some(index));
+        }
     })
+}
+
+/// `project / workspace` of a session, as the web's tab tooltips add it.
+pub(super) fn session_subtitle(s: &State, session_id: &str) -> Option<String> {
+    let session = s.overview.store.session(session_id)?;
+    let project = s
+        .sidebar
+        .store
+        .projects
+        .iter()
+        .find(|p| p.id == session.project_id)
+        .map(|p| p.name.as_str());
+    let workspace = session
+        .workspace_id
+        .as_deref()
+        .and_then(|wid| {
+            s.sidebar
+                .store
+                .workspaces
+                .values()
+                .flatten()
+                .find(|w| w.id == wid)
+        })
+        .map(|w| w.title());
+    match (project, workspace) {
+        (Some(p), Some(w)) if p != w => Some(format!("{p} / {w}")),
+        (Some(p), _) => Some(p.to_owned()),
+        (None, Some(w)) => Some(w.to_owned()),
+        (None, None) => None,
+    }
 }

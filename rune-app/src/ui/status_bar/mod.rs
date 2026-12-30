@@ -31,8 +31,8 @@ fn on_show(s: &State, width: f32) -> bool {
 
 /// The room the bar (and any wide bottom safe area) takes at the bottom of the window. The bar
 /// itself floats over it (see [`view`]), so what changes in the bar never lays the window out again.
-pub fn slot(s: &State, width: f32, bottom_inset: f32) -> Option<El> {
-    if width < DESKTOP_MIN_WIDTH {
+pub fn slot(s: &State, width: f32, bottom_inset: f32, keyboard: f32) -> Option<El> {
+    if width < DESKTOP_MIN_WIDTH || keyboard > 0.0 {
         return None;
     }
     let h = if s.sidebar.store.ui_state.prefs.panels.status_bar_visible {
@@ -45,7 +45,7 @@ pub fn slot(s: &State, width: f32, bottom_inset: f32) -> Option<El> {
 
 /// The bar, pinned along the bottom edge over [`slot`].
 pub fn view(s: &State, theme: &Theme, width: f32) -> Option<El> {
-    if !on_show(s, width) {
+    if !on_show(s, width) || theme.insets.keyboard > 0.0 {
         return None;
     }
     let panels = &s.sidebar.store.ui_state.prefs.panels;
