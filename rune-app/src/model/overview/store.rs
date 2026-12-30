@@ -62,7 +62,7 @@ impl Store {
         blocked(bot) -> Blocked: [Blocked] = Want::Blocked(bot.to_owned());
     }
 
-    pub fn set_session_pinned_at(&mut self, session_id: &str, pinned_at: Option<String>) -> bool {
+    fn with_session_mut(&mut self, session_id: &str, f: impl FnOnce(&mut Session)) -> bool {
         let Some(entry) = self.entries.get_mut(&Want::Sessions) else {
             return false;
         };
@@ -70,10 +70,62 @@ impl Store {
             return false;
         };
         if let Some(session) = list.iter_mut().find(|s| s.id == session_id) {
-            session.pinned_at = pinned_at;
+            f(session);
             return true;
         }
         false
+    }
+
+    pub fn set_session_pinned_at(&mut self, session_id: &str, pinned_at: Option<String>) -> bool {
+        self.with_session_mut(session_id, |s| s.pinned_at = pinned_at)
+    }
+
+    pub fn set_session_title(&mut self, session_id: &str, title: Option<String>) -> bool {
+        self.with_session_mut(session_id, |s| s.title = title)
+    }
+
+    pub fn set_session_archived_at(
+        &mut self,
+        session_id: &str,
+        archived_at: Option<String>,
+    ) -> bool {
+        self.with_session_mut(session_id, |s| s.archived_at = archived_at)
+    }
+
+    pub fn set_session_workspace_id(
+        &mut self,
+        session_id: &str,
+        workspace_id: Option<String>,
+    ) -> bool {
+        self.with_session_mut(session_id, |s| s.workspace_id = workspace_id)
+    }
+
+    pub fn set_session_unread(
+        &mut self,
+        session_id: &str,
+        unread: bool,
+        marked_unread: Option<bool>,
+    ) -> bool {
+        self.with_session_mut(session_id, |s| {
+            s.unread = unread;
+            s.marked_unread = marked_unread;
+        })
+    }
+
+    pub fn upsert_session(&mut self, session: Session) {
+        let entry = self.entries.entry(Want::Sessions.key()).or_default();
+        match &mut entry.data {
+            Some(Data::Sessions(list)) => {
+                if let Some(existing) = list.iter_mut().find(|s| s.id == session.id) {
+                    *existing = session;
+                } else {
+                    list.push(session);
+                }
+            }
+            _ => {
+                entry.data = Some(Data::Sessions(vec![session]));
+            }
+        }
     }
 
     pub fn mcp(&self, session: &str) -> Section<'_, [McpServer]> {

@@ -95,6 +95,7 @@ pub struct Session {
     pub last_read_at: Option<String>,
     #[serde(deserialize_with = "nullable")]
     pub unread: bool,
+    pub marked_unread: Option<bool>,
     #[serde(deserialize_with = "nullable")]
     pub message_count: u64,
     pub context_tokens: Option<u64>,
