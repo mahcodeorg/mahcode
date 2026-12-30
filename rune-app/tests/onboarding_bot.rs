@@ -206,6 +206,11 @@ fn a_second_try_reuses_the_project_of_the_same_name() {
 #[test]
 fn a_personal_bot_needs_no_project() {
     let (server, _, mut h) = open("bot_personal", at_step_3(), PHONE);
+    // A long example wraps inside the phone's width.
+    for i in 0..3 {
+        let ([x, _, w, _], _) = h.rt.presented(&format!("setup-example-{i}")).unwrap();
+        assert!(x + w <= PHONE.0 - 16.0, "example {i} ends at {}", x + w);
+    }
     h.click("setup-create");
     assert_eq!(posts(&server), Vec::<String>::new(), "no name yet");
     h.click("setup-personal");

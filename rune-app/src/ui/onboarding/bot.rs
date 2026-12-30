@@ -149,7 +149,8 @@ fn examples(s: &State, theme: &Theme) -> El {
             focusable(row(), theme)
                 .key(format!("setup-example-{i}"))
                 .min_h(30.0)
-                .max_w(560.0)
+                .min_w(0.0)
+                .shrink_by(1.0)
                 .px(10.0)
                 .py(4.0)
                 .center_y()
@@ -268,6 +269,7 @@ fn folder(s: &State, theme: &Theme) -> El {
         );
         group = group.child(
             row()
+                .key("setup-path-row")
                 .w_full()
                 .gap(8.0)
                 .child(col().grow(1.0).min_w(0.0).child(path))

@@ -285,22 +285,31 @@ pub fn view(
             parts::load_error(theme)
         } else {
             parts::busy_line(theme, "Looking at what this computer has…", reduced_motion)
+                .key("setup-loading")
         });
     } else {
-        form = match step {
-            0 => form.child(ai::view(s, theme, narrow, reduced_motion)),
-            1 => form.child(utility::view(s, theme, width, reduced_motion)),
-            _ => form.child(bot::view(s, theme, narrow)),
+        // Keyed, so a step never takes over the identity of the loading line or another step.
+        let page = match step {
+            0 => ai::view(s, theme, narrow, reduced_motion),
+            1 => utility::view(s, theme, width, reduced_motion),
+            _ => bot::view(s, theme, narrow),
         };
+        form = form.child(page.key(format!("setup-step-{step}")));
         if let Some(error) = &o.error {
-            form = form.child(col().w_full().mt(12.0).child(kit::notice(
-                theme,
-                "setup-error",
-                Tone::Danger,
-                error.clone(),
-            )));
+            form = form.child(
+                col()
+                    .key("setup-error-box")
+                    .w_full()
+                    .mt(12.0)
+                    .child(kit::notice(
+                        theme,
+                        "setup-error",
+                        Tone::Danger,
+                        error.clone(),
+                    )),
+            );
         }
-        form = form.child(footer::view(s, theme, step, narrow, reduced_motion));
+        form = form.child(footer::view(s, theme, step, narrow, reduced_motion).key("setup-footer"));
     }
 
     let avail = (height - HEADER - top - theme.insets.bottom_or_keyboard()).max(0.0);
