@@ -199,6 +199,8 @@ mod step3_compaction_fixes;
 mod step3_compaction_live;
 #[path = "../tab_strip.rs"]
 mod tab_strip;
+#[path = "../tall_mail_card.rs"]
+mod tall_mail_card;
 #[path = "../telemetry.rs"]
 mod telemetry;
 #[path = "../text_selection.rs"]

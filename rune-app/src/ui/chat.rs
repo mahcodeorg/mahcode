@@ -657,7 +657,8 @@ pub(super) fn body(
         .child(
             content
                 .child(rows)
-                .child(col().w_full().min_h(TAIL).children(activity)),
+                // Keyed: the "Beginning of the chat" line before it comes and goes.
+                .child(col().key("tail").w_full().min_h(TAIL).children(activity)),
         );
     let scrolled = theme.kit.scroll_bar(viewport);
     col()
