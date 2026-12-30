@@ -762,15 +762,17 @@ pub enum Reply {
     TelegramSystemActed {
         seq: u64,
         is_test: bool,
+        is_connect: bool,
         result: Result<super::telegram::TelegramStatus, Refusal>,
     },
     TelegramPersonalGlobalLoaded {
         seq: u64,
-        result: Result<PersonalTelegramStatus, Refusal>,
+        result: Result<Option<PersonalTelegramStatus>, Refusal>,
     },
     TelegramPersonalGlobalActed {
         seq: u64,
-        result: Result<PersonalTelegramStatus, Refusal>,
+        is_connect: bool,
+        result: Result<Option<PersonalTelegramStatus>, Refusal>,
     },
     VoiceMessagesStateLoaded {
         seq: u64,

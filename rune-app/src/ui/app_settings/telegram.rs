@@ -46,6 +46,7 @@ pub struct TelegramSettingsState {
     pub system_loading: bool,
     pub system_busy: bool,
     pub system_failure: Option<String>,
+    pub system_failure_from_action: bool,
     pub system_notice: Option<String>,
     pub system_token: TextEdit,
     pub system_seq: u64,
@@ -54,6 +55,7 @@ pub struct TelegramSettingsState {
     pub personal_loading: bool,
     pub personal_busy: bool,
     pub personal_failure: Option<String>,
+    pub personal_failure_from_action: bool,
     pub personal_token: TextEdit,
     pub personal_seq: u64,
     pub personal_next_poll_at: f64,
@@ -70,6 +72,7 @@ impl Default for TelegramSettingsState {
             system_loading: false,
             system_busy: false,
             system_failure: None,
+            system_failure_from_action: false,
             system_notice: None,
             system_token: TextEdit::default().secure(),
             system_seq: 0,
@@ -78,6 +81,7 @@ impl Default for TelegramSettingsState {
             personal_loading: false,
             personal_busy: false,
             personal_failure: None,
+            personal_failure_from_action: false,
             personal_token: TextEdit::default().secure(),
             personal_seq: 0,
             personal_next_poll_at: 0.0,
@@ -157,13 +161,17 @@ impl State {
     pub fn load_telegram_settings(&mut self) {
         let tg = &mut self.app_settings.telegram;
         tg.system_loading = true;
+        tg.system_busy = false;
         tg.system_failure = None;
+        tg.system_failure_from_action = false;
         tg.system_seq = tg.system_seq.wrapping_add(1);
         tg.system_next_poll_at = 0.0;
         let sys_seq = tg.system_seq;
 
         tg.personal_loading = true;
+        tg.personal_busy = false;
         tg.personal_failure = None;
+        tg.personal_failure_from_action = false;
         tg.personal_seq = tg.personal_seq.wrapping_add(1);
         tg.personal_next_poll_at = 0.0;
         let per_seq = tg.personal_seq;
@@ -184,6 +192,10 @@ impl State {
         tg.system_seq = tg.system_seq.wrapping_add(1);
         tg.personal_seq = tg.personal_seq.wrapping_add(1);
         tg.voice_seq = tg.voice_seq.wrapping_add(1);
+        tg.system_busy = false;
+        tg.system_loading = false;
+        tg.personal_busy = false;
+        tg.personal_loading = false;
         tg.confirm = None;
     }
 
@@ -193,6 +205,7 @@ impl State {
         let seq = tg.system_seq;
         tg.system_busy = true;
         tg.system_failure = None;
+        tg.system_failure_from_action = false;
         tg.system_notice = None;
         tg.confirm = None;
         self.preferences
@@ -205,6 +218,7 @@ impl State {
         let seq = tg.personal_seq;
         tg.personal_busy = true;
         tg.personal_failure = None;
+        tg.personal_failure_from_action = false;
         tg.confirm = None;
         self.preferences
             .send_global(Command::RunTelegramPersonalGlobal { seq, action });
@@ -265,7 +279,6 @@ fn submit_system_token(s: &mut State) {
     if token.is_empty() || s.app_settings.telegram.system_busy {
         return;
     }
-    s.app_settings.telegram.system_token = TextEdit::default().secure();
     s.run_telegram_system(TelegramSystemAction::Connect(token));
 }
 
@@ -280,7 +293,6 @@ fn submit_personal_token(s: &mut State) {
     if token.is_empty() || s.app_settings.telegram.personal_busy {
         return;
     }
-    s.app_settings.telegram.personal_token = TextEdit::default().secure();
     s.run_telegram_personal(TelegramPersonalAction::Connect(token));
 }
 

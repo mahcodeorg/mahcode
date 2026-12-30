@@ -156,14 +156,20 @@ fn telegram_renders_linked_personal_and_voice_on_wide_and_phone() {
         assert!(h.rt.presented("app-settings-tg-voice-setup").is_some());
         assert!(!h.rt.has_layer_effects_in_chunks());
         if size == PHONE {
-            let (rect, _) =
-                h.rt.presented("app-settings-page-Telegram")
-                    .expect("telegram page presented");
-            assert!(
-                rect[2] <= PHONE.0 + 0.5,
-                "phone page width {} exceeds 390",
-                rect[2]
-            );
+            for key in [
+                "app-settings-page-Telegram",
+                "app-settings-tg-bot-b2",
+                "app-settings-tg-invite-qr-b2",
+                "app-settings-tg-copy-b2",
+                "app-settings-tg-open-invite-b2",
+            ] {
+                let (rect, _) = h.rt.presented(key).expect("telegram key presented");
+                assert!(
+                    rect[0] + rect[2] <= PHONE.0 + 0.5,
+                    "{key} right edge {} exceeds 390",
+                    rect[0] + rect[2]
+                );
+            }
         }
     }
 }
@@ -413,4 +419,340 @@ fn telegram_late_reply_ignored_after_section_switch_or_stale_seq() {
             Some("linked")
         );
     });
+}
+
+#[test]
+fn telegram_leaving_mid_action_clears_busy_action_error_persists_and_server_switch_drops_reply() {
+    let source = fixtures(
+        "tg_fixes",
+        json!({
+            "state": "linked",
+            "enabled": true,
+            "can_manage": true,
+            "bot": { "name": "Sys", "username": "sys_bot" },
+            "accounts": [{ "user_id": "7", "name": "Ada", "username": "ada", "linked_at": 0 }],
+            "link": null,
+            "error": null
+        }),
+        json!({
+            "state": "connected",
+            "enabled": true,
+            "can_manage": true,
+            "bot": { "name": "Per", "username": "per_bot" },
+            "bots": [{
+                "bot_id": "b1",
+                "name": "Alice",
+                "icon": "avatar:201",
+                "color": "#5b8def",
+                "paired": { "name": "Bob", "username": "bob", "linked_at": 0 },
+                "invite": null
+            }]
+        }),
+        None,
+        None,
+    );
+    let mut h = Harness::new(source, WIDE, true, FontSizePref::Default);
+
+    // Cancel on Unlink, Disconnect personal, Unpair -> sends nothing.
+    for (btn, cancel_btn) in [
+        (
+            "app-settings-tg-sys-unlink-0",
+            "app-settings-tg-confirm-unlink-sys-cancel",
+        ),
+        (
+            "app-settings-tg-per-disconnect",
+            "app-settings-tg-confirm-disconnect-per-cancel",
+        ),
+        (
+            "app-settings-tg-unpair-b1",
+            "app-settings-tg-confirm-unpair-per-cancel",
+        ),
+    ] {
+        h.rt.click(btn);
+        h.settle();
+        assert!(h.rt.find(cancel_btn).is_some());
+        h.rt.click(cancel_btn);
+        h.settle();
+        assert!(h.rt.find(cancel_btn).is_none());
+    }
+
+    // Must-fix 2: action error stays visible after subsequent successful load/poll.
+    h.rt.update(|state, _| {
+        let seq = state.app_settings.telegram.system_seq.wrapping_add(1);
+        state.app_settings.telegram.system_seq = seq;
+        state.app_settings.telegram.system_busy = true;
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::TelegramSystemActed {
+                seq,
+                is_test: false,
+                is_connect: false,
+                result: Err(mahcode_app::model::settings::types::Refusal {
+                    status: 403,
+                    code: Some("relay_forbidden".to_owned()),
+                    message: "relay forbidden".to_owned(),
+                }),
+            },
+        });
+        let refetch_seq = state.app_settings.telegram.system_seq;
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::TelegramSystemLoaded {
+                seq: refetch_seq,
+                result: Ok(mahcode_app::model::settings::telegram::TelegramStatus {
+                    state: "linked".to_owned(),
+                    ..Default::default()
+                }),
+            },
+        });
+        assert_eq!(
+            state.app_settings.telegram.system_failure.as_deref(),
+            Some("relay forbidden")
+        );
+    });
+
+    // Must-fix 1: leaving mid-action clears busy; the old reply changes nothing.
+    h.rt.update(|state, _| {
+        state.app_settings.telegram.system_busy = true;
+        state.app_settings.telegram.personal_busy = true;
+        let old_seq = state.app_settings.telegram.system_seq;
+        state.select_app_settings_section(SettingsSection::General);
+        assert!(!state.app_settings.telegram.system_busy);
+        assert!(!state.app_settings.telegram.personal_busy);
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::TelegramSystemActed {
+                seq: old_seq,
+                is_test: true,
+                is_connect: false,
+                result: Ok(Default::default()),
+            },
+        });
+        assert!(state.app_settings.telegram.system_notice.is_none());
+        state.select_app_settings_section(SettingsSection::Telegram);
+    });
+
+    // Polling resumes after coming back.
+    h.serve();
+    while h.pref_rx.try_recv().is_ok() {}
+    for _ in 0..720 {
+        h.rt.frame(1.0 / 60.0);
+    }
+    assert!(
+        h.pref_rx
+            .try_iter()
+            .any(|c| matches!(c.command, Command::LoadTelegramSystem { .. }))
+    );
+
+    // Should-fix 6: personal reply without `bots` array (Ok(None)) is ignored.
+    h.rt.update(|state, _| {
+        state.select_app_settings_section(SettingsSection::Telegram);
+        let seq = state.app_settings.telegram.personal_seq;
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::TelegramPersonalGlobalLoaded {
+                seq,
+                result: Ok(None),
+            },
+        });
+        assert_eq!(
+            state
+                .app_settings
+                .telegram
+                .personal_status
+                .as_ref()
+                .map(|s| s.bots.len()),
+            Some(1)
+        );
+    });
+
+    // Server switch bumps generation and drops late reply from old server.
+    h.rt.update(|state, _| {
+        let old_gen = state.generation;
+        state.generation = state.generation.wrapping_add(1);
+        state.app_settings = Default::default();
+        state.apply_preferences(StampedReply {
+            generation: old_gen,
+            reply: Reply::TelegramSystemLoaded {
+                seq: 0,
+                result: Ok(mahcode_app::model::settings::telegram::TelegramStatus {
+                    state: "linked".to_owned(),
+                    ..Default::default()
+                }),
+            },
+        });
+        assert!(state.app_settings.telegram.system_status.is_none());
+    });
+}
+
+#[test]
+fn telegram_action_debug_redacts_token() {
+    let sys = format!(
+        "{:?}",
+        TelegramSystemAction::Connect("secret-sys-token".to_owned())
+    );
+    let per = format!(
+        "{:?}",
+        TelegramPersonalAction::Connect("secret-per-token".to_owned())
+    );
+    assert!(!sys.contains("secret-sys-token"));
+    assert!(!per.contains("secret-per-token"));
+}
+
+#[test]
+fn telegram_token_form_fits_phone_at_large_text() {
+    let off = json!({ "state": "not_connected", "enabled": false, "can_manage": true });
+    let source = fixtures("tg_token_phone", off.clone(), off, None, None);
+    let h = Harness::new(source, PHONE, true, FontSizePref::Large);
+    for key in [
+        "app-settings-tg-sys-token-input",
+        "app-settings-tg-sys-connect-btn",
+    ] {
+        let (rect, _) = h.rt.presented(key).expect("token form presented");
+        assert!(
+            rect[0] + rect[2] <= PHONE.0 + 0.5,
+            "{key} right edge {} exceeds 390",
+            rect[0] + rect[2]
+        );
+    }
+}
+
+#[test]
+fn telegram_every_action_sends_its_route_and_body() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen: Arc<Mutex<Vec<(String, String, String)>>> = Arc::default();
+    let seen_clone = Arc::clone(&seen);
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_clone = Arc::clone(&stop);
+    let handle = std::thread::spawn(move || {
+        let bot = json!({ "name": "Sys", "username": "sys_bot" });
+        let waiting = json!({
+            "state": "connected", "enabled": true, "can_manage": true, "bot": bot,
+            "accounts": [],
+            "link": { "url": "https://t.me/sys_bot?start=a", "expires_at": 1700086400, "qr": [] }
+        });
+        let linked = json!({
+            "state": "linked", "enabled": true, "can_manage": true, "bot": bot,
+            "accounts": [{ "user_id": "7", "name": "Ada", "linked_at": 0 }]
+        });
+        let personal = json!({
+            "state": "connected", "enabled": true, "can_manage": true,
+            "bot": { "name": "Per", "username": "per_bot" },
+            "bots": [
+                { "bot_id": "b1", "name": "One",
+                  "paired": { "name": "Bob", "linked_at": 0 } },
+                { "bot_id": "b2", "name": "Two",
+                  "invite": { "url": "https://t.me/per_bot?start=b", "expires_at": 1700086400, "qr": [] } },
+                { "bot_id": "b3", "name": "Three" }
+            ]
+        });
+        let off =
+            json!({ "state": "not_connected", "enabled": false, "can_manage": true, "bots": [] });
+        while !stop_clone.load(Ordering::Relaxed) {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            let _ = reader.read_line(&mut first);
+            let mut parts = first.split_whitespace();
+            let method = parts.next().unwrap_or_default().to_owned();
+            let path = parts.next().unwrap_or_default().to_owned();
+            let mut len = 0usize;
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = header.split_once(':')
+                    && k.trim().eq_ignore_ascii_case("content-length")
+                {
+                    len = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0u8; len];
+            let _ = reader.read_exact(&mut body);
+            if method != "GET" && path.starts_with("/api/v1/telegram") {
+                seen_clone.lock().unwrap().push((
+                    method.clone(),
+                    path.clone(),
+                    String::from_utf8_lossy(&body).into_owned(),
+                ));
+            }
+            let reply = if path == "/api/v1/telegram/personal/disconnect" {
+                off.to_string()
+            } else if path.starts_with("/api/v1/telegram/personal") {
+                personal.to_string()
+            } else if path == "/api/v1/telegram/status" {
+                waiting.to_string()
+            } else if path.starts_with("/api/v1/telegram") {
+                linked.to_string()
+            } else if path == "/api/bots" || path == "/api/sessions" {
+                "[]".to_owned()
+            } else {
+                "{}".to_owned()
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+        }
+    });
+
+    let mut h = Harness::new(
+        Source::Daemon(Client::new(&url)),
+        WIDE,
+        true,
+        FontSizePref::Default,
+    );
+    let press = |h: &mut Harness, key: &str| {
+        h.rt.click(key);
+        h.serve();
+    };
+
+    press(&mut h, "app-settings-tg-sys-new-code");
+    press(&mut h, "app-settings-tg-sys-unlink-0");
+    press(&mut h, "app-settings-tg-confirm-unlink-sys-confirm");
+    press(&mut h, "app-settings-tg-invite-b3");
+    press(&mut h, "app-settings-tg-cancel-b2");
+    press(&mut h, "app-settings-tg-unpair-b1");
+    press(&mut h, "app-settings-tg-confirm-unpair-per-confirm");
+    press(&mut h, "app-settings-tg-per-enabled");
+    press(&mut h, "app-settings-tg-per-disconnect");
+    press(&mut h, "app-settings-tg-confirm-disconnect-per-confirm");
+    h.rt.update(|state, _| {
+        state.app_settings.telegram.personal_token.text = "456:DEF".to_owned();
+    });
+    press(&mut h, "app-settings-tg-per-connect-btn");
+
+    drop(h);
+    stop.store(true, Ordering::Relaxed);
+    let _ = handle.join();
+
+    let call = |method: &str, path: &str, body: &str| {
+        (
+            method.to_owned(),
+            format!("/api/v1/telegram/{path}"),
+            body.to_owned(),
+        )
+    };
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            call("POST", "link-code", ""),
+            call("DELETE", "links/7", ""),
+            call("POST", "personal/bots/b3/invite", ""),
+            call("DELETE", "personal/bots/b2/invite", ""),
+            call("DELETE", "personal/bots/b1/pairing", ""),
+            call("PUT", "personal/enabled", r#"{"enabled":false}"#),
+            call("POST", "personal/disconnect", ""),
+            call("POST", "personal/connect", r#"{"token":"456:DEF"}"#),
+        ]
+    );
 }

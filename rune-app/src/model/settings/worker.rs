@@ -252,20 +252,26 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
         },
         Command::RunTelegramSystem { seq, action } => {
             let is_test = matches!(action, super::telegram::TelegramSystemAction::Test);
+            let is_connect = matches!(action, super::telegram::TelegramSystemAction::Connect(_));
             Reply::TelegramSystemActed {
                 seq,
                 is_test,
+                is_connect,
                 result: super::telegram::system_action(source, action),
             }
         }
         Command::LoadTelegramPersonalGlobal { seq } => Reply::TelegramPersonalGlobalLoaded {
             seq,
-            result: api::telegram_status(source),
+            result: super::telegram::personal_status_checked(source),
         },
-        Command::RunTelegramPersonalGlobal { seq, action } => Reply::TelegramPersonalGlobalActed {
-            seq,
-            result: super::telegram::personal_action(source, action),
-        },
+        Command::RunTelegramPersonalGlobal { seq, action } => {
+            let is_connect = matches!(action, super::telegram::TelegramPersonalAction::Connect(_));
+            Reply::TelegramPersonalGlobalActed {
+                seq,
+                is_connect,
+                result: super::telegram::personal_action(source, action),
+            }
+        }
         Command::LoadVoiceMessagesState { seq } => Reply::VoiceMessagesStateLoaded {
             seq,
             result: super::telegram::voice_state(source),

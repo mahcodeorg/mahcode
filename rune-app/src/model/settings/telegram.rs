@@ -1,8 +1,10 @@
 //! Global Telegram settings model and HTTP routes (`/api/v1/telegram/*`,
 //! `/api/v1/telegram/personal/*`, and voice message status check).
 
+use std::fmt;
+
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::api::{call_json, daemon, encode, fixture_read};
 use super::types::{InviteInfo, PersonalTelegramStatus, Refusal, TelegramError, nullable};
@@ -48,7 +50,7 @@ pub struct TelegramStatus {
 }
 
 /// Action on the system Telegram bot (`/api/v1/telegram/*`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum TelegramSystemAction {
     Connect(String),
     Disconnect,
@@ -58,8 +60,21 @@ pub enum TelegramSystemAction {
     SetEnabled(bool),
 }
 
+impl fmt::Debug for TelegramSystemAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Connect(_) => f.write_str("Connect(<redacted>)"),
+            Self::Disconnect => f.write_str("Disconnect"),
+            Self::RenewCode => f.write_str("RenewCode"),
+            Self::Unlink(id) => f.debug_tuple("Unlink").field(id).finish(),
+            Self::Test => f.write_str("Test"),
+            Self::SetEnabled(enabled) => f.debug_tuple("SetEnabled").field(enabled).finish(),
+        }
+    }
+}
+
 /// Action on the personal Telegram bot (`/api/v1/telegram/personal/*`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum TelegramPersonalAction {
     Connect(String),
     Disconnect,
@@ -67,6 +82,19 @@ pub enum TelegramPersonalAction {
     Invite(String),
     CancelInvite(String),
     Unpair(String),
+}
+
+impl fmt::Debug for TelegramPersonalAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Connect(_) => f.write_str("Connect(<redacted>)"),
+            Self::Disconnect => f.write_str("Disconnect"),
+            Self::SetEnabled(enabled) => f.debug_tuple("SetEnabled").field(enabled).finish(),
+            Self::Invite(id) => f.debug_tuple("Invite").field(id).finish(),
+            Self::CancelInvite(id) => f.debug_tuple("CancelInvite").field(id).finish(),
+            Self::Unpair(id) => f.debug_tuple("Unpair").field(id).finish(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -151,12 +179,36 @@ pub fn system_action(
     }
 }
 
+fn parse_personal_if_bots_array(val: Value) -> Result<Option<PersonalTelegramStatus>, Refusal> {
+    if !val.get("bots").is_some_and(Value::is_array) {
+        return Ok(None);
+    }
+    serde_json::from_value(val)
+        .map(Some)
+        .map_err(|e| Refusal::unreached(format!("unexpected telegram status: {e}")))
+}
+
+pub fn personal_status_checked(source: &Source) -> Result<Option<PersonalTelegramStatus>, Refusal> {
+    let val: Value = match source {
+        Source::Fixtures(dir) => fixture_read(dir, "telegram", "{}")?,
+        Source::Daemon(client) => call_json(
+            client,
+            "GET",
+            "/api/v1/telegram/personal/status",
+            None,
+            UPSTREAM_TIMEOUT_SECS,
+            "telegram status",
+        )?,
+    };
+    parse_personal_if_bots_array(val)
+}
+
 pub fn personal_action(
     source: &Source,
     action: TelegramPersonalAction,
-) -> Result<PersonalTelegramStatus, Refusal> {
+) -> Result<Option<PersonalTelegramStatus>, Refusal> {
     let client = daemon(source)?;
-    match action {
+    let val: Value = match action {
         TelegramPersonalAction::Connect(token) => call_json(
             client,
             "POST",
@@ -164,7 +216,7 @@ pub fn personal_action(
             Some(&json!({ "token": token })),
             UPSTREAM_TIMEOUT_SECS,
             "telegram status",
-        ),
+        )?,
         TelegramPersonalAction::Disconnect => call_json(
             client,
             "POST",
@@ -172,7 +224,7 @@ pub fn personal_action(
             None,
             UPSTREAM_TIMEOUT_SECS,
             "telegram status",
-        ),
+        )?,
         TelegramPersonalAction::SetEnabled(enabled) => call_json(
             client,
             "PUT",
@@ -180,7 +232,7 @@ pub fn personal_action(
             Some(&json!({ "enabled": enabled })),
             UPSTREAM_TIMEOUT_SECS,
             "telegram status",
-        ),
+        )?,
         TelegramPersonalAction::Invite(bot_id) => {
             let path = format!("/api/v1/telegram/personal/bots/{}/invite", encode(&bot_id));
             call_json(
@@ -190,7 +242,7 @@ pub fn personal_action(
                 None,
                 UPSTREAM_TIMEOUT_SECS,
                 "telegram status",
-            )
+            )?
         }
         TelegramPersonalAction::CancelInvite(bot_id) => {
             let path = format!("/api/v1/telegram/personal/bots/{}/invite", encode(&bot_id));
@@ -201,7 +253,7 @@ pub fn personal_action(
                 None,
                 UPSTREAM_TIMEOUT_SECS,
                 "telegram status",
-            )
+            )?
         }
         TelegramPersonalAction::Unpair(bot_id) => {
             let path = format!("/api/v1/telegram/personal/bots/{}/pairing", encode(&bot_id));
@@ -212,9 +264,10 @@ pub fn personal_action(
                 None,
                 UPSTREAM_TIMEOUT_SECS,
                 "telegram status",
-            )
+            )?
         }
-    }
+    };
+    parse_personal_if_bots_array(val)
 }
 
 pub fn voice_state(source: &Source) -> Result<Option<String>, Refusal> {

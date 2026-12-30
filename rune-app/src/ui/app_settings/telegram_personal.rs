@@ -1,10 +1,10 @@
 //! Personal Telegram bot list, per-bot pairing/invites, QR code, and voice messages line.
 
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, TextEdit, Tx, col, el, row, text};
 
 use crate::model::app_prefs::SettingsSection;
 use crate::model::settings::telegram::TelegramPersonalAction;
-use crate::model::settings::types::{PersonalTelegramBot, PersonalTelegramStatus};
+use crate::model::settings::types::{Command, PersonalTelegramBot, PersonalTelegramStatus, Reply};
 use crate::ui::State;
 use crate::ui::kit::avatar as kit_avatar;
 use crate::ui::kit::{self, Look, Theme, focusable, icons, radius, size, space};
@@ -341,4 +341,128 @@ pub(super) fn voice_messages_line(theme: &Theme, state: &str) -> El {
             Some(control),
         )],
     )
+}
+
+pub(in crate::ui) fn apply_reply(s: &mut State, reply: Reply) -> Option<Reply> {
+    match reply {
+        Reply::TelegramSystemLoaded { seq, result } => {
+            let tg = &mut s.app_settings.telegram;
+            if seq != tg.system_seq || !s.app_settings.open {
+                return None;
+            }
+            tg.system_loading = false;
+            match result {
+                Ok(status) => {
+                    tg.system_status = Some(status);
+                    if !tg.system_failure_from_action {
+                        tg.system_failure = None;
+                    }
+                }
+                Err(err) => {
+                    tg.system_failure = Some(err.message);
+                    tg.system_failure_from_action = false;
+                }
+            }
+            None
+        }
+        Reply::TelegramSystemActed {
+            seq,
+            is_test,
+            is_connect,
+            result,
+        } => {
+            let tg = &mut s.app_settings.telegram;
+            if seq != tg.system_seq {
+                return None;
+            }
+            tg.system_busy = false;
+            tg.system_seq = tg.system_seq.wrapping_add(1);
+            match result {
+                Ok(status) => {
+                    tg.system_status = Some(status);
+                    tg.system_failure = None;
+                    tg.system_failure_from_action = false;
+                    if is_connect {
+                        tg.system_token = TextEdit::default().secure();
+                    }
+                    if is_test {
+                        tg.system_notice = Some("Test message sent.".to_owned());
+                    }
+                }
+                Err(err) => {
+                    tg.system_failure = Some(err.message);
+                    tg.system_failure_from_action = true;
+                    tg.system_loading = true;
+                    let next_seq = tg.system_seq;
+                    s.preferences
+                        .send_global(Command::LoadTelegramSystem { seq: next_seq });
+                }
+            }
+            None
+        }
+        Reply::TelegramPersonalGlobalLoaded { seq, result } => {
+            let tg = &mut s.app_settings.telegram;
+            if seq != tg.personal_seq || !s.app_settings.open {
+                return None;
+            }
+            tg.personal_loading = false;
+            match result {
+                Ok(Some(status)) => {
+                    tg.personal_status = Some(status);
+                    if !tg.personal_failure_from_action {
+                        tg.personal_failure = None;
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    tg.personal_failure = Some(err.message);
+                    tg.personal_failure_from_action = false;
+                }
+            }
+            None
+        }
+        Reply::TelegramPersonalGlobalActed {
+            seq,
+            is_connect,
+            result,
+        } => {
+            let tg = &mut s.app_settings.telegram;
+            if seq != tg.personal_seq {
+                return None;
+            }
+            tg.personal_busy = false;
+            tg.personal_seq = tg.personal_seq.wrapping_add(1);
+            match result {
+                Ok(Some(status)) => {
+                    tg.personal_status = Some(status);
+                    tg.personal_failure = None;
+                    tg.personal_failure_from_action = false;
+                    if is_connect {
+                        tg.personal_token = TextEdit::default().secure();
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    tg.personal_failure = Some(err.message);
+                    tg.personal_failure_from_action = true;
+                    tg.personal_loading = true;
+                    let next_seq = tg.personal_seq;
+                    s.preferences
+                        .send_global(Command::LoadTelegramPersonalGlobal { seq: next_seq });
+                }
+            }
+            None
+        }
+        Reply::VoiceMessagesStateLoaded { seq, result } => {
+            let tg = &mut s.app_settings.telegram;
+            if seq != tg.voice_seq || !s.app_settings.open {
+                return None;
+            }
+            if let Ok(state) = result {
+                tg.voice_state = state;
+            }
+            None
+        }
+        other => Some(other),
+    }
 }
