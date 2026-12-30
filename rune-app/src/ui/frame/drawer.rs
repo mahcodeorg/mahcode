@@ -209,6 +209,7 @@ impl State {
             || self.sidebar.bot_dialog.is_some()
             || self.sidebar.session_dialog.is_some()
             || self.sidebar.workspace_dialog.is_some()
+            || self.sidebar.project_dialog.is_some()
             || self.overview.deleting.is_some()
     }
 

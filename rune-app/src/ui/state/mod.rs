@@ -176,6 +176,11 @@ pub enum Request {
         workspace_id: String,
         seq: u64,
     },
+    CreateProject {
+        token: u64,
+        path: String,
+        name: String,
+    },
     CreateWorkspace {
         token: u64,
         project_id: String,
@@ -309,6 +314,10 @@ pub enum Reply {
         workspace_id: String,
         seq: u64,
         result: Result<crate::model::layout::LayoutDocument, String>,
+    },
+    ProjectCreated {
+        token: u64,
+        result: Result<Box<crate::model::sidebar::types::Project>, String>,
     },
     WorkspaceCreated {
         token: u64,

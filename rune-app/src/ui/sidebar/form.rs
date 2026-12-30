@@ -5,7 +5,7 @@ use rune::{El, IntoPressHandler, TextEdit, Tx, col, row, text, text_input};
 use super::super::State;
 use super::super::kit::{self, Theme, focusable, radius, size, space};
 
-/// One labelled single-line field. Return submits the dialog; `edit` is `None` while it waits.
+/// One labelled single-line field. Return submits the dialog; It takes no typing while it waits.
 pub(super) struct Entry<'a> {
     pub key: &'a str,
     pub label: &'a str,
@@ -34,9 +34,12 @@ pub(super) fn field(theme: &Theme, entry: Entry<'_>) -> El {
         .label(entry.label.to_owned())
         .single_line()
         .grow(1.0)
-        .min_w(0.0);
-    if !entry.waiting {
-        input = input.on_edit(entry.edit).on_submit(entry.submit);
+        .min_w(0.0)
+        .on_edit(entry.edit)
+        .on_submit(entry.submit);
+    if entry.waiting {
+        // Still focusable: a field that drops the focus hands it to the close button.
+        input = input.read_only(true);
     }
     let mut label = row().gap(space::XS).child(
         text(entry.label.to_owned())

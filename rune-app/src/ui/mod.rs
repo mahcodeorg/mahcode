@@ -573,7 +573,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     root = root
         .children(sidebar::new_workspace::dialog(s, &theme, reduced_motion))
-        .children(sidebar::new_workspace::menu(s, &theme));
+        .children(sidebar::new_workspace::menu(s, &theme))
+        .children(sidebar::new_project::dialog(
+            s,
+            &theme,
+            reduced_motion,
+            narrow,
+        ));
     if let Some(menu) = sidebar::menu::overlay(s, &theme) {
         root = root.child(menu);
     }

@@ -91,6 +91,8 @@ mod message_entrance;
 mod message_entrance_path;
 #[path = "../model_switch_icons.rs"]
 mod model_switch_icons;
+#[path = "../new_project_dialog.rs"]
+mod new_project_dialog;
 #[path = "../new_session_draft.rs"]
 mod new_session_draft;
 #[path = "../new_session_failures.rs"]

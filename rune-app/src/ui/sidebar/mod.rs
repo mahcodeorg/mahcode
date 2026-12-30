@@ -6,6 +6,7 @@ pub mod drag;
 pub mod empty;
 mod form;
 pub mod menu;
+pub mod new_project;
 pub mod new_workspace;
 pub mod options;
 mod projects;
@@ -100,6 +101,9 @@ pub struct SidebarUi {
     collapsed_seeded: bool,
     /// The open "New workspace" dialog.
     pub workspace_dialog: Option<Box<new_workspace::WorkspaceDialog>>,
+    /// The project dialog, and its request on the way, which outlives a closed dialog.
+    pub project_dialog: Option<Box<new_project::ProjectDialog>>,
+    pub project_pending: Option<u64>,
     commands: Option<Sender<Command>>,
 }
 
