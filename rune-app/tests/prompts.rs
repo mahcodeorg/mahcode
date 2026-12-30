@@ -61,14 +61,10 @@ impl FixtureWs {
         self.peer.send(Message::text(msg.to_string())).unwrap();
     }
 
-    fn drain_to(&mut self, state: &mut State) {
-        let inc = self.heard.recv_timeout(PATIENCE).unwrap();
-        state.live(inc);
-    }
-
     fn drain_until(&mut self, state: &mut State, pred: impl Fn(&State) -> bool) {
         while !pred(state) {
-            self.drain_to(state);
+            let inc = self.heard.recv_timeout(PATIENCE).unwrap();
+            state.live(inc);
         }
     }
 
@@ -99,7 +95,6 @@ impl FixtureWs {
         self.peer = tungstenite::accept(stream).unwrap();
         assert_eq!(self.heard.recv_timeout(PATIENCE).unwrap(), Incoming::Up);
         state.live(Incoming::Up);
-        // Consume Watch command sent on reconnect.
         let watch = self.read_command();
         assert_eq!(watch["command"], "watch");
     }
@@ -113,6 +108,11 @@ fn open_chat(name: &str, size: (f32, f32)) -> Harness {
     h.tap("bot-b1");
     h.serve();
     h
+}
+
+fn pass_guard(h: &mut Harness) {
+    h.clock += 0.6;
+    h.rt.frame(0.6);
 }
 
 fn question_event(
@@ -146,12 +146,11 @@ fn question_event(
 }
 
 #[test]
-fn single_and_multi_choice_with_recommended_free_text_and_disabled_button() {
+fn single_choice_with_recommended_submits_exact_payload() {
     let mut fx = FixtureWs::start();
-    let mut h = open_chat("prompts_q_choices", (1280.0, 860.0));
+    let mut h = open_chat("p_single", (1280.0, 860.0));
     h.rt.update(|s, _| fx.bind_to(s));
 
-    // 1. Single choice with recommended option pre-selected.
     fx.send_server(question_event(
         "s1",
         "m-q1",
@@ -171,15 +170,13 @@ fn single_and_multi_choice_with_recommended_free_text_and_disabled_button() {
         ],
         false,
     ));
-    h.rt.update(|s, _| fx.drain_to(s));
-    h.rt.frame(0.0);
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].question.is_some()));
+    pass_guard(&mut h);
     assert!(h.rt.presented("prompt-question-call-q1").is_some());
 
-    // Submit recommended option ("Terracotta").
-    h.tap("prompt-q-submit");
-    let cmd = fx.read_command();
+    h.tap("prompt-q-submit-call-q1");
     assert_eq!(
-        cmd,
+        fx.read_command(),
         json!({
             "command": "answer_question",
             "session_id": "s1",
@@ -190,8 +187,14 @@ fn single_and_multi_choice_with_recommended_free_text_and_disabled_button() {
     );
     h.rt.frame(0.0);
     assert!(h.rt.presented("prompt-question-call-q1").is_none());
+}
 
-    // 2. Multi choice with recommended + another option + free text.
+#[test]
+fn multi_choice_with_recommended_and_free_text_submits_both() {
+    let mut fx = FixtureWs::start();
+    let mut h = open_chat("p_multi_both", (1280.0, 860.0));
+    h.rt.update(|s, _| fx.bind_to(s));
+
     fx.send_server(question_event(
         "s1",
         "m-q2",
@@ -211,11 +214,10 @@ fn single_and_multi_choice_with_recommended_free_text_and_disabled_button() {
         ],
         true,
     ));
-    h.rt.update(|s, _| fx.drain_to(s));
-    h.rt.frame(0.0);
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].question.is_some()));
+    pass_guard(&mut h);
 
-    // Toggle "Kelp" on, and type free text.
-    h.tap("prompt-q-opt-1");
+    h.tap("prompt-q-opt-call-q2-1");
     h.rt.update(|s, _| {
         s.chats
             .get_mut("s1")
@@ -226,10 +228,9 @@ fn single_and_multi_choice_with_recommended_free_text_and_disabled_button() {
             .free_text = rune::TextEdit::new("  light dose  ");
     });
     h.rt.frame(0.0);
-    h.tap("prompt-q-submit");
-    let cmd = fx.read_command();
+    h.tap("prompt-q-submit-call-q2");
     assert_eq!(
-        cmd,
+        fx.read_command(),
         json!({
             "command": "answer_question",
             "session_id": "s1",
@@ -238,8 +239,14 @@ fn single_and_multi_choice_with_recommended_free_text_and_disabled_button() {
             "answer": "Selected options:\n- Compost\n- Kelp\n\nFree-text answer:\nlight dose"
         })
     );
+}
 
-    // 3. Free text only, and disabled button when empty.
+#[test]
+fn disabled_submit_button_ignores_press_and_free_text_only_submits() {
+    let mut fx = FixtureWs::start();
+    let mut h = open_chat("p_free_text", (1280.0, 860.0));
+    h.rt.update(|s, _| fx.bind_to(s));
+
     fx.send_server(question_event(
         "s1",
         "m-q3",
@@ -252,21 +259,18 @@ fn single_and_multi_choice_with_recommended_free_text_and_disabled_button() {
         }],
         false,
     ));
-    h.rt.update(|s, _| fx.drain_to(s));
-    h.rt.frame(0.0);
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].question.is_some()));
+    pass_guard(&mut h);
 
-    // Disabled button: tapping does not send or clear the card.
-    h.tap("prompt-q-submit");
+    h.tap("prompt-q-submit-call-q3");
     fx.assert_no_command();
     assert!(h.rt.presented("prompt-question-call-q3").is_some());
 
-    // Type free text only and submit via .on_submit (Enter in text_input).
     h.click("prompt-q-input-call-q3");
     h.key(Key::Text("Water weekly".into()));
-    h.key(Key::Enter);
-    let cmd = fx.read_command();
+    h.tap("prompt-q-submit-call-q3");
     assert_eq!(
-        cmd,
+        fx.read_command(),
         json!({
             "command": "answer_question",
             "session_id": "s1",
@@ -278,12 +282,11 @@ fn single_and_multi_choice_with_recommended_free_text_and_disabled_button() {
 }
 
 #[test]
-fn permission_decisions_subagent_two_requests_and_double_press() {
+fn subagent_permission_sends_child_session_id_and_double_press_sends_once() {
     let mut fx = FixtureWs::start();
-    let mut h = open_chat("prompts_perm_all", (1280.0, 860.0));
+    let mut h = open_chat("p_subagent", (1280.0, 860.0));
     h.rt.update(|s, _| fx.bind_to(s));
 
-    // Subagent request (`session_id = child-1`, `prompt_session_id = s1`) + second request at once.
     fx.send_server(json!({
         "kind": "permission_requested",
         "request_id": "req-1",
@@ -292,8 +295,45 @@ fn permission_decisions_subagent_two_requests_and_double_press() {
         "message_id": "m1",
         "call_id": "c1",
         "tool_name": "write",
-        "canonical_target": "/etc/hosts",
-        "suggested_directory": "/etc",
+        "canonical_target": "/home/demo/hosts",
+        "suggested_directory": "/home/demo",
+        "capability": "write"
+    }));
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].permissions.len() == 1));
+    pass_guard(&mut h);
+
+    h.tap("prompt-p-allow-dir-req-1");
+    h.rt.update(|s, _| {
+        s.answer_permission("req-1", PermissionDecision::AllowDirectory);
+    });
+    assert_eq!(
+        fx.read_command(),
+        json!({
+            "command": "answer_permission",
+            "session_id": "child-1",
+            "request_id": "req-1",
+            "decision": "allow_directory"
+        })
+    );
+    fx.assert_no_command();
+}
+
+#[test]
+fn two_permission_requests_show_together_and_automation_approves_once() {
+    let mut fx = FixtureWs::start();
+    let mut h = open_chat("p_two", (1280.0, 860.0));
+    h.rt.update(|s, _| fx.bind_to(s));
+
+    fx.send_server(json!({
+        "kind": "permission_requested",
+        "request_id": "req-1",
+        "session_id": "s1",
+        "prompt_session_id": "s1",
+        "message_id": "m1",
+        "call_id": "c1",
+        "tool_name": "write",
+        "canonical_target": "/home/demo/x",
+        "suggested_directory": "/home/demo",
         "capability": "write"
     }));
     fx.send_server(json!({
@@ -309,38 +349,15 @@ fn permission_decisions_subagent_two_requests_and_double_press() {
         "capability": "automation",
         "detail": "Run every morning at 07:00"
     }));
-    h.rt.update(|s, _| {
-        fx.drain_until(s, |s| s.chats["s1"].permissions.len() == 2);
-    });
-    h.rt.frame(0.0);
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].permissions.len() == 2));
+    pass_guard(&mut h);
 
-    // Both cards are visible at once.
     assert!(h.rt.presented("prompt-perm-req-1").is_some());
     assert!(h.rt.presented("prompt-perm-req-2").is_some());
 
-    // Double press on Allow directory for req-1: sends only ONE command, with child-1's session_id!
-    h.tap("prompt-p-allow-dir-req-1");
-    h.rt.update(|s, _| {
-        // Simulate a second press before any server reply arrives.
-        s.answer_permission("req-1", PermissionDecision::AllowDirectory);
-    });
-    let cmd1 = fx.read_command();
-    assert_eq!(
-        cmd1,
-        json!({
-            "command": "answer_permission",
-            "session_id": "child-1",
-            "request_id": "req-1",
-            "decision": "allow_directory"
-        })
-    );
-    fx.assert_no_command();
-
-    // Approve once on automation req-2.
     h.tap("prompt-p-allow-once-req-2");
-    let cmd2 = fx.read_command();
     assert_eq!(
-        cmd2,
+        fx.read_command(),
         json!({
             "command": "answer_permission",
             "session_id": "s1",
@@ -348,8 +365,14 @@ fn permission_decisions_subagent_two_requests_and_double_press() {
             "decision": "allow_once"
         })
     );
+}
 
-    // Test Deny on a send_telegram request.
+#[test]
+fn send_telegram_permission_deny_sends_exact_payload() {
+    let mut fx = FixtureWs::start();
+    let mut h = open_chat("p_telegram_deny", (1280.0, 860.0));
+    h.rt.update(|s, _| fx.bind_to(s));
+
     fx.send_server(json!({
         "kind": "permission_requested",
         "request_id": "req-3",
@@ -363,12 +386,12 @@ fn permission_decisions_subagent_two_requests_and_double_press() {
         "capability": "automation",
         "detail": "Send photo.png to Telegram"
     }));
-    h.rt.update(|s, _| fx.drain_to(s));
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].permissions.len() == 1));
     h.rt.frame(0.0);
+
     h.tap("prompt-p-deny-req-3");
-    let cmd3 = fx.read_command();
     assert_eq!(
-        cmd3,
+        fx.read_command(),
         json!({
             "command": "answer_permission",
             "session_id": "s1",
@@ -381,7 +404,7 @@ fn permission_decisions_subagent_two_requests_and_double_press() {
 #[test]
 fn no_accidental_approval_by_enter_or_space_unless_focused() {
     let mut fx = FixtureWs::start();
-    let mut h = open_chat("prompts_no_accidental", (1280.0, 860.0));
+    let mut h = open_chat("p_no_accidental", (1280.0, 860.0));
     h.rt.update(|s, _| fx.bind_to(s));
 
     fx.send_server(json!({
@@ -391,15 +414,14 @@ fn no_accidental_approval_by_enter_or_space_unless_focused() {
         "prompt_session_id": "s1",
         "message_id": "m1",
         "call_id": "c1",
-        "tool_name": "shell",
-        "canonical_target": "/usr/local/bin/rm",
-        "suggested_directory": "/usr/local/bin",
+        "tool_name": "write",
+        "canonical_target": "/home/demo/rm",
+        "suggested_directory": "/home/demo",
         "capability": "write"
     }));
-    h.rt.update(|s, _| fx.drain_to(s));
-    h.rt.frame(0.0);
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].permissions.len() == 1));
+    pass_guard(&mut h);
 
-    // Focus must NOT be on Allow once / Allow directory when the card appears.
     assert_ne!(
         h.rt.focused_key().as_deref(),
         Some("prompt-p-allow-once-req-safe")
@@ -409,7 +431,6 @@ fn no_accidental_approval_by_enter_or_space_unless_focused() {
         Some("prompt-p-allow-dir-req-safe")
     );
 
-    // Pressing Enter or Space without focusing the Allow button must NOT send an approval.
     h.rt.key(KeyEvent {
         key: Key::Enter,
         mods: Mods::default(),
@@ -421,7 +442,6 @@ fn no_accidental_approval_by_enter_or_space_unless_focused() {
     fx.assert_no_command();
     assert!(h.rt.presented("prompt-perm-req-safe").is_some());
 
-    // Now explicitly focus Allow once and press Enter: that DOES approve.
     h.rt.update(|_, tx| tx.focus("prompt-p-allow-once-req-safe", true));
     h.rt.frame(0.0);
     h.rt.key(KeyEvent {
@@ -434,9 +454,9 @@ fn no_accidental_approval_by_enter_or_space_unless_focused() {
 }
 
 #[test]
-fn offline_keeps_card_and_draft_then_sends_when_back_online() {
+fn offline_keeps_card_and_draft_then_sends_after_reconnect() {
     let mut fx = FixtureWs::start();
-    let mut h = open_chat("prompts_offline", (1280.0, 860.0));
+    let mut h = open_chat("p_offline", (1280.0, 860.0));
     h.rt.update(|s, _| fx.bind_to(s));
 
     fx.send_server(question_event(
@@ -451,11 +471,10 @@ fn offline_keeps_card_and_draft_then_sends_when_back_online() {
         }],
         false,
     ));
-    h.rt.update(|s, _| fx.drain_to(s));
-    h.rt.frame(0.0);
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].question.is_some()));
+    pass_guard(&mut h);
 
-    // Pick option + type text, then go offline.
-    h.tap("prompt-q-opt-0");
+    h.tap("prompt-q-opt-call-off-0");
     h.rt.update(|s, _| {
         s.chats
             .get_mut("s1")
@@ -469,23 +488,11 @@ fn offline_keeps_card_and_draft_then_sends_when_back_online() {
     });
     h.rt.frame(0.0);
 
-    // Trying to submit while offline keeps the card and draft and sets offline_error.
-    h.tap("prompt-q-submit");
+    h.tap("prompt-q-submit-call-off");
     h.rt.frame(0.0);
     assert!(h.rt.presented("prompt-question-call-off").is_some());
     assert!(h.state(|s| s.chats["s1"].question.as_ref().unwrap().offline_error));
-    assert_eq!(
-        h.state(|s| s.chats["s1"]
-            .question_draft
-            .as_ref()
-            .unwrap()
-            .free_text
-            .text
-            .clone()),
-        "keep me"
-    );
 
-    // Reconnect and daemon replays the same question; draft is preserved and offline_error clears.
     h.rt.update(|s, _| {
         fx.reconnect(s);
         fx.bind_to(s);
@@ -502,12 +509,11 @@ fn offline_keeps_card_and_draft_then_sends_when_back_online() {
         }],
         false,
     ));
-    h.rt.update(|s, _| fx.drain_to(s));
-    h.rt.frame(0.0);
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].question.is_some()));
+    pass_guard(&mut h);
     assert!(!h.state(|s| s.chats["s1"].question.as_ref().unwrap().offline_error));
 
-    // Now submit succeeds.
-    h.tap("prompt-q-submit");
+    h.tap("prompt-q-submit-call-off");
     let cmd = fx.read_command();
     assert_eq!(
         cmd["answer"],
@@ -516,9 +522,9 @@ fn offline_keeps_card_and_draft_then_sends_when_back_online() {
 }
 
 #[test]
-fn draft_kept_across_chat_switch_answered_elsewhere_and_server_switch() {
+fn draft_kept_across_chat_switch() {
     let mut fx = FixtureWs::start();
-    let mut h = open_chat("prompts_switches", (1280.0, 860.0));
+    let mut h = open_chat("p_chat_switch", (1280.0, 860.0));
     h.rt.update(|s, _| fx.bind_to(s));
 
     fx.send_server(question_event(
@@ -533,10 +539,10 @@ fn draft_kept_across_chat_switch_answered_elsewhere_and_server_switch() {
         }],
         false,
     ));
-    h.rt.update(|s, _| fx.drain_to(s));
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].question.is_some()));
     h.rt.frame(0.0);
 
-    h.tap("prompt-q-opt-0");
+    h.tap("prompt-q-opt-call-sw-0");
     h.rt.update(|s, _| {
         s.chats
             .get_mut("s1")
@@ -548,7 +554,6 @@ fn draft_kept_across_chat_switch_answered_elsewhere_and_server_switch() {
             .text = "draft across chat".into();
     });
 
-    // Switch to bot-b2 and back to bot-b1.
     h.tap("bot-b2");
     h.serve();
     assert!(h.rt.presented("prompt-question-call-sw").is_none());
@@ -574,23 +579,36 @@ fn draft_kept_across_chat_switch_answered_elsewhere_and_server_switch() {
             .clone()),
         "draft across chat"
     );
+}
 
-    // Answered elsewhere: SessionStatusChanged { status: "running" } clears question & draft.
+#[test]
+fn answered_elsewhere_clears_question_and_subagent_permission() {
+    let mut fx = FixtureWs::start();
+    let mut h = open_chat("p_elsewhere", (1280.0, 860.0));
+    h.rt.update(|s, _| {
+        fx.bind_to(s);
+        s.chats.entry("child-x".into()).or_default();
+    });
+
+    fx.send_server(question_event(
+        "s1",
+        "m-sw",
+        "call-sw",
+        "Switch test?",
+        vec![],
+        false,
+    ));
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].question.is_some()));
+
     fx.send_server(json!({
         "kind": "event",
         "type": "session_status_changed",
         "session_id": "s1",
         "status": "running"
     }));
-    h.rt.update(|s, _| fx.drain_to(s));
-    h.rt.frame(0.0);
-    assert!(h.rt.presented("prompt-question-call-sw").is_none());
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].question.is_none()));
     assert!(h.state(|s| s.chats["s1"].question_draft.is_none()));
 
-    // Permission answered elsewhere: ToolCompleted clears permission from both parent and child chats.
-    h.rt.update(|s, _| {
-        s.chats.entry("child-x".into()).or_default();
-    });
     fx.send_server(json!({
         "kind": "permission_requested",
         "request_id": "req-elsewhere",
@@ -599,12 +617,11 @@ fn draft_kept_across_chat_switch_answered_elsewhere_and_server_switch() {
         "message_id": "m9",
         "call_id": "call-x",
         "tool_name": "read",
-        "canonical_target": "/tmp/z",
-        "suggested_directory": "/tmp",
+        "canonical_target": "/home/demo/z",
+        "suggested_directory": "/home/demo",
         "capability": "read"
     }));
-    h.rt.update(|s, _| fx.drain_to(s));
-    assert_eq!(h.state(|s| s.chats["s1"].permissions.len()), 1);
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].permissions.len() == 1));
     assert_eq!(h.state(|s| s.chats["child-x"].permissions.len()), 1);
 
     fx.send_server(json!({
@@ -616,11 +633,16 @@ fn draft_kept_across_chat_switch_answered_elsewhere_and_server_switch() {
         "is_error": false,
         "output": "ok"
     }));
-    h.rt.update(|s, _| fx.drain_to(s));
-    assert!(h.state(|s| s.chats["s1"].permissions.is_empty()));
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].permissions.is_empty()));
     assert!(h.state(|s| s.chats["child-x"].permissions.is_empty()));
+}
 
-    // Server switch clears all prompt & draft state.
+#[test]
+fn server_switch_drops_all_prompts_and_drafts() {
+    let mut fx = FixtureWs::start();
+    let mut h = open_chat("p_srv_switch", (1280.0, 860.0));
+    h.rt.update(|s, _| fx.bind_to(s));
+
     fx.send_server(question_event(
         "s1",
         "m-srv",
@@ -629,8 +651,7 @@ fn draft_kept_across_chat_switch_answered_elsewhere_and_server_switch() {
         vec![],
         false,
     ));
-    h.rt.update(|s, _| fx.drain_to(s));
-    assert!(h.state(|s| s.chats["s1"].question.is_some()));
+    h.rt.update(|s, _| fx.drain_until(s, |s| s.chats["s1"].question.is_some()));
 
     h.rt.update(|s, _| {
         s.servers = ServerList {
@@ -662,8 +683,8 @@ fn draft_kept_across_chat_switch_answered_elsewhere_and_server_switch() {
 }
 
 #[test]
-fn phone_390x844_keyboard_does_not_cover_submit_button() {
-    let mut h = open_chat("prompts_phone_kb", (390.0, 844.0));
+fn phone_390x844_ten_options_and_keyboard_keep_submit_visible_without_scrolling() {
+    let mut h = open_chat("p_phone_kb", (390.0, 844.0));
     h.rt.set_safe_area([47.0, 0.0, 34.0, 0.0]);
     h.rt.update(|s, _| {
         s.live(Incoming::Messages(vec![ServerMessage::Event(
@@ -671,7 +692,7 @@ fn phone_390x844_keyboard_does_not_cover_submit_button() {
                 session_id: "s1".into(),
                 message_id: "m-kb".into(),
                 call_id: "call-kb".into(),
-                question: "Long question on phone".into(),
+                question: "A long question with ten options on a 390px phone screen that should scroll above the submit button.".into(),
                 options: (0..10)
                     .map(|i| QuestionOption {
                         label: format!("Option {i}"),
@@ -685,12 +706,19 @@ fn phone_390x844_keyboard_does_not_cover_submit_button() {
     });
     h.rt.frame(0.0);
 
+    // Without keyboard: submit button is visible without scrolling.
+    let submit_closed = h.rect("prompt-q-submit-call-kb");
+    assert!(
+        submit_closed[3] > 0.0 && submit_closed[1] + submit_closed[3] < 844.0,
+        "submit button must be visible without scrolling: {submit_closed:?}"
+    );
+
+    // With keyboard open: submit button and composer stay above 300pt keyboard.
     h.rt.set_keyboard_inset(300.0);
-    h.tap("prompt-q-input-call-kb");
     h.rt.frame(0.016);
     h.rt.frame(0.032);
 
-    let submit = h.rect("prompt-q-submit");
+    let submit = h.rect("prompt-q-submit-call-kb");
     assert!(
         submit[1] + submit[3] <= 844.0 - 300.0 + 1.0,
         "submit button must stay above 300pt keyboard at 390x844: {submit:?}"

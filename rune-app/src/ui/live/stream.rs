@@ -127,9 +127,15 @@ impl State {
                 output,
                 ..
             } => {
+                let mut removed = false;
                 for chat in self.chats.values_mut() {
+                    let before = chat.permissions.len();
                     chat.permissions
                         .retain(|p| !(p.session_id == session_id && p.call_id == call_id));
+                    removed |= chat.permissions.len() != before;
+                }
+                if removed {
+                    self.arm_prompt_guard();
                 }
                 let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&session_id) {

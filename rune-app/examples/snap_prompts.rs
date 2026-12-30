@@ -129,9 +129,9 @@ fn make_state(scene: &str) -> State {
                     message_id: "m2".into(),
                     call_id: "c1".into(),
                     tool_name: "write_file".into(),
-                    canonical_target: "/Users/varg/greenhouse-configs/schedules/tomatoes.json"
+                    canonical_target: "/home/demo/greenhouse-configs/schedules/tomatoes.json"
                         .into(),
-                    suggested_directory: "/Users/varg/greenhouse-configs/schedules".into(),
+                    suggested_directory: "/home/demo/greenhouse-configs/schedules".into(),
                     capability: PermissionCapability::Write,
                     detail: None,
                 },
@@ -153,6 +153,66 @@ fn make_state(scene: &str) -> State {
                         .into(),
                 ),
             }]));
+        }
+        "shell" => {
+            state.live(Incoming::Messages(vec![ServerMessage::PermissionRequested {
+                request_id: "r3".into(),
+                session_id: "s1".into(),
+                prompt_session_id: "s1".into(),
+                message_id: "m2".into(),
+                call_id: "c3".into(),
+                tool_name: "shell".into(),
+                canonical_target: "/home/demo/greenhouse".into(),
+                suggested_directory: "/home/demo/greenhouse".into(),
+                capability: PermissionCapability::Shell,
+                detail: Some("python3 scripts/calibrate_sensors.py --bed all --dry-run".into()),
+            }]));
+        }
+        "two" => {
+            state.live(Incoming::Messages(vec![
+                ServerMessage::PermissionRequested {
+                    request_id: "r4".into(),
+                    session_id: "s1".into(),
+                    prompt_session_id: "s1".into(),
+                    message_id: "m2".into(),
+                    call_id: "c4".into(),
+                    tool_name: "shell".into(),
+                    canonical_target: "/home/demo/greenhouse".into(),
+                    suggested_directory: "/home/demo/greenhouse".into(),
+                    capability: PermissionCapability::Shell,
+                    detail: Some("ls -la /home/demo/greenhouse-configs".into()),
+                },
+                ServerMessage::PermissionRequested {
+                    request_id: "r5".into(),
+                    session_id: "s1".into(),
+                    prompt_session_id: "s1".into(),
+                    message_id: "m2".into(),
+                    call_id: "c5".into(),
+                    tool_name: "write_file".into(),
+                    canonical_target: "/home/demo/greenhouse-configs/alerts.toml".into(),
+                    suggested_directory: "/home/demo/greenhouse-configs".into(),
+                    capability: PermissionCapability::Write,
+                    detail: None,
+                },
+            ]));
+        }
+        "ten_options" => {
+            state.live(Incoming::Messages(vec![ServerMessage::Event(
+                Event::QuestionRequested {
+                    session_id: "s1".into(),
+                    message_id: "m2".into(),
+                    call_id: "q10".into(),
+                    question: "We found ten candidate cultivars for the north bench. Which ones should we prioritize for the winter trial based on cold tolerance and yield?".into(),
+                    options: (1..=10)
+                        .map(|i| QuestionOption {
+                            label: format!("Cultivar #{i}"),
+                            description: format!("Cold-hardy line {i} for north bench."),
+                            recommended: i == 1,
+                        })
+                        .collect(),
+                    multi: true,
+                },
+            )]));
         }
         _ => {}
     }

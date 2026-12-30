@@ -353,7 +353,9 @@ pub(super) fn session_notices(
         reduced_motion,
     ));
     cards.extend(prompts::cards(s, target.session_id, theme, narrow));
-    if chat.is_none_or(|c| c.question.is_none() && c.permissions.is_empty()) && target.has_attention
+    if chat.is_none_or(|c| {
+        c.question.is_none() && c.permissions.is_empty() && !c.attention_answered
+    }) && target.has_attention
     {
         cards.push(kit::ask_card(
             theme,
@@ -384,20 +386,7 @@ pub(super) fn session_notices(
     if cards.is_empty() && strips.is_empty() {
         return None;
     }
-    let max_notices_h = if narrow {
-        if theme.insets.keyboard > 0.0 {
-            220.0
-        } else {
-            380.0
-        }
-    } else {
-        460.0
-    };
-    let mut stack = column(narrow)
-        .max_h(max_notices_h)
-        .scroll(ScrollSpec::default())
-        .gap(space::S)
-        .children(cards);
+    let mut stack = column(narrow).gap(space::S).children(cards);
     for strip in strips {
         stack = stack.child(row().w_full().justify_center().child(strip));
     }

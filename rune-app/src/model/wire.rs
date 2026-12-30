@@ -34,24 +34,44 @@ pub enum PermissionDecision {
 }
 
 /// What capability a permission prompt is asking for.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionCapability {
     #[default]
     Read,
     Write,
     Automation,
-    #[serde(other)]
-    Other,
+    Shell,
+    Other(String),
+}
+
+impl<'de> Deserialize<'de> for PermissionCapability {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Ok(match s.as_str() {
+            "read" => Self::Read,
+            "write" => Self::Write,
+            "automation" => Self::Automation,
+            "shell" => Self::Shell,
+            _ => Self::Other(s),
+        })
+    }
 }
 
 impl PermissionCapability {
-    pub fn label(&self) -> &'static str {
+    pub fn label(&self) -> &str {
         match self {
             PermissionCapability::Read => "read",
             PermissionCapability::Write => "write",
             PermissionCapability::Automation => "automation",
-            PermissionCapability::Other => "access",
+            PermissionCapability::Shell => "shell",
+            PermissionCapability::Other(raw) => {
+                if raw.is_empty() {
+                    "access"
+                } else {
+                    raw.as_str()
+                }
+            }
         }
     }
 }

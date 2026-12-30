@@ -32,7 +32,11 @@ pub struct Chat {
     pub waiting: Vec<WaitingMessage>,
     pub question: Option<PendingQuestion>,
     pub question_draft: Option<QuestionDraft>,
+    /// Sink for `on_edit` closures from a superseded question so they never touch the new draft.
+    pub stale_question_edit: rune::TextEdit,
     pub permissions: Vec<PendingPermission>,
+    /// True after a prompt was answered locally until `Reply::Bots` brings fresh attention state.
+    pub attention_answered: bool,
     /// What a failed model request says while it waits to be repeated.
     pub retrying: Option<String>,
     /// The last error the turn ended with.
@@ -115,7 +119,9 @@ impl Default for Chat {
             waiting: Vec::new(),
             question: None,
             question_draft: None,
+            stale_question_edit: rune::TextEdit::default(),
             permissions: Vec::new(),
+            attention_answered: false,
             retrying: None,
             failure: None,
             summary_words: 0,

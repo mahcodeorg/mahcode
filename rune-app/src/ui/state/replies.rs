@@ -169,6 +169,11 @@ impl State {
                 }
                 self.known_bot_sessions = bots.iter().map(|b| b.session_id.clone()).collect();
                 self.bots = bots;
+                for bot in &self.bots {
+                    if let Some(chat) = self.chats.get_mut(&bot.session_id) {
+                        chat.attention_answered = false;
+                    }
+                }
                 self.hydrate_summary_progress();
                 self.sort_bots();
                 self.forget_gone_bot_menu();
