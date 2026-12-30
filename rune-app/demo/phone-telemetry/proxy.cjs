@@ -18,6 +18,7 @@ const demoMsgs = JSON.parse(fs.readFileSync(path.join(FIX, 'm_s-demo.json'), 'ut
 
 const gardenerSid = process.argv[2] || '';
 const demoSid = process.argv[3] || '';
+const token = process.argv[4] || process.env.DAEMON_TOKEN || '';
 
 const server = http.createServer((req, res) => {
   const p = req.url.split('?')[0];
@@ -32,8 +33,12 @@ const server = http.createServer((req, res) => {
   if (demoSid && p === `/api/sessions/${demoSid}/messages`) {
     return send(demoMsgs);
   }
+  const headers = { ...req.headers, host: '127.0.0.1:4141' };
+  if (token) {
+    headers.authorization = `Bearer ${token}`;
+  }
   const o = http.request(
-    { host: '127.0.0.1', port: 4141, path: req.url, method: req.method, headers: req.headers },
+    { host: '127.0.0.1', port: 4141, path: req.url, method: req.method, headers },
     (r) => {
       res.writeHead(r.statusCode, r.headers);
       r.pipe(res);
@@ -50,7 +55,13 @@ server.on('upgrade', (req, socket, head) => {
   const up = net.connect(4141, '127.0.0.1', () => {
     const raw = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      const k = req.rawHeaders[i].toLowerCase();
+      if (k === 'host' || (token && k === 'authorization')) continue;
       raw.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+    }
+    raw.push('Host: 127.0.0.1:4141');
+    if (token) {
+      raw.push(`Authorization: Bearer ${token}`);
     }
     up.write(raw.join('\r\n') + '\r\n\r\n');
     if (head && head.length) up.write(head);
