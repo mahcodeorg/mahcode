@@ -368,7 +368,7 @@ fn the_composer_clears_the_card_and_recentres_when_it_closes() {
     h.click("overview-toggle");
     assert!(h.rect("overview-b1").is_none());
     let composer = h.rect("composer-box").expect("the message box");
-    let centre = (49.0 + 340.0 + 1500.0) / 2.0;
+    let centre = (49.0 + 336.0 + 1500.0) / 2.0;
     let middle = composer[0] + composer[2] / 2.0;
     assert!((middle - centre).abs() < 1.0, "{composer:?}");
 }

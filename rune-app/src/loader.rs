@@ -51,6 +51,15 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             result: source.set_favorites(&ids),
             previous,
         },
+        Request::PinSession {
+            session_id,
+            pinned,
+            seq,
+        } => Reply::SessionPinned {
+            result: source.pin_session(&session_id, pinned).map(Box::new),
+            session_id,
+            seq,
+        },
         Request::SetModel {
             session_id,
             model,

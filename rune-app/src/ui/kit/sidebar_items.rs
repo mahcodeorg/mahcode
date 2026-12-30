@@ -11,7 +11,7 @@ use super::{Theme, avatar, focusable, icons};
 /// Small uppercase letter-spaced faint heading (`BOTS`, `SESSIONS`, `WORKTREES`).
 pub fn section_heading(theme: &Theme, label: &str) -> El {
     let spaced = label.to_uppercase();
-    row().w_full().h(22.0).px(space::S).center_y().child(
+    row().w_full().h(24.0).px(space::S).center_y().child(
         text(spaced)
             .font(theme.text(size::MICRO, 650.0))
             .color(theme.faint.alpha(0.85)),
@@ -33,7 +33,7 @@ pub fn fold_heading<M>(
     };
     let button = focusable(row(), theme)
         .key(key.to_owned())
-        .h(22.0)
+        .h(24.0)
         .px(space::S)
         .gap(space::XS)
         .center_y()
@@ -47,7 +47,7 @@ pub fn fold_heading<M>(
                 .font(theme.text(size::MICRO, 650.0))
                 .color(theme.faint.alpha(0.85)),
         )
-        .child(icons::view(chevron, 10.0, theme.faint));
+        .child(icons::view(chevron, 11.0, theme.faint));
     // Only the words are pressed, not the whole line.
     row().w_full().child(button)
 }
@@ -206,6 +206,7 @@ pub fn context_gauge(theme: &Theme, ratio: Option<f32>, label: &str, tone: Gauge
         .child(
             text(label.to_owned())
                 .font(theme.text(size::TINY, 500.0))
+                .font_features([(*b"tnum", 1)])
                 .color(text_color)
                 .shrink_by(0.0),
         )
@@ -447,6 +448,7 @@ pub fn bot_row<M>(
     let mut line1 = row()
         .w_full()
         .min_w(0.0)
+        .h(18.0)
         .gap(space::S)
         .center_y()
         .child(names);
@@ -493,6 +495,8 @@ pub fn bot_row<M>(
         .key(format!("{key}-facts"))
         .w_full()
         .min_w(0.0)
+        .mt(2.0)
+        .h(16.0)
         .gap(5.0)
         .center_y()
         .child(facts);
@@ -500,6 +504,7 @@ pub fn bot_row<M>(
         line3 = line3.child(
             text(data.ago.to_owned())
                 .font(theme.text(size::TINY, 450.0))
+                .font_features([(*b"tnum", 1)])
                 .color(theme.faint)
                 .shrink_by(0.0),
         );
@@ -508,16 +513,18 @@ pub fn bot_row<M>(
         line3 = line3.child(el().w(34.0).shrink_by(0.0));
     }
 
-    let mut bottom_left = col().w_full().min_w(0.0).gap(space::HAIR);
+    let mut bottom_left = col().w_full().min_w(0.0);
     if let Some(role) = data.role
         && !role.is_empty()
     {
         bottom_left = bottom_left.child(
-            text(role.to_owned())
-                .font(theme.text(size::SMALL, 400.0))
-                .color(theme.muted)
-                .truncate()
-                .w_full(),
+            row().w_full().min_w(0.0).h(16.0).center_y().child(
+                text(role.to_owned())
+                    .font(theme.text(size::SMALL, 400.0))
+                    .color(theme.muted)
+                    .truncate()
+                    .w_full(),
+            ),
         );
     }
     bottom_left = bottom_left.child(line3);
@@ -526,7 +533,6 @@ pub fn bot_row<M>(
         .key(format!("{key}-text"))
         .grow(1.0)
         .min_w(0.0)
-        .gap(space::HAIR)
         .child(line1)
         .child(bottom_left);
 
@@ -585,6 +591,7 @@ pub struct SessionRowData<'a> {
     pub note: Option<&'a str>,
     /// Context percent, or a dash.
     pub gauge: &'a str,
+    pub gauge_tone: GaugeTone,
     pub model: Option<(&'a str, &'a str)>,
     pub ago: &'a str,
     pub pinned: bool,
@@ -634,16 +641,26 @@ pub fn session_row<M>(
     if data.pinned {
         first = first.child(icons::view(&icons::PIN, 10.0, theme.faint));
     }
+    let gauge_color = if data.gauge == "—" {
+        theme.faint
+    } else {
+        match data.gauge_tone {
+            GaugeTone::Ok => theme.muted,
+            GaugeTone::Warn => theme.working,
+            GaugeTone::Danger => theme.danger,
+        }
+    };
     let mut meta = row()
         .w_full()
         .min_w(0.0)
-        .h(16.0)
+        .h(14.0)
         .gap(space::S)
         .center_y()
         .child(
             text(data.gauge.to_owned())
                 .font(theme.text(size::TINY, 450.0))
-                .color(theme.faint)
+                .font_features([(*b"tnum", 1)])
+                .color(gauge_color)
                 .shrink_by(0.0),
         );
     if let Some((label, family)) = data.model {
@@ -654,17 +671,18 @@ pub fn session_row<M>(
         meta = meta.child(
             text(data.ago.to_owned())
                 .font(theme.text(size::TINY, 450.0))
+                .font_features([(*b"tnum", 1)])
                 .color(theme.faint)
                 .shrink_by(0.0),
         );
     }
-    let words = col().grow(1.0).min_w(0.0).gap(1.0).child(first).child(meta);
+    let words = col().grow(1.0).min_w(0.0).gap(2.0).child(first).child(meta);
 
     let inner = row()
         .w_full()
         .min_w(0.0)
         .px(space::S)
-        .py(5.0)
+        .py(6.0)
         .gap(space::S)
         .center_y()
         .child(state_ring(theme, data.state))
@@ -768,12 +786,22 @@ pub fn worktree_row<M>(
     line
 }
 
+/// Git summary shown beside a project name (`WorkspaceGitSummary`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GitSummary<'a> {
+    pub branch: &'a str,
+    pub ahead: u32,
+    pub behind: u32,
+    pub insertions: u32,
+    pub deletions: u32,
+}
+
 /// Plain data for a [`project_card`].
 pub struct ProjectCard<'a> {
     pub key: &'a str,
     pub title: &'a str,
     pub count: usize,
-    pub branch: Option<&'a str>,
+    pub git: Option<GitSummary<'a>>,
     /// Shown on a folded card while something inside wants a look.
     pub mark: Option<RingState>,
     pub open: bool,
@@ -790,7 +818,7 @@ pub fn project_card<M>(
         key,
         title,
         count,
-        branch,
+        git,
         mark,
         open,
     } = card;
@@ -803,7 +831,7 @@ pub fn project_card<M>(
         .key(format!("{key}-head"))
         .w_full()
         .min_w(0.0)
-        .h(34.0)
+        .h(32.0)
         .px(space::S)
         .gap(6.0)
         .center_y()
@@ -823,27 +851,61 @@ pub fn project_card<M>(
         .child(
             text(count.to_string())
                 .font(theme.text(size::TINY, 450.0))
+                .font_features([(*b"tnum", 1)])
                 .color(theme.faint)
                 .shrink_by(0.0),
         );
-    if let Some(branch) = branch
-        && !branch.is_empty()
+    if let Some(git) = git
+        && !git.branch.is_empty()
     {
         // The branch gives way before the name does, but stays readable.
-        header = header.child(
-            row()
-                .min_w(64.0)
-                .shrink_by(4.0)
-                .gap(3.0)
-                .center_y()
-                .child(icons::view(&icons::GIT_BRANCH, 11.0, theme.faint))
-                .child(
-                    text(branch.to_owned())
-                        .font(theme.mono(size::TINY))
-                        .color(theme.faint)
-                        .truncate(),
-                ),
-        );
+        let mut git_row = row()
+            .min_w(48.0)
+            .shrink_by(4.0)
+            .gap(4.0)
+            .center_y()
+            .child(icons::view(&icons::GIT_BRANCH, 11.0, theme.faint))
+            .child(
+                text(git.branch.to_owned())
+                    .font(theme.mono(size::TINY))
+                    .color(theme.faint)
+                    .truncate(),
+            );
+        if git.ahead > 0 {
+            git_row = git_row.child(
+                text(format!("↑{}", git.ahead))
+                    .font(theme.mono(size::TINY))
+                    .color(theme.faint)
+                    .shrink_by(0.0),
+            );
+        }
+        if git.behind > 0 {
+            git_row = git_row.child(
+                text(format!("↓{}", git.behind))
+                    .font(theme.mono(size::TINY))
+                    .color(theme.faint)
+                    .shrink_by(0.0),
+            );
+        }
+        if git.insertions > 0 || git.deletions > 0 {
+            git_row = git_row.child(
+                row()
+                    .shrink_by(0.0)
+                    .center_y()
+                    .child(
+                        text(format!("+{}", git.insertions))
+                            .font(theme.mono(size::TINY))
+                            .color(theme.success),
+                    )
+                    .child(text("/").font(theme.mono(size::TINY)).color(theme.faint))
+                    .child(
+                        text(format!("−{}", git.deletions))
+                            .font(theme.mono(size::TINY))
+                            .color(theme.danger),
+                    ),
+            );
+        }
+        header = header.child(git_row);
     }
 
     if let Some(mark) = mark {

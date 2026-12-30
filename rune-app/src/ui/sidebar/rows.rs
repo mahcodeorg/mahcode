@@ -21,7 +21,7 @@ use crate::model::sidebar::model_info::{
 use crate::model::sidebar::status::{
     BotStatusTone, SessionUiState, bot_counts_text, bot_role, bot_row_status, session_ui_state,
 };
-use crate::model::sidebar::time::{format_ago, short_ago};
+use crate::model::sidebar::time::format_ago;
 use crate::model::sidebar::tree::WorkspaceNode;
 use crate::model::types::{Bot, Model};
 
@@ -503,7 +503,7 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
         session.context_window,
         model_id,
     );
-    let ago = short_ago(&format_ago(Some(last_at(session)), cx.now_ms));
+    let ago = format_ago(Some(last_at(session)), cx.now_ms);
     let activity = if session.summarizing {
         Some("Summarizing")
     } else if session.compacting {
@@ -525,6 +525,7 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
             state,
             note: activity,
             gauge: &gauge.percent_label,
+            gauge_tone: gauge_tone(gauge.level),
             model: model.as_ref().map(|(n, f)| (n.as_str(), *f)),
             ago: &ago,
             pinned: session.pinned_at.is_some(),

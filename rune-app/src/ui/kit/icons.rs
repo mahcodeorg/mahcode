@@ -52,6 +52,7 @@ icons! {
     PANEL_LEFT = r#"<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3V13"/>"#;
     LAYOUT_LIST = r#"<rect x="2.500" y="3" width="3.500" height="3.500" rx="0.8"/><rect x="2.500" y="9.500" width="3.500" height="3.500" rx="0.8"/><path d="M8.500 4.800H13.500M8.500 11.300H13.500"/>"#;
     MENU = r#"<path d="M2.500 4.500H13.500M2.500 8H13.500M2.500 11.500H13.500"/>"#;
+    LIST_FILTER = r#"<path d="M2 3.5h12M4.5 8h7M6.8 12.5h2.4"/>"#;
     SEARCH = r#"<circle cx="7" cy="7" r="4.200"/><path d="M10.200 10.200L13.500 13.500"/>"#;
     CLOSE = r#"<path d="M4 4L12 12M12 4L4 12"/>"#;
     STOP = r#"<rect x="4.500" y="4.500" width="7" height="7" rx="1.500" fill="currentColor"/>"#;

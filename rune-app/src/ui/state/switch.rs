@@ -210,6 +210,7 @@ impl State {
         self.attachments.clear();
         self.composer_dragging = false;
         self.pending_send.clear();
+        self.pin_pending.clear();
         self.reopen_managed = None;
         self.upload_tx = None;
         self.draft = TextEdit::default();

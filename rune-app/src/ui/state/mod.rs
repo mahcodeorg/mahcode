@@ -87,6 +87,11 @@ pub enum Request {
         ids: Vec<String>,
         previous: Vec<String>,
     },
+    PinSession {
+        session_id: String,
+        pinned: bool,
+        seq: u64,
+    },
     SetModel {
         session_id: String,
         model: String,
@@ -163,6 +168,11 @@ pub enum Reply {
     FavoritesSet {
         previous: Vec<String>,
         result: Result<(), String>,
+    },
+    SessionPinned {
+        session_id: String,
+        seq: u64,
+        result: Result<Box<crate::model::overview::types::Session>, String>,
     },
     ModelSet {
         session_id: String,
@@ -303,6 +313,8 @@ pub struct State {
     pub composer_dragging: bool,
     /// Chats currently waiting for attachment uploads before sending.
     pub pending_send: HashMap<String, PendingSend>,
+    pub(super) pin_seq: u64,
+    pub(super) pin_pending: HashMap<String, (u64, Option<String>)>,
     pub(super) prepare_tx: Option<Sender<PrepareCommand>>,
     pub(super) upload_tx: Option<Sender<UploadCommand>>,
     /// The open chat's unsent text.
@@ -416,6 +428,8 @@ impl State {
             composer_thumbs: ComposerThumbStore::default(),
             composer_dragging: false,
             pending_send: HashMap::new(),
+            pin_seq: 0,
+            pin_pending: HashMap::new(),
             prepare_tx: None,
             upload_tx: None,
             draft: TextEdit::default(),

@@ -61,13 +61,22 @@ pub enum Place {
 /// Where the panel stands in a window: the column is what the chat has, once the rail and the
 /// sidebar (when it is shown) have their share.
 pub fn place_in_window(width: f32, narrow: bool, sidebar_shown: bool) -> Place {
+    place_in_window_with_sidebar(width, narrow, sidebar_shown, super::sidebar::WIDTH)
+}
+
+pub fn place_in_window_with_sidebar(
+    width: f32,
+    narrow: bool,
+    sidebar_shown: bool,
+    sidebar_width: f32,
+) -> Place {
     let rail = if narrow {
         0.0
     } else {
         super::frame::rail::WIDTH
     };
     let sidebar = if sidebar_shown && !narrow {
-        super::sidebar::WIDTH
+        sidebar_width
     } else {
         0.0
     };

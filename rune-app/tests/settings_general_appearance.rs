@@ -143,6 +143,7 @@ fn app_prefs_persist_and_reload_with_send_on_enter_default() {
         send_on_enter: false,
         sidebar_open: false,
         right_panel_open: true,
+        ..AppPrefs::default()
     };
     assert!(legacy.prefs.sidebar_open);
     assert!(legacy.prefs.right_panel_open);

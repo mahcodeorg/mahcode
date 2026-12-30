@@ -242,6 +242,32 @@ impl State {
                 }
             }
             Reply::FavoritesSet { previous, result } => self.favorites_saved(previous, result),
+            Reply::SessionPinned {
+                session_id,
+                seq,
+                result,
+            } => {
+                if self
+                    .pin_pending
+                    .get(&session_id)
+                    .is_some_and(|(expected, _)| *expected == seq)
+                    && let Some((_, prev_pinned_at)) = self.pin_pending.remove(&session_id)
+                {
+                    match result {
+                        Ok(updated) => {
+                            self.overview
+                                .store
+                                .set_session_pinned_at(&session_id, updated.pinned_at);
+                        }
+                        Err(err) => {
+                            self.overview
+                                .store
+                                .set_session_pinned_at(&session_id, prev_pinned_at);
+                            self.show_toast(err, kit::ToastTone::Error);
+                        }
+                    }
+                }
+            }
             Reply::ModelSet {
                 session_id,
                 model,

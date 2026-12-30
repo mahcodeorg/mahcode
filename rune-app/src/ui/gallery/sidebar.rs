@@ -4,8 +4,8 @@ use rune::{Color, El, col, row};
 
 use super::{Gallery, section, toggle};
 use crate::ui::kit::{
-    self, BotNotice, BotRowData, GaugeTone, ProjectCard, RingState, SessionRowData, Theme, avatar,
-    space,
+    self, BotNotice, BotRowData, GaugeTone, GitSummary, ProjectCard, RingState, SessionRowData,
+    Theme, avatar, space,
 };
 
 fn face(name: &'static str, icon: &'static str, mood: avatar::Mood) -> avatar::Face<'static> {
@@ -252,8 +252,9 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                 state,
                 note,
                 gauge,
+                gauge_tone: GaugeTone::Ok,
                 model: Some(("sonnet", "claude")),
-                ago: "2m",
+                ago: "2m ago",
                 pinned: selected,
                 selected,
                 reduced_motion: false,
@@ -354,7 +355,10 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                 key: "g-proj-open",
                 title: "example-app",
                 count: 3,
-                branch: Some("main"),
+                git: Some(GitSummary {
+                    branch: "main",
+                    ..Default::default()
+                }),
                 mark: None,
                 open,
             },
@@ -367,7 +371,10 @@ pub fn view(g: &Gallery, theme: &Theme) -> El {
                 key: "g-proj-folded",
                 title: "folded-project-with-a-very-long-name-indeed",
                 count: 0,
-                branch: Some("release/2027-spring-cleanup"),
+                git: Some(GitSummary {
+                    branch: "release/2027-spring-cleanup",
+                    ..Default::default()
+                }),
                 mark: Some(RingState::NeedsYou),
                 open: folded,
             },

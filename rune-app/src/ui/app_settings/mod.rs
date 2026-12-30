@@ -220,6 +220,12 @@ impl State {
         self.put_ui_state(json!({ "prefs": { "sidebar": { "sort": sort } } }));
     }
 
+    pub fn set_sidebar_filter(&mut self, filter: &'static str) {
+        self.ensure_confirmed_sidebar();
+        self.sidebar.store.ui_state.prefs.sidebar.filter = filter.to_owned();
+        self.put_ui_state(json!({ "prefs": { "sidebar": { "filter": filter } } }));
+    }
+
     pub fn toggle_sidebar_show_archived(&mut self) {
         self.ensure_confirmed_sidebar();
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_archived;

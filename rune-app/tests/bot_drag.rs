@@ -185,9 +185,13 @@ fn a_drag_shows_the_slot_reorders_and_selects_nothing() {
 #[test]
 fn neighbours_make_exactly_the_room_the_lifted_row_takes() {
     let mut h = harness(5);
-    // Row 1 has a role line and is taller than rows 2 and 3.
+    // Both a row with a role line and one without are 64 px tall, matching the web.
     let tall = h.row(1);
-    assert!(tall[3] > h.row(2)[3] + 3.0, "{tall:?} {:?}", h.row(2));
+    assert!(
+        (tall[3] - 64.0).abs() < 0.5 && (h.row(2)[3] - 64.0).abs() < 0.5,
+        "{tall:?} {:?}",
+        h.row(2)
+    );
     let before = [h.row(2)[1], h.row(3)[1], h.row(4)[1]];
     let gap = h.row(2)[1] - tall[1] - tall[3];
     let (x, y1) = h.middle(1);
@@ -241,8 +245,8 @@ fn a_long_list_scrolls_and_the_row_stays_under_the_pointer() {
     let (x, y1) = h.middle(2);
     let grab = y1 - h.row(2)[1];
     h.press(x, y1);
-    // The status bar (24 px) now owns the bottom edge of the window; the list ends above it.
-    let low = SIZE.1 - 6.0 - 24.0;
+    // The status bar (24 px) and sidebar footer (41 px) sit at the bottom; the list ends above them.
+    let low = SIZE.1 - 6.0 - 24.0 - 41.0;
     h.move_from(x, y1, low);
     let mut scrolled = 0.0;
     for _ in 0..90 {

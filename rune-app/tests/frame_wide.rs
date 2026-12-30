@@ -91,7 +91,7 @@ fn the_header_bar_sits_over_the_chat_column_and_the_menu_runs_from_the_top() {
         "same left edge: {bar:?} {chat:?}"
     );
     assert!(
-        (bar[0] - (49.0 + 340.0)).abs() < 0.5,
+        (bar[0] - (49.0 + 336.0)).abs() < 0.5,
         "after rail and menu: {bar:?}"
     );
     assert!(
