@@ -674,14 +674,20 @@ fn latest_message_id(state: &AppState, session_id: &SessionId) -> Option<Message
         .and_then(|msgs| msgs.last().map(|m| m.id))
 }
 
+struct InFlightGuard(Arc<std::sync::Mutex<HashSet<SessionId>>>, SessionId);
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1);
+    }
+}
+
 /// Background listener on finished turns: compacts a bot at or above its
 /// configured `auto_compact_tokens`, and below that brings its Bot Context up to
 /// date when the limit is close.
 pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
     let mut events = state.event_bus.subscribe();
-    let in_flight: Arc<Mutex<HashSet<SessionId>>> = Arc::new(Mutex::new(HashSet::new()));
-    let failed_at_head: Arc<Mutex<HashMap<SessionId, Option<MessageId>>>> =
-        Arc::new(Mutex::new(HashMap::new()));
+    let in_flight: Arc<std::sync::Mutex<HashSet<SessionId>>> = Arc::default();
+    let failed_at_head: Arc<Mutex<HashMap<SessionId, Option<MessageId>>>> = Arc::default();
     tokio::spawn(async move {
         loop {
             let event = match events.recv().await {
@@ -695,101 +701,84 @@ pub(crate) fn spawn_bot_auto_compact(state: AppState) -> JoinHandle<()> {
             let SystemEvent::SessionStatusChanged { session_id, status } = event else {
                 continue;
             };
-            if !matches!(status, SessionStatus::Completed | SessionStatus::Idle) {
-                continue;
-            }
-            if is_compacting(&session_id)
-                || state.db.turn_lock(session_id).try_lock().is_err()
-                || state
-                    .db
-                    .get_session(&session_id)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|s| s.status == SessionStatus::Running)
+            if !matches!(status, SessionStatus::Completed | SessionStatus::Idle)
+                || is_compacting(&session_id)
             {
                 continue;
             }
             let Ok(Some(bot)) = state.db.get_bot_by_session_id(&session_id) else {
                 continue;
             };
-            let Some(threshold) = bot.auto_compact_tokens.filter(|&v| v > 0) else {
-                continue;
-            };
-            let context_tokens = bot_context_tokens(&state, &session_id);
-            if context_tokens < threshold as u64 {
-                if bot.context_enabled {
-                    tokio::spawn(crate::bot_context_trigger::update_before_compaction(
-                        state.clone(),
-                        bot.id,
-                    ));
-                }
-                continue;
-            }
-            if !has_assistant_turn_since_checkpoint(&state, &session_id) {
-                continue;
-            }
-            if crate::utility_choice::missing_for(&state, &bot) {
-                continue;
-            }
-            // Stop cancelled it: do not start it again before the next message.
-            if state.db.stop_latch_source(&session_id).ok().flatten()
-                == Some(crate::db::SessionStopSource::ManualUser)
+            if bot.auto_compact_tokens.filter(|&v| v > 0).is_none()
+                || !in_flight.lock().unwrap_or_else(|e| e.into_inner()).insert(session_id)
             {
                 continue;
-            }
-            let head_id = latest_message_id(&state, &session_id);
-            if failed_at_head
-                .lock()
-                .await
-                .get(&session_id)
-                .is_some_and(|prev| *prev == head_id)
-            {
-                continue;
-            }
-            {
-                let mut guard = in_flight.lock().await;
-                if !guard.insert(session_id) {
-                    continue;
-                }
             }
             let task_state = state.clone();
-            let task_in_flight = in_flight.clone();
+            let task_guard = InFlightGuard(in_flight.clone(), session_id);
             let task_failed_at_head = failed_at_head.clone();
-            let bot_id = bot.id.clone();
             tokio::spawn(async move {
-                // The turn just ended, so its user is likely still there.
+                let _guard = task_guard;
+                // Wait for the finishing turn to release its lock before
+                // checking status, tokens, and compacting.
+                drop(task_state.db.turn_lock(session_id).lock().await);
+                if is_compacting(&session_id)
+                    || task_state
+                        .db
+                        .get_session(&session_id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|s| s.status == SessionStatus::Running)
+                {
+                    return;
+                }
+                let Ok(Some(bot)) = task_state.db.get_bot_by_session_id(&session_id) else {
+                    return;
+                };
+                let Some(threshold) = bot.auto_compact_tokens.filter(|&v| v > 0) else {
+                    return;
+                };
+                if bot_context_tokens(&task_state, &session_id) < threshold as u64 {
+                    if bot.context_enabled {
+                        tokio::spawn(crate::bot_context_trigger::update_before_compaction(
+                            task_state, bot.id,
+                        ));
+                    }
+                    return;
+                }
+                if !has_assistant_turn_since_checkpoint(&task_state, &session_id)
+                    || crate::utility_choice::missing_for(&task_state, &bot)
+                    || task_state.db.stop_latch_source(&session_id).ok().flatten()
+                        == Some(crate::db::SessionStopSource::ManualUser)
+                {
+                    return;
+                }
+                let head_id = latest_message_id(&task_state, &session_id);
+                if task_failed_at_head
+                    .lock()
+                    .await
+                    .get(&session_id)
+                    .is_some_and(|prev| *prev == head_id)
+                {
+                    return;
+                }
+                let bot_id = bot.id;
                 match compact_bot(&task_state, &bot_id, Urgency::waiting()).await {
                     Ok(outcome) if !outcome.noop => {
                         task_failed_at_head.lock().await.remove(&session_id);
-                        tracing::info!(
-                            %session_id,
-                            bot_id = %bot_id,
-                            compacted = outcome.compacted_messages,
-                            kept_tail = outcome.kept_tail_messages,
-                            "bot auto-compaction completed"
-                        );
+                        tracing::info!(%session_id, %bot_id, compacted = outcome.compacted_messages, kept_tail = outcome.kept_tail_messages, "bot auto-compaction completed");
                     }
                     Ok(_) => {
                         task_failed_at_head.lock().await.remove(&session_id);
                     }
                     Err(ServerError::RunningSession(_)) => {
-                        tracing::debug!(
-                            %session_id,
-                            bot_id = %bot_id,
-                            "bot auto-compaction skipped: session became busy"
-                        );
+                        tracing::debug!(%session_id, %bot_id, "bot auto-compaction skipped: session became busy");
                     }
                     Err(error) => {
                         task_failed_at_head.lock().await.insert(session_id, head_id);
-                        tracing::warn!(
-                            %session_id,
-                            bot_id = %bot_id,
-                            %error,
-                            "bot auto-compaction failed"
-                        );
+                        tracing::warn!(%session_id, %bot_id, %error, "bot auto-compaction failed");
                     }
                 }
-                task_in_flight.lock().await.remove(&session_id);
             });
         }
     })
