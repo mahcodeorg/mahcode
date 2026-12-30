@@ -224,7 +224,16 @@ impl Theme {
     }
 
     pub fn with_font_size(dark: bool, font_size: FontSizePref) -> Theme {
-        let scale = font_size.scale();
+        Self::with_font_scale(dark, font_size, 1.0)
+    }
+
+    pub fn with_font_scale(dark: bool, font_size: FontSizePref, system_scale: f32) -> Theme {
+        let sys = if system_scale.is_finite() && system_scale > 0.0 {
+            system_scale.clamp(0.5, 3.0)
+        } else {
+            1.0
+        };
+        let scale = font_size.scale() * sys;
         let t: &'static Tokens = if dark { &DARK } else { &LIGHT };
         let raise = if dark { 0.06 } else { 0.04 };
         let hairline = mix(t.border, 0.6, t.canvas);
