@@ -5,8 +5,8 @@ use crate::model::automations::{error_message, is_unsupported};
 use crate::model::overview::api::Want;
 use crate::model::overview::types::Automation;
 use crate::model::settings::types::{Command, Reply};
-use crate::ui::State;
 use crate::ui::kit::ToastTone;
+use crate::ui::{ActivePage, State};
 
 const RUNS_LIMIT: usize = 20;
 
@@ -21,7 +21,9 @@ impl State {
     pub fn open_automations_page(&mut self) {
         self.app_settings.open = false;
         self.overview.list_open = false;
-        self.automations.open = true;
+        self.active_page = ActivePage::Automations;
+        self.memories.open_dropdown = None;
+        self.memories.model_picker.open = false;
         self.automations.route = AutomationRoute::List;
         self.automations.menu_open_id = None;
         self.automations.deleting = None;
@@ -31,7 +33,7 @@ impl State {
     }
 
     pub fn close_automations_page(&mut self) {
-        self.automations.open = false;
+        self.active_page = ActivePage::Chat;
         self.automations.menu_open_id = None;
         self.automations.deleting = None;
         self.mark_read_if_unread();
@@ -39,7 +41,7 @@ impl State {
 
     /// The daemon says something changed, or the connection is back.
     pub(in crate::ui) fn automations_changed(&mut self) {
-        if !self.automations.open {
+        if self.active_page != ActivePage::Automations {
             return;
         }
         self.preferences.send_global(Command::LoadAutomations);

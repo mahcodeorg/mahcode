@@ -446,6 +446,7 @@ pub enum Command {
     SaveMemorySettings(super::memory::ReflectionSettings),
     TriggerMemoryReflection,
     LoadMemories {
+        seq: u64,
         query: super::memory::ListMemoriesQuery,
     },
     CreateMemory {
@@ -582,7 +583,10 @@ pub enum Reply {
     MemoryRunsLoaded(Result<Vec<super::memory::ReflectionRunRecord>, Refusal>),
     MemorySettingsSaved(Result<super::memory::ReflectionSettings, Refusal>),
     MemoryReflectionTriggered(Result<bool, Refusal>),
-    MemoriesLoaded(Result<Vec<super::memory::MemoryRecord>, Refusal>),
+    MemoriesLoaded {
+        seq: u64,
+        result: Result<Vec<super::memory::MemoryRecord>, Refusal>,
+    },
     MemoryCreated(Result<super::memory::MemoryRecord, Refusal>),
     MemoryUpdated {
         id: String,

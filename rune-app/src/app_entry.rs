@@ -6,7 +6,7 @@ use std::sync::{Arc, mpsc};
 use crate::connection::{self, StartOptions};
 use crate::model::api::Client;
 use crate::model::app_id;
-use crate::model::app_prefs::{FontSizePref, SettingsSection};
+use crate::model::app_prefs::SettingsSection;
 use crate::model::servers::{self, KeychainVault, MemoryVault, Server, ServerList, TokenVault};
 use crate::model::source::Source;
 use crate::ui::{self, State, gallery};
@@ -26,7 +26,6 @@ struct Options {
     page_memories: bool,
     memories_tab: Option<ui::memories::MemorySubTab>,
     memories_add: bool,
-    font_size: Option<FontSizePref>,
 }
 
 fn parse_settings_section(name: &str) -> Option<SettingsSection> {
@@ -116,12 +115,6 @@ fn options(args: &[String], env_url: Option<String>, headless: bool) -> Options 
             _ => None,
         });
     let memories_add = args.iter().any(|a| a == "--memories-add");
-    let font_size = value("--font-size").and_then(|f| match f.to_ascii_lowercase().as_str() {
-        "compact" => Some(FontSizePref::Compact),
-        "default" => Some(FontSizePref::Default),
-        "large" => Some(FontSizePref::Large),
-        _ => None,
-    });
     Options {
         source,
         server,
@@ -136,7 +129,6 @@ fn options(args: &[String], env_url: Option<String>, headless: bool) -> Options 
         page_memories,
         memories_tab,
         memories_add,
-        font_size,
     }
 }
 
@@ -186,7 +178,6 @@ pub fn run() {
         page_memories,
         memories_tab,
         memories_add,
-        font_size,
     } = options(args, std::env::var("MAHCODE_URL").ok(), headless);
 
     let (send, _unused_rx) = mpsc::channel();
@@ -264,9 +255,6 @@ pub fn run() {
             reconnect: false,
         },
     );
-    if let Some(fs) = font_size {
-        state.app_prefs.font_size = fs;
-    }
     state.connection = Some(conn);
     if page_memories {
         state.open_memories_page();

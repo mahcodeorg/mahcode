@@ -1,25 +1,39 @@
 //! State transitions and command/reply handling for the Memories page.
 
-use rune::{TextEdit, Tx};
+use rune::{TextEdit, Tx, WakeKey};
 
-use super::kit::ToastTone;
 use super::{MemoriesDropdown, MemorySubTab};
+use crate::model::overview::api::Want;
 use crate::model::settings::draft::is_native_model;
 use crate::model::settings::memory::{
-    CreateMemoryInput, MEMORIES_FETCH_LIMIT, MemoryKind, MemoryRecord, MemoryScope, MemoryStatus,
-    ReflectionSettings, UpdateMemoryInput, build_memories_query, has_running_reflection,
-    is_settings_dirty, run_now_disabled_reason,
+    CreateMemoryInput, MEMORIES_FETCH_LIMIT, MemoryKind, MemoryScope, MemoryStatus,
+    UpdateMemoryInput, build_memories_query, is_settings_dirty, run_now_disabled_reason,
 };
-use crate::model::settings::types::{Command, Reply};
+use crate::model::settings::types::Command;
 use crate::model::types::Model;
 use crate::ui::{ActivePage, State};
+
+/// Wake key for the debounced search request.
+const SEARCH_WAKE: WakeKey = WakeKey::new(0x6d65_6d73_7263_u64);
+/// How long typing must pause before a non-empty search is sent.
+const SEARCH_DEBOUNCE_SECS: f64 = 0.2;
+/// Bounds the web puts on the numeric reflection fields.
+const MIN_IDLE_RANGE: std::ops::RangeInclusive<u32> = 5..=10_080;
+const MAX_SESSIONS_RANGE: std::ops::RangeInclusive<u32> = 1..=500;
+
+fn parse_in(text: &str, range: &std::ops::RangeInclusive<u32>) -> Option<u32> {
+    text.trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|n| range.contains(n))
+}
 
 impl State {
     /// Opens the full-pane Memories page and loads reflection settings, runs, and memories.
     pub fn open_memories_page(&mut self) {
         self.active_page = ActivePage::Memories;
-        self.automations.open = false;
         self.app_settings.open = false;
+        self.overview.list_open = false;
         self.memories.open_dropdown = None;
         self.memories.model_picker.open = false;
         if self.memories.new_project_id.is_empty()
@@ -27,6 +41,8 @@ impl State {
         {
             self.memories.new_project_id = first.id.clone();
         }
+        // The reflection model picker lists the native models.
+        self.request(Want::Models);
         self.load_memory_reflection();
         self.load_memories();
     }
@@ -59,12 +75,35 @@ impl State {
         self.preferences.send_global(Command::LoadMemoryReflection);
     }
 
+    /// Asks for the list; only the newest request's reply is applied.
     pub fn load_memories(&mut self) {
+        self.memories.search_pending = false;
+        self.memories.search_due = None;
+        self.memories.list_seq = self.memories.list_seq.wrapping_add(1);
         self.memories.memories_loading = true;
         self.memories.memories_error = None;
         let query = build_memories_query(&self.memories.filter, MEMORIES_FETCH_LIMIT);
-        self.preferences
-            .send_global(Command::LoadMemories { query });
+        self.preferences.send_global(Command::LoadMemories {
+            seq: self.memories.list_seq,
+            query,
+        });
+    }
+
+    /// Sends the debounced search once typing paused; true when it did.
+    pub(in crate::ui) fn poll_memories_search(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        if !self.memories.search_pending {
+            return false;
+        }
+        let due = *self
+            .memories
+            .search_due
+            .get_or_insert(clock + SEARCH_DEBOUNCE_SECS);
+        if clock >= due {
+            self.load_memories();
+            return true;
+        }
+        tx.wake_at_key(SEARCH_WAKE, due);
+        false
     }
 
     pub fn set_reflection_enabled(&mut self, enabled: bool) {
@@ -86,12 +125,29 @@ impl State {
 
     pub fn sync_reflection_text_fields(&mut self) {
         self.memories.draft.run_at = self.memories.run_at_edit.text.trim().to_owned();
-        if let Ok(n) = self.memories.min_idle_edit.text.trim().parse::<u32>() {
+        if let Some(n) = parse_in(&self.memories.min_idle_edit.text, &MIN_IDLE_RANGE) {
             self.memories.draft.min_idle_minutes = n;
         }
-        if let Ok(n) = self.memories.max_sessions_edit.text.trim().parse::<u32>() {
+        if let Some(n) = parse_in(&self.memories.max_sessions_edit.text, &MAX_SESSIONS_RANGE) {
             self.memories.draft.max_sessions_per_run = n;
         }
+    }
+
+    /// "Min idle" holds something the daemon would refuse.
+    pub fn min_idle_invalid(&self) -> bool {
+        parse_in(&self.memories.min_idle_edit.text, &MIN_IDLE_RANGE).is_none()
+    }
+
+    /// "Max sessions" holds something the daemon would refuse.
+    pub fn max_sessions_invalid(&self) -> bool {
+        parse_in(&self.memories.max_sessions_edit.text, &MAX_SESSIONS_RANGE).is_none()
+    }
+
+    /// Unsaved edits: a changed setting, or a number that cannot be applied.
+    pub fn reflection_dirty(&self) -> bool {
+        is_settings_dirty(&self.memories.saved, &self.memories.draft)
+            || self.min_idle_invalid()
+            || self.max_sessions_invalid()
     }
 
     pub fn open_reflection_model_picker(&mut self, tx: &mut Tx) {
@@ -131,6 +187,8 @@ impl State {
         self.sync_reflection_text_fields();
         if self.memories.saving
             || self.memories.reflection_loading
+            || self.min_idle_invalid()
+            || self.max_sessions_invalid()
             || !is_settings_dirty(&self.memories.saved, &self.memories.draft)
         {
             return;
@@ -143,6 +201,7 @@ impl State {
 
     pub fn trigger_memory_reflection(&mut self) {
         if self.memories.reflection_loading
+            || self.memories.triggering
             || run_now_disabled_reason(
                 &self.memories.draft,
                 &self.memories.saved,
@@ -152,6 +211,7 @@ impl State {
         {
             return;
         }
+        self.memories.triggering = true;
         self.memories.reflection_error = None;
         self.preferences
             .send_global(Command::TriggerMemoryReflection);
@@ -199,7 +259,13 @@ impl State {
         }
         self.memories.filter.q = next;
         self.memories.memories_rev = self.memories.memories_rev.wrapping_add(1);
-        self.load_memories();
+        if self.memories.filter.q.trim().is_empty() {
+            self.load_memories();
+        } else {
+            // Typing goes on: wait for a pause before asking.
+            self.memories.search_pending = true;
+            self.memories.search_due = None;
+        }
     }
 
     pub fn toggle_memories_dropdown(&mut self, which: MemoriesDropdown) {
@@ -319,175 +385,6 @@ impl State {
         self.preferences.send_global(Command::DeleteMemory { id });
     }
 
-    fn apply_loaded_reflection_settings(&mut self, settings: ReflectionSettings) {
-        self.memories.run_at_edit = TextEdit::new(settings.run_at.clone());
-        self.memories.min_idle_edit = TextEdit::new(settings.min_idle_minutes.to_string());
-        self.memories.max_sessions_edit = TextEdit::new(settings.max_sessions_per_run.to_string());
-        self.memories.saved = settings.clone();
-        self.memories.draft = settings;
-        self.memories.reflection_loaded = true;
-    }
-
-    pub(in crate::ui) fn apply_memories_reply(&mut self, reply: Reply) {
-        match reply {
-            Reply::MemoryReflectionLoaded { settings, runs } => {
-                self.memories.reflection_loading = false;
-                match (settings, runs) {
-                    (Ok(s), Ok(r)) => {
-                        self.apply_loaded_reflection_settings(s);
-                        self.memories.running = has_running_reflection(&r);
-                        self.memories.runs = r;
-                        self.memories.reflection_error = None;
-                    }
-                    (Err(err), _) | (_, Err(err)) => {
-                        self.memories.reflection_error = Some(err.message);
-                    }
-                }
-            }
-            Reply::MemoryRunsLoaded(Ok(runs)) => {
-                self.memories.running = has_running_reflection(&runs);
-                self.memories.runs = runs;
-            }
-            Reply::MemoryRunsLoaded(Err(_)) => {}
-            Reply::MemorySettingsSaved(result) => {
-                self.memories.saving = false;
-                match result {
-                    Ok(settings) => {
-                        self.apply_loaded_reflection_settings(settings);
-                        self.memories.reflection_error = None;
-                        self.show_toast("Memory settings saved", ToastTone::Info);
-                    }
-                    Err(err) => {
-                        self.memories.reflection_error = Some(err.message);
-                    }
-                }
-            }
-            Reply::MemoryReflectionTriggered(result) => match result {
-                Ok(started) => {
-                    self.memories.running = true;
-                    self.memories.reflection_error = None;
-                    let msg = if started {
-                        "Started memory reflection"
-                    } else {
-                        "Reflection run already in progress"
-                    };
-                    self.show_toast(msg, ToastTone::Info);
-                    self.preferences.send_global(Command::LoadMemoryRuns {
-                        limit: crate::model::settings::memory::RUNS_FETCH_LIMIT,
-                    });
-                }
-                Err(err) => {
-                    self.memories.reflection_error = Some(err.message);
-                }
-            },
-            Reply::MemoriesLoaded(result) => {
-                self.memories.memories_loading = false;
-                match result {
-                    Ok(items) => {
-                        self.memories.memories = items;
-                        self.memories.memories_loaded = true;
-                        self.memories.memories_error = None;
-                        self.memories.memories_rev = self.memories.memories_rev.wrapping_add(1);
-                    }
-                    Err(err) => {
-                        self.memories.memories_error = Some(err.message);
-                    }
-                }
-            }
-            Reply::MemoryCreated(result) => {
-                // Only close the add-memory form if it is still waiting on this save.
-                let waiting = std::mem::take(&mut self.memories.submitting);
-                match result {
-                    Ok(_) => {
-                        if waiting {
-                            self.memories.new_content = TextEdit::default();
-                            self.memories.adding = false;
-                        }
-                        self.memories.memories_error = None;
-                        self.load_memories();
-                    }
-                    Err(err) => {
-                        if waiting {
-                            self.memories.memories_error = Some(err.message);
-                        } else {
-                            self.show_toast(
-                                format!("Could not save memory: {}", err.message),
-                                ToastTone::Error,
-                            );
-                        }
-                    }
-                }
-            }
-            Reply::MemoryUpdated { id, result } => {
-                self.memories.busy_ids.remove(&id);
-                let waiting_edit = self.memories.saving_edit_id.as_deref() == Some(id.as_str())
-                    && self.memories.editing_id.as_deref() == Some(id.as_str());
-                if self.memories.saving_edit_id.as_deref() == Some(id.as_str()) {
-                    self.memories.saving_edit_id = None;
-                }
-                match result {
-                    Ok(updated) => {
-                        if updated.status == MemoryStatus::Rejected
-                            && !self.memories.filter.status.includes_rejected()
-                        {
-                            self.memories.memories.retain(|m| m.id != id);
-                        } else if let Some(slot) =
-                            self.memories.memories.iter_mut().find(|m| m.id == id)
-                        {
-                            *slot = updated;
-                        }
-                        if waiting_edit {
-                            self.memories.editing_id = None;
-                        }
-                        self.memories.memories_error = None;
-                        self.memories.memories_rev = self.memories.memories_rev.wrapping_add(1);
-                    }
-                    Err(err) => {
-                        if waiting_edit {
-                            self.memories.memories_error = Some(err.message);
-                        } else {
-                            self.show_toast(
-                                format!("Could not update memory: {}", err.message),
-                                ToastTone::Error,
-                            );
-                        }
-                        self.memories.memories_rev = self.memories.memories_rev.wrapping_add(1);
-                    }
-                }
-            }
-            Reply::MemoryDeleted { id, result } => {
-                self.memories.busy_ids.remove(&id);
-                let waiting_delete = self.memories.deleting_id.as_deref() == Some(id.as_str())
-                    && self.memories.confirm_delete_id.as_deref() == Some(id.as_str());
-                if self.memories.deleting_id.as_deref() == Some(id.as_str()) {
-                    self.memories.deleting_id = None;
-                }
-                match result {
-                    Ok(()) => {
-                        self.memories.memories.retain(|m| m.id != id);
-                        if waiting_delete {
-                            self.memories.confirm_delete_id = None;
-                        }
-                        self.memories.memories_error = None;
-                        self.memories.memories_rev = self.memories.memories_rev.wrapping_add(1);
-                    }
-                    Err(err) => {
-                        if waiting_delete {
-                            self.memories.memories_error = Some(err.message);
-                        } else {
-                            self.show_toast(
-                                format!("Could not delete memory: {}", err.message),
-                                ToastTone::Error,
-                            );
-                        }
-                        self.memories.memories_rev = self.memories.memories_rev.wrapping_add(1);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
     pub(super) fn set_new_memory_kind(&mut self, kind: MemoryKind) {
         self.memories.new_kind = kind;
         self.memories.open_dropdown = None;
@@ -537,7 +434,3 @@ impl State {
         self.load_memories();
     }
 }
-
-/// Keeps `MemoryRecord` unused warning away if needed in tests.
-#[allow(dead_code)]
-fn _touch(_: &MemoryRecord) {}

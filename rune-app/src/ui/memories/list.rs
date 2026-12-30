@@ -42,27 +42,39 @@ pub enum MemoryListEntry {
     },
 }
 
+fn projects_hash(projects: &[Project]) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    for p in projects {
+        p.id.hash(&mut hasher);
+        p.name.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 /// Cached grouped + flattened entries for `.virtual_rows` so scrolling 1000+ memories stays O(viewport).
 #[derive(Debug, Default)]
 pub struct MemoriesListCache {
     pub initialized: bool,
     pub memories_rev: u64,
-    pub projects_len: usize,
+    /// Hash of the project ids and names, which label the groups.
+    pub projects_key: u64,
     pub version: u64,
     pub rows: Vec<MemoryListEntry>,
 }
 
 impl MemoriesListCache {
     pub fn sync(&mut self, mem: &super::MemoriesPageState, projects: &[Project]) {
+        let projects_key = projects_hash(projects);
         if self.initialized
             && self.memories_rev == mem.memories_rev
-            && self.projects_len == projects.len()
+            && self.projects_key == projects_key
         {
             return;
         }
         self.initialized = true;
         self.memories_rev = mem.memories_rev;
-        self.projects_len = projects.len();
+        self.projects_key = projects_key;
         self.version = self.version.wrapping_add(1);
         self.rows.clear();
 

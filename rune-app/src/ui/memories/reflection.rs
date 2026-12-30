@@ -4,9 +4,9 @@ use rune::{El, col, row, text};
 
 use super::super::State;
 use super::super::kit::{self, Look, Theme, Tone, focusable, icons, picker, radius, size, space};
-use super::{disabled_button, reflection_card, reflection_runs};
+use super::{busy_button, disabled_button, reflection_card, reflection_runs};
 use crate::model::picker::Catalog;
-use crate::model::settings::memory::{is_settings_dirty, run_now_disabled_reason};
+use crate::model::settings::memory::run_now_disabled_reason;
 
 pub const MODEL_ANCHOR_KEY: &str = "memories-reflection-model-btn";
 
@@ -178,13 +178,16 @@ fn mcp_help_box(theme: &Theme, enabled: bool, open: bool) -> El {
     card
 }
 
-pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
+const SUBTITLE: &str = "Learns from idle sessions on a schedule.";
+
+pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El {
     let mem = &s.memories;
-    let dirty = is_settings_dirty(&mem.saved, &mem.draft);
+    let dirty = s.reflection_dirty();
+    let invalid = s.min_idle_invalid() || s.max_sessions_invalid();
     let run_disabled = run_now_disabled_reason(&mem.draft, &mem.saved, mem.running);
 
     let run_label = if mem.running { "Running…" } else { "Run now" };
-    let run_btn = if run_disabled.is_some() || mem.reflection_loading {
+    let run_btn = if run_disabled.is_some() || mem.reflection_loading || mem.triggering {
         disabled_button(theme, "memories-reflection-run-btn", run_label)
     } else {
         kit::small_button(
@@ -199,14 +202,15 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
         .px(space::M)
     };
 
-    let save_label = if mem.saving {
-        "Saving…"
-    } else if dirty {
-        "Save changes"
-    } else {
-        "Saved"
-    };
-    let save_btn = if !dirty || mem.saving || mem.reflection_loading {
+    let save_label = if dirty { "Save changes" } else { "Saved" };
+    let save_btn = if mem.saving {
+        busy_button(
+            theme,
+            "memories-reflection-save-btn",
+            save_label,
+            reduced_motion,
+        )
+    } else if !dirty || invalid || mem.reflection_loading {
         disabled_button(theme, "memories-reflection-save-btn", save_label)
     } else {
         kit::small_button(
@@ -235,11 +239,24 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
         .child(run_btn)
         .child(save_btn);
 
+    // The header's own subtitle: always there, says why Run now is off when it is.
+    let subtitle = run_disabled
+        .filter(|_| !mem.reflection_loading)
+        .unwrap_or(SUBTITLE);
+    let header = col().w_full().gap(space::XS).child(header_bar).child(
+        text(subtitle)
+            .key("memories-run-reason")
+            .font(theme.text(size::SMALL, 400.0))
+            .color(theme.muted)
+            .wrap()
+            .w_full(),
+    );
+
     let mut section = col()
         .key("memories-reflection-section")
         .w_full()
         .gap(space::M)
-        .child(header_bar);
+        .child(header);
 
     if let Some(err) = mem.reflection_error.as_deref() {
         section = section.child(kit::notice(

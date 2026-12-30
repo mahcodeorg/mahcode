@@ -54,7 +54,6 @@ pub struct RunsState {
 
 #[derive(Default)]
 pub struct AutomationsPageState {
-    pub open: bool,
     pub route: AutomationRoute,
     pub status: LoadStatus,
     pub items: Vec<Automation>,
@@ -87,7 +86,7 @@ pub fn view(s: &State, theme: &Theme, _width: f32, narrow: bool) -> El {
 }
 
 pub fn overlays(s: &State, theme: &Theme, width: f32, height: f32, narrow: bool) -> Vec<El> {
-    if !s.automations.open {
+    if s.active_page != crate::ui::ActivePage::Automations {
         return Vec::new();
     }
     let mut out = Vec::new();

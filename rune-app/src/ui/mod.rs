@@ -51,6 +51,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.expire_toast(clock, tx);
     dirty |= s.diff_ui.poll(clock);
     dirty |= s.poll_compaction_live(clock, tx);
+    dirty |= s.poll_memories_search(clock, tx);
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= transcript::rail::poll(s, clock, tx);
@@ -212,10 +213,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let place = overview::place(width, narrow);
     let content_h = height - strip_h;
     let body = if narrow {
-        let inner = if s.automations.open {
+        let inner = if s.active_page == ActivePage::Automations {
             automations::view(s, &theme, width, true)
         } else if s.active_page == ActivePage::Memories {
-            memories::view(s, &theme, true)
+            memories::view(s, &theme, true, reduced_motion)
         } else {
             match s.bot() {
                 Some(bot) if s.overview.open_in(place) => {
@@ -235,10 +236,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(col().w_full().grow(1.0).min_h(0.0).child(inner))
     } else {
         let bot = s.bot();
-        let main = if s.automations.open {
+        let main = if s.active_page == ActivePage::Automations {
             automations::view(s, &theme, width, false)
         } else if s.active_page == ActivePage::Memories {
-            memories::view(s, &theme, false)
+            memories::view(s, &theme, false, reduced_motion)
         } else if bot.is_some() || s.managed.is_some() {
             main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
@@ -264,8 +265,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .h_full()
                 .child(main),
         );
-        if !s.automations.open
-            && s.active_page == ActivePage::Chat
+        if s.active_page == ActivePage::Chat
             && let Some(bot) = s.bot()
             && s.overview.open_in(place)
         {

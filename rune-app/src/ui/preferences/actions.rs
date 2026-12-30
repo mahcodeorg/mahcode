@@ -354,7 +354,7 @@ impl State {
             | Reply::MemoryRunsLoaded(_)
             | Reply::MemorySettingsSaved(_)
             | Reply::MemoryReflectionTriggered(_)
-            | Reply::MemoriesLoaded(_)
+            | Reply::MemoriesLoaded { .. }
             | Reply::MemoryCreated(_)
             | Reply::MemoryUpdated { .. }
             | Reply::MemoryDeleted { .. }) => {
@@ -650,7 +650,7 @@ impl State {
                     | Reply::MemoryRunsLoaded(_)
                     | Reply::MemorySettingsSaved(_)
                     | Reply::MemoryReflectionTriggered(_)
-                    | Reply::MemoriesLoaded(_)
+                    | Reply::MemoriesLoaded { .. }
                     | Reply::MemoryCreated(_)
                     | Reply::MemoryUpdated { .. }
                     | Reply::MemoryDeleted { .. } => unreachable!(),

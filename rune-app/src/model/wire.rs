@@ -368,6 +368,10 @@ pub enum Event {
     AutomationRun {},
     /// A bot's agent mailbox changed: its settings or what a check found.
     MailboxChanged {},
+    /// A long-term memory reflection run started.
+    ReflectionStarted {},
+    /// A long-term memory reflection run ended; its runs and memories are read again.
+    ReflectionFinished {},
     #[serde(other)]
     Other,
 }

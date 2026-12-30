@@ -198,9 +198,10 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
         Command::TriggerMemoryReflection => {
             Reply::MemoryReflectionTriggered(memory_api::trigger_memory_reflection(source))
         }
-        Command::LoadMemories { query } => {
-            Reply::MemoriesLoaded(memory_api::list_memories(source, &query))
-        }
+        Command::LoadMemories { seq, query } => Reply::MemoriesLoaded {
+            seq,
+            result: memory_api::list_memories(source, &query),
+        },
         Command::CreateMemory { input } => {
             Reply::MemoryCreated(memory_api::create_memory(source, &input))
         }

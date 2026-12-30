@@ -10,6 +10,7 @@ use rune::TextEdit;
 
 mod chat;
 mod order;
+mod page;
 mod pairing;
 mod rebuild;
 mod replies;
@@ -50,14 +51,7 @@ use crate::model::uploads::UploadCommand;
 use crate::model::wire::Command;
 pub use chat::Chat;
 use chat::is_running;
-
-/// Top-level main-area page in the app.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ActivePage {
-    #[default]
-    Chat,
-    Memories,
-}
+pub use page::ActivePage;
 
 /// Something to read or keep, off the UI thread.
 #[derive(Clone, Debug, PartialEq)]

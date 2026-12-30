@@ -19,9 +19,7 @@ impl State {
         };
         let (session_id, private) = (bot.session_id.clone(), bot.private);
         let opened = self.selected.as_deref() != Some(bot_id);
-        // The Automations / Memories pages cover the chat, like a managed session does.
-        let was_covered = std::mem::take(&mut self.automations.open)
-            || std::mem::replace(&mut self.active_page, ActivePage::Chat) == ActivePage::Memories;
+        let was_covered = self.close_pages();
         let was_managed = self.managed.is_some() || was_covered;
         if self.chat_id().as_deref() != Some(&session_id) {
             self.swap_draft(Some(&session_id));
@@ -91,8 +89,7 @@ impl State {
     }
 
     fn open_managed_as(&mut self, session_id: &str, private: bool) {
-        self.automations.open = false;
-        self.active_page = ActivePage::Chat;
+        self.close_pages();
         let switching = self.chat_id().as_deref() != Some(session_id);
         if switching {
             self.swap_draft(Some(session_id));

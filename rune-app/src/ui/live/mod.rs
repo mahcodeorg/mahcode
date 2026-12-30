@@ -708,6 +708,14 @@ impl State {
                 after.schedules = self.watching_bot();
                 after.automations = true;
             }
+            Event::ReflectionStarted {} => {
+                self.reflection_started();
+                after.changed = true;
+            }
+            Event::ReflectionFinished {} => {
+                self.reflection_finished();
+                after.changed = true;
+            }
             Event::MailboxChanged {} => {
                 if let Some(bot_id) = self.watching_bot()
                     && !self.is_personal(&bot_id)

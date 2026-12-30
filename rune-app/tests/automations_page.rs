@@ -241,7 +241,10 @@ impl Harness {
             "bots_loaded=false, bots_error={:?}",
             h.rt.state.bots_error
         );
-        assert!(h.rt.state.automations.open, "automations.open=false");
+        assert_eq!(
+            h.rt.state.active_page,
+            mahcode_app::ui::ActivePage::Automations
+        );
         h
     }
 
@@ -488,7 +491,7 @@ fn picking_a_chat_leaves_the_page() {
             state.select(&bot);
         });
         h.serve();
-        assert!(!h.rt.state.automations.open);
+        assert_eq!(h.rt.state.active_page, mahcode_app::ui::ActivePage::Chat);
         assert!(h.rt.presented("auto-header").is_none());
     }
 }

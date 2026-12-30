@@ -128,11 +128,11 @@ pub(super) fn card(s: &State, theme: &Theme, narrow: bool) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(space::XS)
-        .child(
-            text("Min idle (minutes)")
-                .font(theme.text(size::SMALL, 500.0))
-                .color(theme.fg),
-        )
+        .child(field_label(
+            theme,
+            "Min idle (minutes) · 5–10080",
+            s.min_idle_invalid(),
+        ))
         .child(kit::text_field_cb(
             theme,
             TextFieldCb {
@@ -142,7 +142,7 @@ pub(super) fn card(s: &State, theme: &Theme, narrow: bool) -> El {
                 label: "Min idle minutes",
                 mono: false,
                 disabled: mem.reflection_loading,
-                error: false,
+                error: s.min_idle_invalid(),
                 max_len: None,
             },
             |st: &mut State| &mut st.memories.min_idle_edit,
@@ -153,11 +153,11 @@ pub(super) fn card(s: &State, theme: &Theme, narrow: bool) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(space::XS)
-        .child(
-            text("Max sessions / run")
-                .font(theme.text(size::SMALL, 500.0))
-                .color(theme.fg),
-        )
+        .child(field_label(
+            theme,
+            "Max sessions / run · 1–500",
+            s.max_sessions_invalid(),
+        ))
         .child(kit::text_field_cb(
             theme,
             TextFieldCb {
@@ -167,7 +167,7 @@ pub(super) fn card(s: &State, theme: &Theme, narrow: bool) -> El {
                 label: "Max sessions per run",
                 mono: false,
                 disabled: mem.reflection_loading,
-                error: false,
+                error: s.max_sessions_invalid(),
                 max_len: None,
             },
             |st: &mut State| &mut st.memories.max_sessions_edit,
@@ -272,4 +272,14 @@ pub(super) fn card(s: &State, theme: &Theme, narrow: bool) -> El {
                     },
                 )),
         )
+}
+
+/// Label line of a number field; it turns red with the field when the value is out of range.
+fn field_label(theme: &Theme, label: &'static str, invalid: bool) -> El {
+    text(label)
+        .font(theme.text(size::SMALL, 500.0))
+        .color(if invalid { theme.danger } else { theme.fg })
+        .truncate()
+        .min_w(0.0)
+        .w_full()
 }

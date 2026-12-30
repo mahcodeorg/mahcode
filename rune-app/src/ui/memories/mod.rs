@@ -7,13 +7,14 @@ mod list_row;
 pub(super) mod reflection;
 mod reflection_card;
 mod reflection_runs;
+mod replies;
 mod state;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
-use rune::{El, ScrollSpec, TextEdit, col, row, text};
+use rune::{El, ScrollSpec, TextEdit, col, el, row, text};
 
 use super::State;
 use super::kit::picker::PickerState;
@@ -68,6 +69,8 @@ pub struct MemoriesPageState {
     pub reflection_loaded: bool,
     pub saving: bool,
     pub running: bool,
+    /// A "Run now" request is in flight.
+    pub triggering: bool,
     pub reflection_error: Option<String>,
     pub show_all_runs: bool,
     pub mcp_help_open: bool,
@@ -81,6 +84,12 @@ pub struct MemoriesPageState {
     pub search_edit: TextEdit,
     pub memories: Vec<MemoryRecord>,
     pub memories_rev: u64,
+    /// Number of the newest list request; older replies are dropped.
+    pub list_seq: u64,
+    /// The search text changed and its request waits for the debounce.
+    pub search_pending: bool,
+    /// Poll-clock time the debounced search is sent at.
+    pub search_due: Option<f64>,
     pub memories_loading: bool,
     pub memories_loaded: bool,
     pub memories_error: Option<String>,
@@ -119,6 +128,7 @@ impl Default for MemoriesPageState {
             reflection_loaded: false,
             saving: false,
             running: false,
+            triggering: false,
             reflection_error: None,
             show_all_runs: false,
             mcp_help_open: false,
@@ -128,6 +138,9 @@ impl Default for MemoriesPageState {
             search_edit: TextEdit::default(),
             memories: Vec::new(),
             memories_rev: 0,
+            list_seq: 0,
+            search_pending: false,
+            search_due: None,
             memories_loading: false,
             memories_loaded: false,
             memories_error: None,
@@ -172,8 +185,12 @@ pub(super) fn relative_time(stamp: &str) -> String {
     }
 }
 
+/// A dead button.
 pub(super) fn disabled_button(theme: &Theme, key: &str, label: &str) -> El {
-    let ink = theme.fg.alpha(0.35);
+    disabled_button_with(theme, key, label, theme.fg.alpha(0.35))
+}
+
+fn disabled_button_with(theme: &Theme, key: &str, label: &str, ink: rune::Color) -> El {
     row()
         .key(key.to_owned())
         .h(32.0)
@@ -194,7 +211,18 @@ pub(super) fn disabled_button(theme: &Theme, key: &str, label: &str) -> El {
         )
 }
 
-pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
+/// A dead button with a spinner over its label; the label stays (invisible), so the width holds.
+pub(super) fn busy_button(theme: &Theme, key: &str, label: &str, reduced_motion: bool) -> El {
+    disabled_button_with(theme, key, label, theme.fg.alpha(0.0)).child(
+        el().absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .center()
+            .child(kit::spinner_ring(theme, 14.0, theme.faint, reduced_motion)),
+    )
+}
+
+pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El {
     let mut header = row()
         .key("memories-header")
         .w_full()
@@ -264,7 +292,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
         .child(segmented);
 
     inner = match s.memories.sub_tab {
-        MemorySubTab::Reflection => inner.child(reflection::view(s, theme, narrow)),
+        MemorySubTab::Reflection => inner.child(reflection::view(s, theme, narrow, reduced_motion)),
         MemorySubTab::Memories => inner.child(list::view(s, theme, narrow)),
     };
 
