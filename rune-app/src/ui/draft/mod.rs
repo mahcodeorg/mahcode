@@ -242,6 +242,9 @@ impl State {
         {
             return;
         }
+        if !text.is_empty() {
+            super::composer_menu::history::push(self, &key, &text);
+        }
         let model = self.draft_model();
         let token = self.new_sessions.next_token();
         self.new_sessions.failed.remove(&key);

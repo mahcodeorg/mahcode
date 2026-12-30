@@ -77,6 +77,13 @@ impl State {
             let trimmed = self.draft.text.trim().to_owned();
             let has_attachments = !self.attachments_of(&session_id).is_empty();
             let asking = self.chat().is_some_and(|c| c.switch.is_some());
+            if !trimmed.is_empty()
+                && !self.session_private(&session_id)
+                && !self.input_blocked(&session_id)
+                && !asking
+            {
+                super::composer_menu::history::push(self, &session_id, &trimmed);
+            }
             if !has_attachments
                 && !self.session_private(&session_id)
                 && !self.input_blocked(&session_id)

@@ -254,7 +254,7 @@ impl State {
         self.upload_tx = None;
         self.draft = TextEdit::default();
         self.composer_focused = false;
-        self.composer_menu.close_for_chat_switch();
+        self.composer_menu.reset_for_server();
         self.drafts.clear();
         self.outbox = Outbox::default();
         self.new_sessions.reset();
