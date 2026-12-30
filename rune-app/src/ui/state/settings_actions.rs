@@ -84,4 +84,30 @@ impl State {
         self.dark = theme.as_dark();
         self.save();
     }
+
+    pub fn set_message_animations(&mut self, enabled: bool) {
+        self.app_prefs.message_animations = enabled;
+        if !enabled {
+            for chat in self.chats.values_mut() {
+                if !chat.entering.is_empty() {
+                    chat.entering.clear();
+                    chat.revision += 1;
+                }
+            }
+        }
+        self.save();
+    }
+
+    pub fn set_user_bubble_style(&mut self, style: crate::model::app_prefs::UserBubbleStyle) {
+        if self.app_prefs.user_bubble_style == style {
+            return;
+        }
+        self.app_prefs.user_bubble_style = style;
+        for chat in self.chats.values_mut() {
+            if chat.loaded {
+                chat.revision += 1;
+            }
+        }
+        self.save();
+    }
 }

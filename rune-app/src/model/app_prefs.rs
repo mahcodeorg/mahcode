@@ -44,6 +44,17 @@ impl FontSizePref {
     }
 }
 
+/// Visual preset for the person's own message bubbles in the chat transcript.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UserBubbleStyle {
+    #[default]
+    Neutral,
+    Tinted,
+    Accent,
+    Outline,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -62,6 +73,10 @@ pub struct AppPrefs {
     pub right_panel_open: bool,
     #[serde(default)]
     pub sidebar_width: Option<u16>,
+    #[serde(default = "default_true")]
+    pub message_animations: bool,
+    #[serde(default)]
+    pub user_bubble_style: UserBubbleStyle,
 }
 
 impl Default for AppPrefs {
@@ -73,6 +88,8 @@ impl Default for AppPrefs {
             sidebar_open: true,
             right_panel_open: true,
             sidebar_width: None,
+            message_animations: true,
+            user_bubble_style: UserBubbleStyle::default(),
         }
     }
 }
@@ -127,7 +144,7 @@ const APP_SECTIONS: &[SectionMeta] = &[
     SectionMeta {
         id: SettingsSection::Appearance,
         label: "Appearance",
-        keywords: "theme dark light text size font sidebar panel layout",
+        keywords: "theme dark light text size font sidebar panel layout animation slide bubble style chat",
     },
     SectionMeta {
         id: SettingsSection::Keyboard,

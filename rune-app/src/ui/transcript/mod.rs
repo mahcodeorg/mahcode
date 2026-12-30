@@ -1,5 +1,6 @@
 //! One transcript row: which view a row kind gets.
 
+pub mod bubble;
 mod cards;
 pub mod diff;
 pub mod entrance;
@@ -133,7 +134,8 @@ pub fn view(
             failed,
         } => cards::note(theme, key, title, text, *failed, open),
     };
-    let entering = !reduced_motion
+    let entering = s.app_prefs.message_animations
+        && !reduced_motion
         && entrance::row_eligible(&r.kind)
         && s.chat().is_some_and(|c| c.is_entering(key));
     let body = if entering {
@@ -171,10 +173,8 @@ fn user(
     let split = crate::model::attachments::split_attachments(message);
     let session_id = s.chat_id().unwrap_or_default();
     let has_attachments = !split.images.is_empty() || !split.files.is_empty();
-    let prose = Prose {
-        breaks: true,
-        ..Prose::default()
-    };
+    let bubble_style = s.app_prefs.user_bubble_style;
+    let colors = bubble::user_colors(theme, bubble_style);
     let mut inner = col().max_w_full().items_end();
     if !split.images.is_empty() {
         let neighbours: Vec<crate::ui::viewer::ViewerItem> = split
@@ -222,7 +222,12 @@ fn user(
         inner = inner.child(files);
     }
     if !split.text.is_empty() {
-        inner = inner.child(kit::markdown::<State>(theme, key, &split.text, prose));
+        inner = inner.child(bubble::user_markdown::<State>(
+            theme,
+            key,
+            &split.text,
+            bubble_style,
+        ));
     }
     let bubble = col()
         .max_w_full()
@@ -237,8 +242,8 @@ fn user(
             space::M
         })
         .radius(radius::L)
-        .fill(theme.user_surface)
-        .border(1.0, theme.user_border)
+        .fill(colors.fill)
+        .border(1.0, colors.border)
         .child(inner);
     let mut foot = row().gap(space::S).center_y();
     if telegram {

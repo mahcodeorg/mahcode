@@ -4,10 +4,13 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
 use mahcode_app::loader;
+use mahcode_app::model::app_prefs::{AppPrefs, SettingsSection, UserBubbleStyle};
 use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::types::{Message, Page, Role};
 use mahcode_app::model::wire::{Event, ServerMessage};
+use mahcode_app::ui::kit::{Theme, Tone};
+use mahcode_app::ui::transcript::bubble;
 use mahcode_app::ui::transcript::entrance::{self, ENTER_SECS, ENTER_SETTLE_SECS, ENTER_SLIDE_PX};
 use mahcode_app::ui::{self, Reply, Request, State};
 use rune::{App, AppSpec, Env, Runtime};
@@ -376,4 +379,131 @@ fn reduced_motion_skips_entrance_animation() {
 
     // Confirm constant is a subtle Telegram-like offset.
     assert!((8.0..=24.0).contains(&ENTER_SLIDE_PX));
+}
+
+#[test]
+fn app_prefs_serde_defaults_and_round_trip_for_chat_options() {
+    // Missing fields from older saved configs fall back cleanly to defaults.
+    let loaded: AppPrefs = serde_json::from_str("{}").expect("deserialize empty prefs");
+    assert!(loaded.message_animations);
+    assert_eq!(loaded.user_bubble_style, UserBubbleStyle::Neutral);
+
+    for style in [
+        UserBubbleStyle::Neutral,
+        UserBubbleStyle::Tinted,
+        UserBubbleStyle::Accent,
+        UserBubbleStyle::Outline,
+    ] {
+        let prefs = AppPrefs {
+            message_animations: false,
+            user_bubble_style: style,
+            ..AppPrefs::default()
+        };
+        let json = serde_json::to_string(&prefs).expect("serialize prefs");
+        let back: AppPrefs = serde_json::from_str(&json).expect("deserialize prefs");
+        assert_eq!(back, prefs);
+    }
+}
+
+#[test]
+fn disabling_message_animations_skips_entrance_even_without_reduced_motion() {
+    let mut h = Harness::new("entrance_pref_off", false);
+    h.select_bot("b1");
+
+    // Disable the user preference while system reduced_motion is false.
+    h.rt.update(|st, _| st.set_message_animations(false));
+    h.rt.update(|st, _| {
+        st.draft = rune::TextEdit::new("No animation please.");
+        st.send();
+    });
+    let sent_id =
+        h.rt.state
+            .outbox
+            .items
+            .last()
+            .expect("outbox item")
+            .id
+            .clone();
+
+    h.rt.frame(0.0);
+    assert!(
+        h.rt.presented(&entrance::wrapper_key(&sent_id)).is_none(),
+        "message_animations == false must skip entrance wrapper"
+    );
+
+    // Turning it back on re-enables entrance for newly arriving messages.
+    h.rt.update(|st, _| st.set_message_animations(true));
+    h.live(vec![ServerMessage::Event(Event::TokenDelta {
+        session_id: "s1".into(),
+        message_id: "a_on".into(),
+        delta: "Back on!".into(),
+    })]);
+    h.rt.frame(0.0);
+    assert!(
+        h.rt.presented(&entrance::wrapper_key("a_on")).is_some(),
+        "re-enabling message_animations should animate new messages again"
+    );
+
+    // Toggling off mid-animation clears active entering keys immediately.
+    h.rt.update(|st, _| st.set_message_animations(false));
+    h.rt.frame(0.0);
+    assert!(h.rt.state.chats["s1"].entering.is_empty());
+    assert!(h.rt.presented(&entrance::wrapper_key("a_on")).is_none());
+}
+
+#[test]
+fn user_bubble_style_presets_and_appearance_preview_update() {
+    for dark in [true, false] {
+        let theme = Theme::new(dark);
+        let neutral = bubble::user_colors(&theme, UserBubbleStyle::Neutral);
+        let tinted = bubble::user_colors(&theme, UserBubbleStyle::Tinted);
+        let accent = bubble::user_colors(&theme, UserBubbleStyle::Accent);
+        let outline = bubble::user_colors(&theme, UserBubbleStyle::Outline);
+
+        assert_eq!(neutral.fill, theme.user_surface);
+        assert_eq!(neutral.border, theme.user_border);
+        assert_eq!(tinted.fill, theme.shades(Tone::Accent).pill);
+        assert_eq!(tinted.border, theme.shades(Tone::Accent).pill_border);
+        assert_eq!(accent.fill, theme.accent);
+        assert_eq!(accent.fg, theme.accent_fg);
+        assert_eq!(outline.fill, rune::Color::TRANSPARENT);
+        assert_eq!(outline.border, theme.border);
+        assert_ne!(neutral.fill, tinted.fill);
+        assert_ne!(tinted.fill, accent.fill);
+    }
+
+    let mut h = Harness::new("bubble_style_preview", false);
+    h.select_bot("b1");
+    let rev_before = h.rt.state.chats["s1"].revision;
+
+    h.rt.update(|st, _| {
+        st.open_app_settings(Some(SettingsSection::Appearance));
+        st.set_user_bubble_style(UserBubbleStyle::Accent);
+    });
+    h.rt.frame(0.0);
+
+    assert_eq!(
+        h.rt.state.app_prefs.user_bubble_style,
+        UserBubbleStyle::Accent
+    );
+    assert!(
+        h.rt.state.chats["s1"].revision > rev_before,
+        "changing user_bubble_style must bump loaded chat revision to redraw bubbles"
+    );
+    assert!(
+        h.rt.presented("app-settings-appearance-chat").is_some(),
+        "Chat group should be visible in Settings -> Appearance"
+    );
+    assert!(
+        h.rt.presented("app-settings-message-animations").is_some(),
+        "Message animations switch should be visible"
+    );
+    assert!(
+        h.rt.presented("app-settings-user-bubble-style").is_some(),
+        "Your message style selector should be visible"
+    );
+    assert!(
+        h.rt.presented("app-settings-user-bubble-preview").is_some(),
+        "Live preview user bubble should be visible"
+    );
 }
