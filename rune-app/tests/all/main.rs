@@ -119,6 +119,10 @@ mod preferences_telegram;
 mod processes_model;
 #[path = "../processes_ui.rs"]
 mod processes_ui;
+#[path = "../prompts.rs"]
+mod prompts;
+#[path = "../prompts_review.rs"]
+mod prompts_review;
 #[path = "../rail_model.rs"]
 mod rail_model;
 #[path = "../rail_ui.rs"]

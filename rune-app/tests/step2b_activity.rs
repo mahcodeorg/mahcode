@@ -141,11 +141,14 @@ fn running_turn_shows_one_line_and_compaction_wins_mid_turn() {
     // Question wins over compaction.
     h.emit(Event::QuestionRequested {
         session_id: "s1".into(),
+        message_id: "m1".into(),
         call_id: "q1".into(),
         question: "Water the ferns?".into(),
         options: vec![QuestionOption {
             label: "Yes".into(),
+            ..Default::default()
         }],
+        multi: false,
     });
     assert!(h.rt.presented("activity-line").is_some());
 }

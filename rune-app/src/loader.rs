@@ -16,7 +16,10 @@ const REFRESH: Duration = Duration::from_secs(15);
 /// `None` for a request that has no answer.
 pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
     Some(match request {
-        Request::Bots => Reply::Bots(source.bots()),
+        Request::Bots => {
+            let started = Instant::now();
+            Reply::BotsFetched(started, source.bots())
+        }
         Request::Health => Reply::Health(source.health()),
         Request::UtilityModels => Reply::UtilityModels(source.utility_models()),
         Request::PutUtilityModels { area, patch } => Reply::UtilityModelsSaved {
@@ -275,13 +278,14 @@ pub fn run_with_stop(
                     return;
                 }
                 due = Instant::now() + REFRESH;
+                let started = Instant::now();
                 let bots = source.bots();
                 // An unchanged answer must not redraw the window.
                 if shown.as_ref() == Some(&bots) {
                     continue;
                 }
                 shown = Some(bots.clone());
-                Reply::Bots(bots)
+                Reply::BotsFetched(started, bots)
             }
         };
         if stop.load(Ordering::Acquire) {

@@ -33,6 +33,7 @@ pub enum Command {
 #[derive(Debug)]
 pub struct Message {
     pub want: Want,
+    pub started: Instant,
     pub result: Result<Data, String>,
 }
 
@@ -120,7 +121,12 @@ impl Queue {
         }
         let changed = self.seen.get(&want) != Some(&result);
         self.seen.insert(want.clone(), result.clone());
-        (changed || asked).then_some(Message { want, result })
+        let started = self.started.get(&want).copied().unwrap_or(now);
+        (changed || asked).then_some(Message {
+            want,
+            result,
+            started,
+        })
     }
 
     /// When something has to happen without a command.

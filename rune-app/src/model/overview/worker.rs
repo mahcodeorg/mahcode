@@ -21,6 +21,7 @@ pub enum Command {
 #[derive(Debug)]
 pub enum Message {
     Fetched(Want, Result<Data, String>),
+    SessionsFetched(Instant, Result<Data, String>),
     Done(Act, Result<Outcome, Refusal>),
 }
 
@@ -51,6 +52,7 @@ pub fn run(
             return;
         }
         std::thread::spawn(move || {
+            let started = Instant::now();
             let result = api::fetch(&source, &want);
             let changed = {
                 let mut shared = shared.lock().unwrap_or_else(PoisonError::into_inner);
@@ -58,7 +60,11 @@ pub fn run(
                 shared.seen.insert(want.key(), result.clone()) != Some(result.clone())
             };
             if changed || !polled {
-                deliver(Message::Fetched(want, result));
+                if want == Want::Sessions {
+                    deliver(Message::SessionsFetched(started, result));
+                } else {
+                    deliver(Message::Fetched(want, result));
+                }
             }
         });
     };

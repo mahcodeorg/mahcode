@@ -181,6 +181,7 @@ pub enum Request {
 #[derive(Debug)]
 pub enum Reply {
     Bots(Result<Vec<Bot>, String>),
+    BotsFetched(std::time::Instant, Result<Vec<Bot>, String>),
     Health(Result<Option<HealthInfo>, String>),
     UtilityModels(Result<UtilityModels, String>),
     UtilityModelsSaved {
@@ -298,27 +299,39 @@ pub enum Reply {
     },
 }
 
-/// What the bot waits for the person to answer.
+/// A question the bot is waiting for the person to answer.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Attention {
-    Question {
-        call_id: String,
-        question: String,
-        options: Vec<String>,
-    },
-    Permission {
-        call_id: String,
-        tool: String,
-        target: String,
-    },
+pub struct PendingQuestion {
+    pub message_id: String,
+    pub call_id: String,
+    pub question: String,
+    pub options: Vec<crate::model::wire::QuestionOption>,
+    pub multi: bool,
+    pub offline_error: bool,
 }
 
-impl Attention {
-    pub fn call_id(&self) -> &str {
-        match self {
-            Attention::Question { call_id, .. } | Attention::Permission { call_id, .. } => call_id,
-        }
-    }
+/// Unsent selections and typed text for a [`PendingQuestion`], keyed by `call_id`.
+#[derive(Clone, Debug)]
+pub struct QuestionDraft {
+    pub call_id: String,
+    pub selected: Vec<usize>,
+    pub free_text: TextEdit,
+}
+
+/// A permission request the bot or one of its subagents is waiting on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingPermission {
+    pub request_id: String,
+    pub session_id: String,
+    pub prompt_session_id: String,
+    pub message_id: String,
+    pub call_id: String,
+    pub tool_name: String,
+    pub canonical_target: String,
+    pub suggested_directory: String,
+    pub capability: crate::model::wire::PermissionCapability,
+    pub detail: Option<String>,
+    pub offline_error: bool,
 }
 
 /// A message held until the person says what a new model gets of the chat.
@@ -365,6 +378,7 @@ pub struct State {
     pub(super) pruned_workspaces: HashSet<String>,
     pub(super) layout_seq: u64,
     pub(super) clock_now: f64,
+    pub(super) stale_question_edit: rune::TextEdit,
     pub overview: overview::Overview,
     pub telemetry: crate::ui::telemetry::Telemetry,
     pub preferences: preferences::Preferences,
@@ -502,6 +516,7 @@ impl State {
             pruned_workspaces: HashSet::new(),
             layout_seq: 0,
             clock_now: 0.0,
+            stale_question_edit: rune::TextEdit::default(),
             overview: overview::Overview::default(),
             telemetry: Default::default(),
             preferences: preferences::Preferences::default(),

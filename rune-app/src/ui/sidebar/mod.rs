@@ -206,6 +206,18 @@ impl State {
     }
 
     /// Applies fresh sidebar data; `Want::Sessions` goes to the overview store.
+    pub fn apply_sidebar_observed(
+        &mut self,
+        want: &Want,
+        result: Result<Data, String>,
+        started: std::time::Instant,
+    ) {
+        if let Ok(Data::Sessions(sessions)) = &result {
+            self.observe_session_attention(sessions, started);
+        }
+        self.apply_sidebar(want, result);
+    }
+
     pub fn apply_sidebar(&mut self, want: &Want, result: Result<Data, String>) {
         if *want == Want::UiState {
             if let Ok(Data::UiState(doc)) = result {

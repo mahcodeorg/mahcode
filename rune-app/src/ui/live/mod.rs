@@ -5,7 +5,7 @@ mod stream;
 
 use std::collections::HashSet;
 
-use super::state::{Attention, Chat, Request, State};
+use super::state::{Chat, PendingPermission, PendingQuestion, QuestionDraft, Request, State};
 use crate::model::auth::{self, AuthState};
 use crate::model::outbox::SendState;
 use crate::model::sidebar::{api as sidebar_api, worker as sidebar_worker};
@@ -120,6 +120,14 @@ impl State {
         self.auth = AuthState::Ok;
         let back = std::mem::take(&mut self.lost);
         self.watch();
+        for chat in self.chats.values_mut() {
+            if let Some(q) = &mut chat.question {
+                q.offline_error = false;
+            }
+            for p in &mut chat.permissions {
+                p.offline_error = false;
+            }
+        }
         if !back {
             return;
         }
@@ -130,6 +138,8 @@ impl State {
         for chat in self.chats.values_mut() {
             // The daemon sends what still waits again, for the chat it watches.
             chat.waiting.clear();
+            chat.question = None;
+            chat.permissions.clear();
             chat.retrying = None;
             chat.stopping = false;
         }
@@ -277,25 +287,38 @@ impl State {
                 }
             }
             ServerMessage::PermissionRequested {
+                request_id,
                 session_id,
                 prompt_session_id,
+                message_id,
                 call_id,
                 tool_name,
                 canonical_target,
+                suggested_directory,
+                capability,
                 detail,
             } => {
-                let at = if self.chats.contains_key(&prompt_session_id) {
-                    prompt_session_id
-                } else {
-                    session_id
+                let prompt = PendingPermission {
+                    request_id: request_id.clone(),
+                    session_id: session_id.clone(),
+                    prompt_session_id: prompt_session_id.clone(),
+                    message_id,
+                    call_id,
+                    tool_name,
+                    canonical_target,
+                    suggested_directory,
+                    capability,
+                    detail,
+                    offline_error: false,
                 };
-                if let Some(chat) = self.chats.get_mut(&at) {
-                    chat.awaiting_status = None;
-                    chat.attention = Some(Attention::Permission {
-                        call_id,
-                        tool: tool_name,
-                        target: detail.unwrap_or(canonical_target),
-                    });
+                for target_id in [&prompt_session_id, &session_id] {
+                    if let Some(chat) = self.chats.get_mut(target_id.as_str()) {
+                        chat.awaiting_status = None;
+                        if !chat.permissions.iter().any(|p| p.request_id == request_id) {
+                            chat.permissions.push(prompt.clone());
+                            chat.prompt_changed(false);
+                        }
+                    }
                 }
             }
             ServerMessage::Event(event) => self.event(event, after),
@@ -344,17 +367,41 @@ impl State {
             | Event::ProcessOutput { .. }) => self.stream_event(ev, after),
             Event::QuestionRequested {
                 session_id,
+                message_id,
                 call_id,
                 question,
                 options,
+                multi,
             } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.awaiting_status = None;
-                    chat.attention = Some(Attention::Question {
+                    let replaced = chat
+                        .question
+                        .as_ref()
+                        .is_none_or(|prev| prev.call_id != call_id);
+                    let keep_draft = chat
+                        .question_draft
+                        .as_ref()
+                        .is_some_and(|d| d.call_id == call_id);
+                    if !keep_draft {
+                        let selected = crate::model::answer::initial_selected(&options, multi);
+                        chat.question_draft = Some(QuestionDraft {
+                            call_id: call_id.clone(),
+                            selected,
+                            free_text: rune::TextEdit::default(),
+                        });
+                    }
+                    chat.question = Some(PendingQuestion {
+                        message_id,
                         call_id,
                         question,
-                        options: options.into_iter().map(|o| o.label).collect(),
+                        options,
+                        multi,
+                        offline_error: false,
                     });
+                    if replaced {
+                        chat.prompt_changed(false);
+                    }
                 }
                 after.bots |= self.bot_of(&session_id).is_some();
             }
@@ -376,7 +423,7 @@ impl State {
                     chat.activity_retry = None;
                     if running {
                         chat.failure = None;
-                        chat.attention = None;
+                        chat.clear_question();
                         if !was_running {
                             chat.turn_started_at_ms = Some(now_ms);
                             chat.last_event_at_ms = Some(now_ms);
@@ -431,7 +478,15 @@ impl State {
                 self.forward_compaction_event(&Event::SessionStatusChanged { session_id, status });
             }
             Event::TurnCompleted { session_id } => {
+                for chat in self.chats.values_mut() {
+                    let before = chat.permissions.len();
+                    chat.permissions.retain(|p| p.session_id != session_id);
+                    if chat.permissions.len() != before {
+                        chat.prompt_changed(true);
+                    }
+                }
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.clear_question();
                     chat.streaming_message_id = None;
                     chat.streaming_thinking_len = 0;
                     chat.streaming_content_len = 0;

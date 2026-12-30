@@ -150,6 +150,16 @@ impl State {
 
     pub fn apply(&mut self, reply: Reply) {
         match reply {
+            Reply::BotsFetched(started, result) => {
+                if let Ok(bots) = &result {
+                    for bot in bots {
+                        if let Some(chat) = self.chats.get_mut(&bot.session_id) {
+                            chat.observe_attention(started, bot.attention.is_some());
+                        }
+                    }
+                }
+                self.apply(Reply::Bots(result));
+            }
             Reply::Bots(Ok(bots)) => {
                 self.setup_connected();
                 if self.bots_loaded {
