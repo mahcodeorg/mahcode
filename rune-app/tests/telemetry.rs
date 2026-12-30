@@ -203,7 +203,7 @@ fn a_phone_has_the_ring_at_the_far_right_and_opens_the_sheet() {
 fn a_wide_window_has_the_ring_in_the_header_bar_and_opens_a_popover() {
     let mut h = chat("tel_wide", DESKTOP);
     let ring = h.rect("telemetry-chip");
-    let bar = h.rect("header-bar");
+    let bar = h.rect("tab-strip");
     assert!(
         ring[0] + ring[2] > bar[0] + bar[2] - 20.0,
         "at the right end"
@@ -701,5 +701,109 @@ fn telemetry_panel_text_details() {
     assert_eq!(
         compaction_style.family, session_style.family,
         "compaction model id must be mono when set"
+    );
+}
+
+#[test]
+fn tab_click_close_workspace_and_server_switch_close_and_follow_telemetry() {
+    // 1. Tab click & closing the focused tab on desktop: telemetry chip follows focused tab,
+    //    and an open telemetry popover closes.
+    let mut h = chat("tel_tabs", DESKTOP);
+    let first_tab = h
+        .state(|s| {
+            s.layout
+                .as_ref()
+                .and_then(|l| l.groups[&l.active_group_id].active_tab_id.clone())
+        })
+        .expect("first tab");
+    h.click(&format!("pin-tab-{first_tab}"));
+    h.click("bot-b2");
+    h.serve();
+    assert_eq!(h.state(|s| s.chat_id()), Some("s2".to_owned()));
+    assert_eq!(h.text("telemetry-percent"), "—");
+
+    // Change s2 usage so tab switch visibly changes the ring, then open popover and click tab 1.
+    step(&mut h, "s2", 100_000);
+    assert_eq!(h.text("telemetry-percent"), "50%");
+    h.click("telemetry-chip");
+    assert!(h.rt.find("telemetry-popover").is_some());
+
+    let group_id = h.state(|s| s.layout.as_ref().unwrap().active_group_id.clone());
+    h.rt.update(|s, _| s.activate_layout_tab(&group_id, &first_tab));
+    h.settle();
+    assert!(
+        h.rt.find("telemetry-popover").is_none(),
+        "tab click closes telemetry popover"
+    );
+    assert_eq!(h.state(|s| s.chat_id()), Some("s1".to_owned()));
+    assert_eq!(h.text("telemetry-percent"), "21%");
+
+    // Open popover on s1, then close the focused tab -> popover closes and focus moves to s2.
+    h.click("telemetry-chip");
+    assert!(h.rt.find("telemetry-popover").is_some());
+    h.rt.update(|s, _| s.close_focused_tab());
+    h.settle();
+    assert!(
+        h.rt.find("telemetry-popover").is_none(),
+        "closing focused tab closes telemetry popover"
+    );
+    assert_eq!(h.state(|s| s.chat_id()), Some("s2".to_owned()));
+    assert_eq!(h.text("telemetry-percent"), "50%");
+
+    // 2. Workspace switch closes telemetry popover and overview sheet.
+    h.click("telemetry-chip");
+    assert!(h.rt.find("telemetry-popover").is_some());
+    h.rt.update(|s, _| {
+        s.overview.sheet.open();
+        s.layout_sync.ensure_workspace(Some("ws-1"));
+        s.overview.store.apply(
+            &mahcode_app::model::overview::api::Want::Sessions,
+            Ok(mahcode_app::model::overview::api::Data::Sessions(vec![
+                mahcode_app::model::overview::types::Session {
+                    id: "ws2-s1".to_owned(),
+                    workspace_id: Some("ws-2".to_owned()),
+                    project_id: "p1".to_owned(),
+                    title: Some("Other WS".to_owned()),
+                    status: "idle".to_owned(),
+                    ..Default::default()
+                },
+            ])),
+        );
+        s.open_managed("ws2-s1");
+    });
+    h.settle();
+    assert!(
+        h.rt.find("telemetry-popover").is_none(),
+        "workspace switch closes telemetry popover"
+    );
+    assert!(
+        !h.state(|s| s.overview.sheet.is_mounted()),
+        "workspace switch closes overview sheet"
+    );
+
+    // 3. Server switch closes telemetry popover and overview sheet.
+    let mut h = chat("tel_srv_switch", DESKTOP);
+    h.click("telemetry-chip");
+    assert!(h.rt.find("telemetry-popover").is_some());
+    h.rt.update(|s, _| {
+        s.overview.sheet.open();
+        s.servers.servers.push(mahcode_app::model::servers::Server {
+            id: "srv-2".to_owned(),
+            name: "Second".to_owned(),
+            base_url: "http://127.0.0.1:4999".to_owned(),
+            has_token: false,
+            remember_token: false,
+            extra: Default::default(),
+        });
+        s.switch_server("srv-2");
+    });
+    h.settle();
+    assert!(
+        h.rt.find("telemetry-popover").is_none(),
+        "server switch closes telemetry popover"
+    );
+    assert!(
+        !h.state(|s| s.overview.sheet.is_mounted()),
+        "server switch closes overview sheet"
     );
 }

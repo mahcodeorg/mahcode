@@ -205,7 +205,8 @@ pub fn view(s: &State, cx: &Cx<State>, theme: &Theme, bar: StripBar) -> El {
                     let end = st.pinned_tabs().len();
                     st.reorder_pinned_tab(&payload.pin_id, end);
                 }),
-        );
+        )
+        .children(crate::ui::frame::header_bar::telemetry_button(s, theme));
 
     col().w_full().shrink_by(0.0).child(line)
 }

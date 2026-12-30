@@ -35,10 +35,10 @@ EOF
 for theme in dark light; do
   # Phone 390x844: bot chat, session, overview sheet open, telemetry sheet open
   $APP "$SRC_FLAG" "$SRC_VAL" --bot Gardener --rune-size 390x844 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-phone-bot-$theme.png"
-  $APP "$SRC_FLAG" "$SRC_VAL" --bot Gardener --rune-script "$OUT/open-phone-session.json" --rune-size 390x844 --rune-theme "$theme" --rune-at 2.5 --prefer reduce-motion --rune-snap "$OUT/app-phone-session-$theme.png"
+  $APP --fixtures "$F" --bot Gardener --open-session s-demo --rune-size 390x844 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-phone-session-$theme.png"
   $APP "$SRC_FLAG" "$SRC_VAL" --bot Gardener --rune-script "$DIR/open-overview.json" --rune-size 390x844 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-phone-overview-$theme.png"
   $APP "$SRC_FLAG" "$SRC_VAL" --bot Gardener --rune-script "$DIR/open-telemetry.json" --rune-size 390x844 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-phone-telemetry-$theme.png"
   # Desktop 1280x800: telemetry popover for bot chat and session
   $APP "$SRC_FLAG" "$SRC_VAL" --bot Gardener --rune-script "$DIR/open-telemetry.json" --rune-size 1280x800 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-desktop-telemetry-$theme.png"
-  $APP "$SRC_FLAG" "$SRC_VAL" --bot Gardener --rune-script "$OUT/open-desktop-session-telemetry.json" --rune-size 1280x800 --rune-theme "$theme" --rune-at 2.5 --prefer reduce-motion --rune-snap "$OUT/app-desktop-session-telemetry-$theme.png"
+  $APP --fixtures "$F" --bot Gardener --open-session s-demo --rune-script "$DIR/open-telemetry.json" --rune-size 1280x800 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-desktop-session-telemetry-$theme.png"
 done

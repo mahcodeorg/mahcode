@@ -506,6 +506,8 @@ impl State {
         next_sid: Option<String>,
     ) {
         if prev_sid != next_sid {
+            self.overview.sheet.close_now();
+            self.telemetry.close();
             if let Some(old) = prev_sid {
                 self.drafts.insert(old, self.draft.text.clone());
             }
