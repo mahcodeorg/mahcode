@@ -274,7 +274,7 @@ pub fn dialog(s: &State, theme: &Theme, reduced_motion: bool) -> Option<El> {
     let footer = form::footer(
         theme,
         KEY,
-        "Create workspace",
+        ("Create workspace", form::neutral()),
         waiting,
         reduced_motion,
         (!waiting, |s: &mut State| s.close_new_workspace()),

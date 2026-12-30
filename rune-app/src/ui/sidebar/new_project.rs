@@ -273,11 +273,14 @@ pub fn dialog(s: &State, theme: &Theme, reduced_motion: bool, narrow: bool) -> O
     let footer = form::footer(
         theme,
         KEY,
-        if dialog.register {
-            "Create"
-        } else {
-            "Continue"
-        },
+        (
+            if dialog.register {
+                "Create"
+            } else {
+                "Continue"
+            },
+            form::accent(theme),
+        ),
         waiting,
         reduced_motion,
         (true, |s: &mut State| s.close_new_project()),

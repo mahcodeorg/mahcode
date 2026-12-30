@@ -1,6 +1,6 @@
 //! The fields and footer of the "new workspace" and "new project" dialogs.
 
-use rune::{El, IntoPressHandler, TextEdit, Tx, col, row, text, text_input};
+use rune::{Color, El, IntoPressHandler, TextEdit, Tx, col, row, text, text_input};
 
 use super::super::State;
 use super::super::kit::{self, Theme, focusable, radius, size, space};
@@ -91,12 +91,25 @@ pub(super) fn field(theme: &Theme, entry: Entry<'_>) -> El {
     out
 }
 
+/// The fill and ink of a dialog's action.
+pub(super) fn accent(theme: &Theme) -> (Color, Color) {
+    (theme.accent, theme.accent_fg)
+}
+
+/// The web's `bg-neutral-900 text-white`, the same in both themes.
+pub(super) fn neutral() -> (Color, Color) {
+    (
+        Color::srgb_u8(0x17, 0x17, 0x17),
+        Color::srgb_u8(255, 255, 255),
+    )
+}
+
 /// Cancel and the dialog's action; `waiting` shows a ring in the action and lets no second press
 /// through.
 pub(super) fn footer<M, N>(
     theme: &Theme,
     key: &str,
-    action: &str,
+    (action, (fill, ink)): (&str, (Color, Color)),
     waiting: bool,
     reduced_motion: bool,
     cancel: (bool, impl IntoPressHandler<M>),
@@ -123,19 +136,16 @@ pub(super) fn footer<M, N>(
         .gap(6.0)
         .center()
         .radius(radius::M)
-        .fill(theme.accent)
+        .fill(fill)
         .role("button")
         .label(action.to_owned())
         .on_press(submit);
     if waiting {
         // Not `disabled`: that would drop the keyboard's focus to the close button. The submit
         // itself refuses a second press.
-        go = go.opacity(0.6).child(kit::spinner_ring(
-            theme,
-            12.0,
-            theme.accent_fg,
-            reduced_motion,
-        ));
+        go = go
+            .opacity(0.6)
+            .child(kit::spinner_ring(theme, 12.0, ink, reduced_motion));
     }
     row()
         .w_full()
@@ -150,7 +160,7 @@ pub(super) fn footer<M, N>(
             go.child(
                 text(action.to_owned())
                     .font(theme.text(size::UI, 550.0))
-                    .color(theme.accent_fg),
+                    .color(ink),
             ),
         )
 }
