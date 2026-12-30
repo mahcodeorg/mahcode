@@ -175,7 +175,7 @@ fn android_welcome_screen_offers_pair_and_manual_server_without_local_error() {
             .w_full()
             .h_full()
             .fill(theme.canvas)
-            .child(ui::welcome_view(&theme))
+            .child(ui::servers::welcome::view(&theme))
     };
     let mut rt = App::new(AppSpec::without_init("android_welcome", size, view))
         .init(move || state)

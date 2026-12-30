@@ -260,7 +260,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .pr(theme.insets.right)
                     .pb(theme.insets.bottom_or_keyboard())
                     .child(if show_welcome {
-                        welcome_view(&theme)
+                        servers::welcome::view(&theme)
                     } else {
                         match &s.bots_error {
                             Some(error) => unreachable(&theme, &s.server_address(), error),
@@ -652,101 +652,6 @@ fn over_chat(panel: El) -> El {
         .child(panel.modal(true, |s: &mut State| {
             s.overview.set_open(overview::Place::Over, false);
         }))
-}
-
-/// Shown on a fresh Android install before any remote server is configured, replacing the
-/// local `127.0.0.1:4040` connection error screen.
-pub fn welcome_view(theme: &Theme) -> El {
-    let shades = theme.shades(kit::Tone::Accent);
-    let mark = row()
-        .size(56.0, 56.0)
-        .radius(kit::radius::XL)
-        .fill(shades.pill)
-        .border(1.0, shades.pill_border)
-        .center()
-        .child(kit::icons::view(&kit::icons::LINK, 24.0, theme.accent));
-
-    let pair_button = kit::focusable(row(), theme)
-        .key("pair-prompt-open")
-        .w_full()
-        .h(44.0)
-        .px(kit::space::L)
-        .gap(kit::space::S)
-        .radius(kit::radius::L)
-        .center()
-        .role("button")
-        .label("Pair with a computer")
-        .fill(theme.accent)
-        .hover_fill(theme.accent.alpha(0.88))
-        .on_press(|st: &mut State| st.open_pairing(None))
-        .child(kit::icons::view(&kit::icons::SHIELD, 16.0, theme.accent_fg))
-        .child(
-            text("Pair with a computer")
-                .font(theme.text(kit::size::CARD, 600.0))
-                .color(theme.accent_fg),
-        );
-
-    let manual_button = kit::focusable(row(), theme)
-        .key("welcome-add-server")
-        .w_full()
-        .h(40.0)
-        .px(kit::space::L)
-        .radius(kit::radius::L)
-        .center()
-        .role("button")
-        .label("Add server manually")
-        .fill(theme.raised)
-        .border(1.0, theme.border)
-        .hover_fill(theme.border)
-        .on_press(|st: &mut State| st.open_add_server_form(false))
-        .child(
-            text("Add server manually")
-                .font(theme.text(kit::size::UI, 500.0))
-                .color(theme.fg),
-        );
-
-    let card = col()
-        .w_full()
-        .max_w(360.0)
-        .padding(kit::space::XL)
-        .gap(kit::space::M)
-        .radius(kit::radius::XL)
-        .fill(theme.panel)
-        .border(1.0, theme.border)
-        .items_center()
-        .child(mark)
-        .child(
-            text("Welcome to mahcode")
-                .font(theme.text(20.0, 650.0))
-                .color(theme.fg)
-                .align(Align::Center)
-                .wrap()
-                .w_full(),
-        )
-        .child(
-            text("Connect your phone to a computer running mahcode to access your bots, sessions, and live work.")
-                .font(theme.text(kit::size::CARD, 400.0))
-                .color(theme.muted)
-                .align(Align::Center)
-                .wrap()
-                .w_full(),
-        )
-        .child(el().h(kit::space::XS))
-        .child(
-            col()
-                .w_full()
-                .gap(kit::space::S)
-                .child(pair_button)
-                .child(manual_button),
-        );
-
-    col()
-        .key("welcome-screen")
-        .w_full()
-        .h_full()
-        .center()
-        .padding(kit::space::L)
-        .child(card)
 }
 
 /// The daemon did not answer; the loader keeps trying.
