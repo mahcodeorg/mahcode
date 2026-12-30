@@ -151,7 +151,7 @@ impl State {
     pub fn reset_drawer(&mut self) {
         self.drawer.reset();
         self.sidebar.menu = None;
-        self.sidebar.fork = None;
+        self.sidebar.bot_dialog = None;
         self.sidebar.options_open = false;
     }
 
@@ -178,7 +178,7 @@ impl State {
             return;
         }
         self.sidebar.menu = None;
-        self.sidebar.fork = None;
+        self.sidebar.bot_dialog = None;
         self.sidebar.options_open = false;
         let clock = tx.clock();
         let (window_width, reduced_motion) = self.drawer.window.get();
@@ -203,7 +203,7 @@ impl State {
             || self.sidebar.session_menu.is_some()
             || self.tab_ui.menu.is_some()
             || self.sidebar.options_open
-            || self.sidebar.fork.is_some()
+            || self.sidebar.bot_dialog.is_some()
             || self.sidebar.session_dialog.is_some()
             || self.overview.deleting.is_some()
     }

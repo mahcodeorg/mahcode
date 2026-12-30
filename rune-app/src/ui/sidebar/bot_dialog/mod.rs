@@ -132,7 +132,7 @@ pub enum Picking {
 }
 
 #[derive(Clone, Debug)]
-pub struct ForkDialog {
+pub struct BotDialog {
     pub bot_id: String,
     pub project_label: Option<String>,
     pub personal: bool,
@@ -171,7 +171,7 @@ pub struct ForkDialog {
     pub error: Option<String>,
 }
 
-impl ForkDialog {
+impl BotDialog {
     pub fn from_bot(bot: &Bot, project_label: Option<String>) -> Self {
         let personal = bot.personal();
         let default_threshold = if personal {
@@ -335,7 +335,7 @@ impl ForkDialog {
 }
 
 fn picker_value(s: &State) -> picker::Data<'_> {
-    let Some(form) = &s.sidebar.fork else {
+    let Some(form) = &s.sidebar.bot_dialog else {
         return picker::Data::default();
     };
     let (models, value) = match form.picking {
@@ -357,10 +357,10 @@ fn picker_value(s: &State) -> picker::Data<'_> {
 
 fn picker_host() -> picker::Host<State> {
     picker::Host {
-        state: |s| &mut s.sidebar.fork_picker,
+        state: |s| &mut s.sidebar.bot_picker,
         data: picker_value,
         change: |s, model, _| {
-            let Some(form) = &mut s.sidebar.fork else {
+            let Some(form) = &mut s.sidebar.bot_dialog else {
                 return;
             };
             match form.picking {
@@ -383,11 +383,11 @@ pub fn picker(
     window_height: f32,
     sheet: bool,
 ) -> Option<El> {
-    let form = s.sidebar.fork.as_ref()?;
-    s.sidebar.fork_picker.open.then(|| {
+    let form = s.sidebar.bot_dialog.as_ref()?;
+    s.sidebar.bot_picker.open.then(|| {
         picker::view(
             theme,
-            &s.sidebar.fork_picker,
+            &s.sidebar.bot_picker,
             picker_value(s),
             picker_host(),
             picker::Frame {
@@ -415,14 +415,14 @@ impl State {
             .iter()
             .find(|p| p.id == bot.details.project_id)
             .map(|p| p.name.clone());
-        let mut form = ForkDialog::from_bot(bot, project_label);
+        let mut form = BotDialog::from_bot(bot, project_label);
         form.quota_supported = self
             .bots
             .iter()
             .any(|b| b.details.quota_resume_enabled.is_some());
         let personal = form.personal;
-        self.sidebar.fork = Some(form);
-        self.sidebar.fork_picker = picker::PickerState::default();
+        self.sidebar.bot_dialog = Some(form);
+        self.sidebar.bot_picker = picker::PickerState::default();
         self.request(Want::Utility);
         self.ask(Request::Favorites);
         self.ask(Request::Engines);
@@ -433,7 +433,7 @@ impl State {
 
     /// What the switches can enforce depends on the model, so they are read again for each.
     fn read_permissions(&mut self) {
-        if let Some(form) = self.sidebar.fork.as_ref().filter(|f| f.personal) {
+        if let Some(form) = self.sidebar.bot_dialog.as_ref().filter(|f| f.personal) {
             let model = form.model.clone();
             self.ask(Request::Permissions { model });
         }
@@ -444,7 +444,12 @@ impl State {
         model: &str,
         result: Result<Vec<PermissionInfo>, String>,
     ) {
-        let Some(form) = self.sidebar.fork.as_mut().filter(|f| f.model == model) else {
+        let Some(form) = self
+            .sidebar
+            .bot_dialog
+            .as_mut()
+            .filter(|f| f.model == model)
+        else {
             return;
         };
         match result {
@@ -464,7 +469,7 @@ impl State {
     }
 
     pub fn clear_fork_model(&mut self) {
-        if let Some(form) = &mut self.sidebar.fork {
+        if let Some(form) = &mut self.sidebar.bot_dialog {
             form.model.clear();
             self.read_permissions();
         }
@@ -474,12 +479,12 @@ impl State {
     pub fn pick_fork_model(&mut self, target: Picking, tx: &mut Tx) {
         let section = {
             let saved = self.overview.store.utility().data;
-            let Some(form) = &self.sidebar.fork else {
+            let Some(form) = &self.sidebar.bot_dialog else {
                 return;
             };
             form.section(saved)
         };
-        let Some(form) = &mut self.sidebar.fork else {
+        let Some(form) = &mut self.sidebar.bot_dialog else {
             return;
         };
         form.picking = target;
@@ -503,15 +508,15 @@ impl State {
     }
 
     pub fn close_fork_dialog(&mut self) {
-        if self.sidebar.fork.as_ref().is_some_and(|f| f.pending) {
+        if self.sidebar.bot_dialog.as_ref().is_some_and(|f| f.pending) {
             return;
         }
-        self.sidebar.fork = None;
-        self.sidebar.fork_picker = picker::PickerState::default();
+        self.sidebar.bot_dialog = None;
+        self.sidebar.bot_picker = picker::PickerState::default();
     }
 
     pub fn submit_fork_dialog(&mut self) {
-        let Some(form) = self.sidebar.fork.as_mut() else {
+        let Some(form) = self.sidebar.bot_dialog.as_mut() else {
             return;
         };
         if !form.can_submit() {
@@ -527,7 +532,7 @@ impl State {
     pub(in crate::ui) fn bot_forked(&mut self, bot_id: &str, result: Result<Bot, String>) {
         match result {
             Ok(created) => {
-                self.sidebar.fork = None;
+                self.sidebar.bot_dialog = None;
                 let new_id = created.id.clone();
                 self.bots.retain(|b| b.id != new_id);
                 self.bots.push(created);
@@ -540,7 +545,7 @@ impl State {
                     .ask(sidebar_worker::Command::Fetch(sidebar_api::Want::Sessions));
             }
             Err(err) => {
-                if let Some(form) = self.sidebar.fork.as_mut()
+                if let Some(form) = self.sidebar.bot_dialog.as_mut()
                     && form.bot_id == bot_id
                 {
                     form.pending = false;

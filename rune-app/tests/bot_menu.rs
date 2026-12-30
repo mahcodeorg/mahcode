@@ -345,9 +345,9 @@ fn closing_the_fork_dialog_returns_to_the_menu_button() {
     open_via_more(&mut rt, "b2");
     rt.click("bot-menu-item-fork");
     settle(&mut rt);
-    assert!(rt.state.sidebar.fork.is_some());
+    assert!(rt.state.sidebar.bot_dialog.is_some());
 
     key(&mut rt, Key::Escape);
-    assert!(rt.state.sidebar.fork.is_none());
+    assert!(rt.state.sidebar.bot_dialog.is_none());
     assert_eq!(rt.presented_focus_key(), Some("bot-menu-b2"));
 }

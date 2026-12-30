@@ -1,8 +1,8 @@
 //! The left menu: Projects, Bots and Personal tabs over the sidebar's bots and sessions.
 
+pub mod bot_dialog;
 pub mod bot_sessions;
 pub mod drag;
-pub mod fork;
 pub mod menu;
 pub mod options;
 mod projects;
@@ -58,9 +58,9 @@ pub struct SidebarUi {
     /// Currently open bot context menu, if any.
     pub menu: Option<menu::OpenBotMenu>,
     /// Currently open Fork bot dialog, if any.
-    pub fork: Option<fork::ForkDialog>,
+    pub bot_dialog: Option<bot_dialog::BotDialog>,
     /// The model picker opened from the Fork bot dialog.
-    pub fork_picker: kit::picker::PickerState,
+    pub bot_picker: kit::picker::PickerState,
     /// Active drag-to-reorder gesture on a bot row, if any.
     pub drag: Option<drag::BotDragState>,
     /// The row just let go, gliding into place.
