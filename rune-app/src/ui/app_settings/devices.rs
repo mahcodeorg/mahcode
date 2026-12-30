@@ -5,7 +5,7 @@ use rune::{El, col, row, text};
 
 use crate::model::overview::text::{ago, parse_time};
 use crate::model::settings::devices::RelayDevice;
-use crate::model::settings::types::{Command, RelayStatus};
+use crate::model::settings::types::{Command, RelayStatus, Reply};
 use crate::ui::State;
 use crate::ui::kit::{self, Confirm, Theme, Tone, focusable, icons, radius, size, space};
 
@@ -24,6 +24,7 @@ impl State {
     pub fn load_devices_settings(&mut self) {
         let dev = &mut self.app_settings.devices;
         dev.loading = true;
+        dev.revoking = None;
         dev.error = None;
         dev.seq = dev.seq.wrapping_add(1);
         let seq = dev.seq;
@@ -34,6 +35,8 @@ impl State {
     pub fn invalidate_devices_requests(&mut self) {
         let dev = &mut self.app_settings.devices;
         dev.seq = dev.seq.wrapping_add(1);
+        dev.loading = false;
+        dev.revoking = None;
         dev.confirm_revoke = None;
     }
 
@@ -267,14 +270,10 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
             .collect(),
     };
 
-    if !items.is_empty() {
-        page = page.child(
-            kit::settings_group(theme, "Paired devices", None, items)
-                .key("app-settings-devices-list-group"),
-        );
-    }
-
-    page
+    page.child(
+        kit::settings_group(theme, "Paired devices", None, items)
+            .key("app-settings-devices-list-group"),
+    )
 }
 
 pub fn overlays(s: &State, theme: &Theme) -> Vec<El> {
@@ -303,4 +302,54 @@ pub fn overlays(s: &State, theme: &Theme) -> Vec<El> {
         |s: &mut State| s.app_settings.devices.confirm_revoke = None,
         move |s: &mut State| s.revoke_relay_device(id.clone()),
     )]
+}
+
+pub(in crate::ui) fn apply_reply(s: &mut State, reply: Reply) -> Option<Reply> {
+    match reply {
+        Reply::DevicesSettingsLoaded {
+            seq,
+            devices,
+            relay,
+        } => {
+            let dev = &mut s.app_settings.devices;
+            if seq != dev.seq || !s.app_settings.open {
+                return None;
+            }
+            dev.loading = false;
+            match devices {
+                Ok(list) => {
+                    dev.devices = Some(list);
+                    dev.error = None;
+                }
+                Err(err) => {
+                    dev.error = Some(err.message);
+                }
+            }
+            if let Ok(status) = relay {
+                dev.relay = Some(status);
+            }
+            None
+        }
+        Reply::RelayDeviceRevoked { seq, id, result } => {
+            let dev = &mut s.app_settings.devices;
+            if seq != dev.seq {
+                return None;
+            }
+            dev.revoking = None;
+            dev.seq = dev.seq.wrapping_add(1);
+            match result {
+                Ok(()) => {
+                    if let Some(list) = &mut dev.devices {
+                        list.retain(|d| d.id != id);
+                    }
+                    dev.error = None;
+                }
+                Err(err) => {
+                    dev.error = Some(err.message);
+                }
+            }
+            None
+        }
+        other => Some(other),
+    }
 }

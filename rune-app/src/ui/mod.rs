@@ -54,8 +54,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.diff_ui.poll(clock);
     dirty |= s.poll_compaction_live(clock, tx);
     dirty |= s.poll_memories_search(clock, tx);
-    dirty |= s.poll_telegram_settings(clock, tx);
-    dirty |= s.poll_speech_settings(clock, tx);
+    dirty |= s.poll_app_settings(clock, tx);
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= s.poll_drawer(clock, tx);

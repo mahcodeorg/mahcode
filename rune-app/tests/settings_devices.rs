@@ -35,7 +35,7 @@ fn fixtures(
     std::fs::write(dir.join("bots.json"), "[]").unwrap();
     std::fs::write(dir.join("sessions.json"), "[]").unwrap();
     std::fs::write(dir.join("relay_devices.json"), devices_json.to_string()).unwrap();
-    std::fs::write(dir.join("relay_status.json"), relay_json.to_string()).unwrap();
+    std::fs::write(dir.join("relay-status.json"), relay_json.to_string()).unwrap();
     if let Some(err) = devices_error {
         std::fs::write(dir.join("relay_devices.error"), err).unwrap();
     }
@@ -97,9 +97,9 @@ fn devices_renders_relay_and_list_on_wide_and_phone() {
     let devices = json!([
         {
             "id": "d1",
-            "name": "Alice's iPhone",
+            "name": "Alice's Very Long iPhone Name That Should Truncate Cleanly",
             "platform": "iOS",
-            "fingerprint": "ab12:cd34",
+            "fingerprint": "ab12:cd34:ef56",
             "last_seen_at": 1700000000,
             "current": true
         },
@@ -134,16 +134,26 @@ fn devices_renders_relay_and_list_on_wide_and_phone() {
         assert!(h.rt.presented("app-settings-devices-list-group").is_some());
         assert!(h.rt.presented("app-settings-devices-row-0").is_some());
         assert!(h.rt.presented("app-settings-devices-row-1").is_some());
+        let texts: String =
+            h.rt.elements()
+                .into_iter()
+                .filter_map(|e| e.text.or(e.label))
+                .collect::<Vec<_>>()
+                .join("\n");
+        assert!(texts.contains("Online"));
+        assert!(texts.contains("https://relay.example.com"));
+        assert!(texts.contains("studio-mac"));
+        assert!(texts.contains("this device"));
         assert!(!h.rt.has_layer_effects_in_chunks());
         if size == PHONE {
-            let (rect, _) =
-                h.rt.presented("app-settings-page-Devices")
-                    .expect("devices page presented");
-            assert!(
-                rect[2] <= PHONE.0 + 0.5,
-                "phone page width {} exceeds 390",
-                rect[2]
-            );
+            for key in ["app-settings-page-Devices", "app-settings-devices-row-0"] {
+                let (rect, _) = h.rt.presented(key).expect("key presented");
+                assert!(
+                    rect[2] <= PHONE.0 + 0.5,
+                    "{key} width {} exceeds 390",
+                    rect[2]
+                );
+            }
         }
     }
 }
@@ -292,5 +302,97 @@ fn devices_late_reply_ignored_after_section_switch_or_stale_seq() {
             state.app_settings.devices.devices.as_ref().map(Vec::len),
             Some(0)
         );
+    });
+}
+
+#[test]
+fn devices_leaving_mid_revoke_clears_revoking_and_server_switch_ignores_late_reply() {
+    let devices = json!([{
+        "id": "d1",
+        "name": "Current Phone",
+        "platform": "iOS",
+        "fingerprint": "11:22",
+        "current": true
+    }]);
+    let source = fixtures("devices_mid_revoke", devices, json!({}), None);
+    let mut h = Harness::new(source, WIDE, true, FontSizePref::Default);
+
+    // Current device shows "must be paired again" prompt.
+    h.rt.click("app-settings-devices-revoke-0");
+    h.settle();
+    let texts: String =
+        h.rt.elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .collect::<Vec<_>>()
+            .join("\n");
+    assert!(texts.contains("must be paired again"));
+    h.rt.click("app-settings-devices-confirm-revoke-cancel");
+    h.settle();
+
+    // Start revoke, leave section mid-action -> revoking clears.
+    h.rt.update(|state, _| {
+        state.app_settings.devices.revoking = Some("d1".to_owned());
+        let old_seq = state.app_settings.devices.seq;
+        state.select_app_settings_section(SettingsSection::General);
+        assert!(state.app_settings.devices.revoking.is_none());
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::RelayDeviceRevoked {
+                seq: old_seq,
+                id: "d1".to_owned(),
+                result: Ok(()),
+            },
+        });
+        assert_eq!(
+            state.app_settings.devices.devices.as_ref().map(Vec::len),
+            Some(1)
+        );
+    });
+
+    // Simulate failed revoke -> keeps list and shows error notice.
+    h.rt.update(|state, _| {
+        state.select_app_settings_section(SettingsSection::Devices);
+        let seq = state.app_settings.devices.seq;
+        state.apply_preferences(StampedReply {
+            generation: state.generation,
+            reply: Reply::RelayDeviceRevoked {
+                seq,
+                id: "d1".to_owned(),
+                result: Err(mahcode_app::model::settings::types::Refusal {
+                    status: 500,
+                    code: None,
+                    message: "revoke failed".to_owned(),
+                }),
+            },
+        });
+        assert_eq!(
+            state.app_settings.devices.devices.as_ref().map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(
+            state.app_settings.devices.error.as_deref(),
+            Some("revoke failed")
+        );
+    });
+
+    // Server switch bumps generation and drops late reply from old server.
+    h.rt.update(|state, _| {
+        let old_gen = state.generation;
+        state.generation = state.generation.wrapping_add(1);
+        state.app_settings = Default::default();
+        state.apply_preferences(StampedReply {
+            generation: old_gen,
+            reply: Reply::DevicesSettingsLoaded {
+                seq: 0,
+                devices: Ok(vec![RelayDevice {
+                    id: "old".to_owned(),
+                    name: "Old".to_owned(),
+                    ..Default::default()
+                }]),
+                relay: Ok(RelayStatus::default()),
+            },
+        });
+        assert!(state.app_settings.devices.devices.is_none());
     });
 }

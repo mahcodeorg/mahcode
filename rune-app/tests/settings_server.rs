@@ -12,6 +12,7 @@ use mahcode_app::model::source::Source;
 use mahcode_app::ui::preferences;
 use mahcode_app::ui::{self, Request, State};
 use rune::{App, AppSpec, Env, Runtime};
+use serde_json::json;
 
 const WIDE: (f32, f32) = (1200.0, 800.0);
 const PHONE: (f32, f32) = (390.0, 800.0);
@@ -100,6 +101,15 @@ fn server_renders_on_wide_and_phone_and_opens_manage_servers() {
         assert!(h.rt.presented("app-settings-server-group").is_some());
         assert!(h.rt.presented("app-settings-server-card").is_some());
         assert!(h.rt.presented("app-settings-server-manage").is_some());
+        let texts: String =
+            h.rt.elements()
+                .into_iter()
+                .filter_map(|e| e.text.or(e.label))
+                .collect::<Vec<_>>()
+                .join("\n");
+        assert!(texts.contains("Studio Mac"));
+        assert!(texts.contains("Local"));
+        assert!(texts.contains("http://127.0.0.1:4141 · v0.9.42"));
         assert!(!h.rt.has_layer_effects_in_chunks());
         if size == PHONE {
             let (rect, _) =
@@ -115,4 +125,31 @@ fn server_renders_on_wide_and_phone_and_opens_manage_servers() {
         h.settle();
         assert!(h.rt.state.servers_ui.manage_open);
     }
+
+    // Switching to a relay server shows the "Relay" badge with "via relay" label.
+    let source = fixtures("server_relay");
+    let mut h = Harness::new(source, WIDE, true, FontSizePref::Default);
+    h.rt.update(|state, _| {
+        state.servers.servers[0]
+            .extra
+            .insert("kind".into(), json!("relay"));
+        state.servers.servers[0].extra.insert(
+            "relay".into(),
+            json!({
+                "relayUrl": "https://relay.example.com",
+                "machineId": "m1",
+                "daemonKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "deviceId": "d1"
+            }),
+        );
+    });
+    h.settle();
+    let texts: String =
+        h.rt.elements()
+            .into_iter()
+            .filter_map(|e| e.text.or(e.label))
+            .collect::<Vec<_>>()
+            .join("\n");
+    assert!(texts.contains("Relay"));
+    assert!(texts.contains("via relay"));
 }

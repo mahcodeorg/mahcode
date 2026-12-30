@@ -1,12 +1,17 @@
 //! Server settings page, matching `ServerSection.tsx`.
 
-use rune::{El, col, el, row, text};
+use rune::{El, col, row, text};
 
+use crate::model::server_rows::{RowStatus, server_rows};
 use crate::model::servers;
 use crate::ui::State;
-use crate::ui::kit::{self, Theme, Tone, icons, radius, size, space};
+use crate::ui::kit::{self, Theme, icons, radius, size, space};
+use crate::ui::servers::bar;
 
 pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
+    let rows = server_rows(s);
+    let active_row = rows.iter().find(|r| r.active).or_else(|| rows.first());
+
     let active_server = s
         .active_server_id
         .as_deref()
@@ -14,8 +19,12 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
 
     let name = active_server
         .map(|srv| srv.name.clone())
+        .or_else(|| active_row.map(|r| r.name.clone()))
         .unwrap_or_else(|| s.source_name.clone());
-    let relayed = active_server.is_some_and(|srv| srv.is_relay());
+    let relayed = active_row.map_or_else(
+        || active_server.is_some_and(|srv| srv.is_relay()),
+        |r| r.relay,
+    );
     let address = active_server
         .map(|srv| match srv.relay_info() {
             Some(info) => servers::relay_display_address(&info.relay_url),
@@ -30,28 +39,19 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
         .map(|v| format!(" · v{v}"))
         .unwrap_or_default();
 
-    let dot_color = if s.online {
-        theme.success
-    } else if !s.lost && s.link.is_some() {
-        theme.warn
-    } else {
-        theme.danger
-    };
-    let kind_label = if relayed { "Relay" } else { "Direct" };
-    let kind_shades = theme.shades(if relayed { Tone::Accent } else { Tone::Neutral });
-
-    let badge = row()
-        .px(space::XS + 2.0)
-        .py(1.0)
-        .radius(radius::S)
-        .fill(kind_shades.pill)
-        .border(1.0, kind_shades.pill_border)
-        .shrink_by(0.0)
-        .child(
-            text(kind_label)
-                .font(theme.text(size::TINY, 500.0))
-                .color(kind_shades.ink),
-        );
+    let status = active_row.map_or_else(
+        || {
+            if s.online {
+                RowStatus::Connected
+            } else if !s.lost && s.link.is_some() {
+                RowStatus::Connecting
+            } else {
+                RowStatus::Error
+            }
+        },
+        |r| r.status,
+    );
+    let connecting = s.connecting_to.is_some();
 
     let icon_box = row()
         .size(32.0, 32.0)
@@ -65,12 +65,13 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
         .w_full()
         .gap(space::S)
         .center_y()
-        .child(
-            el().size(8.0, 8.0)
-                .radius(radius::PILL)
-                .fill(dot_color)
-                .shrink_by(0.0),
-        )
+        .child(bar::status_dot(
+            "app-settings-server-dot",
+            status,
+            connecting,
+            theme,
+            !theme.avatar_motion,
+        ))
         .child(
             text(name)
                 .font(theme.text(size::CARD, 550.0))
@@ -78,7 +79,7 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
                 .truncate()
                 .min_w(0.0),
         )
-        .child(badge);
+        .child(bar::kind_badge(theme, relayed));
 
     let info = col()
         .grow(1.0)

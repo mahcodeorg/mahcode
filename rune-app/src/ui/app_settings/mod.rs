@@ -441,6 +441,31 @@ impl State {
         }
         self.load_mcp_servers(true);
     }
+
+    pub fn refresh_open_app_settings(&mut self) {
+        if !self.app_settings.open {
+            return;
+        }
+        match self.app_settings.section {
+            SettingsSection::Telegram => self.load_telegram_settings(),
+            SettingsSection::Speech => self.load_speech_settings(),
+            SettingsSection::Devices => self.load_devices_settings(),
+            _ => {}
+        }
+    }
+
+    pub fn poll_app_settings(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        self.poll_telegram_settings(clock, tx) | self.poll_speech_settings(clock, tx)
+    }
+
+    pub(in crate::ui) fn apply_settings_page_reply(
+        &mut self,
+        reply: crate::model::settings::types::Reply,
+    ) -> Option<crate::model::settings::types::Reply> {
+        let reply = telegram_personal::apply_reply(self, reply)?;
+        let reply = speech::apply_reply(self, reply)?;
+        devices::apply_reply(self, reply)
+    }
 }
 
 fn nav_visual(id: SettingsSection) -> (&'static rune::Icon, Tone) {
