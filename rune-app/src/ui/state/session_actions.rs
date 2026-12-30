@@ -17,11 +17,13 @@ pub struct ConfirmedOverlay {
     pub unread: Option<(bool, Option<bool>)>,
 }
 
+pub type ReadPendingMap = HashMap<String, (u64, (bool, Option<bool>), bool)>;
+
 #[derive(Debug, Default)]
 pub struct SessionActionState {
     pub seq: u64,
     /// `(seq, last_confirmed, optimistic)`
-    pub read_pending: HashMap<String, (u64, (bool, Option<bool>), bool)>,
+    pub read_pending: ReadPendingMap,
     pub rename_pending: HashMap<String, (u64, Option<String>, Option<String>)>,
     pub archive_pending: HashMap<String, (u64, Option<String>, Option<String>)>,
     pub move_pending: HashMap<String, (u64, Option<String>, Option<String>)>,
