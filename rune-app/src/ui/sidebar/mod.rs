@@ -248,15 +248,17 @@ impl State {
         };
         self.overview
             .store
-            .set_session_pinned_at(session_id, optimistic);
+            .set_session_pinned_at(session_id, optimistic.clone());
         self.pin_seq = self.pin_seq.wrapping_add(1);
         let seq = self.pin_seq;
         let confirmed_pinned_at = match self.pin_pending.get(session_id) {
-            Some((_, confirmed)) => confirmed.clone(),
+            Some((_, confirmed, _)) => confirmed.clone(),
             None => prev_pinned_at,
         };
-        self.pin_pending
-            .insert(session_id.to_owned(), (seq, confirmed_pinned_at));
+        self.pin_pending.insert(
+            session_id.to_owned(),
+            (seq, confirmed_pinned_at, optimistic),
+        );
         self.ask(crate::ui::Request::PinSession {
             session_id: session_id.to_owned(),
             pinned: next_pinned,
@@ -314,7 +316,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
         narrow,
         flat: s.sidebar.tab == Tab::Bots,
         reduced_motion,
-        ordered_ids: &ordered_ids,
+        ordered_ids,
     };
 
     let server_bar = servers::bar::view(s, theme, narrow, reduced_motion);

@@ -315,19 +315,28 @@ impl State {
                 seq,
                 result,
             } => {
-                if let Some((expected, confirmed)) = self.pin_pending.get_mut(&session_id) {
+                if let Some((expected, confirmed, _)) = self.pin_pending.get_mut(&session_id) {
                     if *expected != seq {
                         // A stale successful reply updates the confirmed baseline so a later
                         // failure rolls back to what the server actually holds.
                         if let Ok(updated) = result {
                             *confirmed = updated.pinned_at;
                         }
-                    } else if let Some((_, prev_pinned_at)) = self.pin_pending.remove(&session_id) {
+                    } else if let Some((_, prev_pinned_at, _)) =
+                        self.pin_pending.remove(&session_id)
+                    {
                         match result {
                             Ok(updated) => {
+                                let pinned_at = updated.pinned_at;
                                 self.overview
                                     .store
-                                    .set_session_pinned_at(&session_id, updated.pinned_at);
+                                    .set_session_pinned_at(&session_id, pinned_at.clone());
+                                self.session_actions
+                                    .recent_confirmed
+                                    .entry(session_id)
+                                    .or_default()
+                                    .pinned_at = Some(pinned_at);
+                                self.mark_post_ok_refresh();
                             }
                             Err(err) => {
                                 self.overview
@@ -357,9 +366,10 @@ impl State {
             } => self.on_session_moved(session_id, seq, result),
             Reply::SessionReadSet {
                 session_id,
+                unread,
                 seq,
                 result,
-            } => self.on_session_read_set(session_id, seq, result),
+            } => self.on_session_read_set(session_id, unread, seq, result),
             Reply::SessionForked { seq, result } => self.on_session_forked(seq, result),
             Reply::SessionDeleted {
                 session_id,

@@ -232,6 +232,7 @@ pub enum Reply {
     },
     SessionReadSet {
         session_id: String,
+        unread: bool,
         seq: u64,
         result: Result<(), String>,
     },
@@ -404,7 +405,7 @@ pub struct State {
     /// Chats currently waiting for attachment uploads before sending.
     pub pending_send: HashMap<String, PendingSend>,
     pub(super) pin_seq: u64,
-    pub(super) pin_pending: HashMap<String, (u64, Option<String>)>,
+    pub(super) pin_pending: HashMap<String, (u64, Option<String>, Option<String>)>,
     pub(super) session_actions: session_actions::SessionActionState,
     pub(super) prepare_tx: Option<Sender<PrepareCommand>>,
     pub(super) upload_tx: Option<Sender<UploadCommand>>,

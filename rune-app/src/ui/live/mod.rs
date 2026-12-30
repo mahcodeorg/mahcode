@@ -708,6 +708,7 @@ impl State {
             }
             Event::SessionDeleted { session_id } => {
                 self.on_session_deleted(&session_id, true);
+                self.forget_session_overlay_for(&session_id);
                 after.sessions = true;
                 after.bots |= self.bot_of(&session_id).is_some();
             }

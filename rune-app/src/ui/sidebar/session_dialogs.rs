@@ -74,7 +74,13 @@ impl State {
 
     pub fn close_session_dialog(&mut self, tx: &mut Tx, restore_focus: bool) {
         let opener = self.sidebar.session_dialog_opener.take();
-        self.sidebar.session_dialog = None;
+        if matches!(
+            self.sidebar.session_dialog.take(),
+            Some(SessionDialog::BulkDelete { .. })
+        ) {
+            self.sidebar.session_selection =
+                crate::model::sidebar::selection::SelectionState::default();
+        }
         if restore_focus && let Some(sid) = opener {
             self.sidebar.focused_session = Some(sid.clone());
             tx.return_focus(format!("sess-menu-{sid}"), tx.by_keys());
@@ -135,6 +141,7 @@ fn rename_dialog(theme: &Theme, session_id: &str, title: &TextEdit, narrow: bool
         .caret_color(theme.accent)
         .label("Title")
         .single_line()
+        .autofocus()
         .grow(1.0)
         .min_w(0.0)
         .on_edit(|st: &mut State| {

@@ -114,6 +114,7 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             )
             .map_err(|e| e.message),
             session_id,
+            unread,
             seq,
         },
         Request::ForkSession { session_id, seq } => Reply::SessionForked {

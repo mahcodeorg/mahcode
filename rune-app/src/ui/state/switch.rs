@@ -41,6 +41,24 @@ impl State {
             )
     }
 
+    /// URL passed to `mahcode tui --address ...` when copying a resume command.
+    pub fn resume_address(&self) -> Option<String> {
+        if let Some(server) = self
+            .active_server_id
+            .as_deref()
+            .and_then(|id| self.servers.servers.iter().find(|s| s.id == id))
+        {
+            return Some(match server.relay_info() {
+                Some(info) => info.relay_url,
+                None => server.base_url.clone(),
+            });
+        }
+        if self.source_name.starts_with("http://") || self.source_name.starts_with("https://") {
+            return Some(self.source_name.clone());
+        }
+        None
+    }
+
     /// Attachments in all chats. They are never written to disk, so a switch drops every one,
     /// the uploaded and the failed ones too.
     pub fn pending_attachments_count(&self) -> usize {

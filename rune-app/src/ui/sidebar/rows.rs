@@ -1,6 +1,8 @@
 //! Mapping sidebar model types onto `ui::kit` rows, following `BotRow.tsx`, `SessionMiniRow.tsx`
 //! and `ChildWorkspaceCard`.
 
+use std::rc::Rc;
+
 use chrono::{DateTime, Local};
 use rune::{Anim, Color, Cursor, Drag, El, PointerKind, Shadow, Spring, Tx, el, row};
 use serde_json::Value;
@@ -38,7 +40,7 @@ pub struct Ctx<'a> {
     pub flat: bool,
     pub reduced_motion: bool,
     /// Session ids in display order, for Shift+click range selection.
-    pub ordered_ids: &'a [String],
+    pub ordered_ids: Rc<[String]>,
 }
 
 pub fn ring_state(state: SessionUiState) -> RingState {
@@ -530,7 +532,7 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
 
     let session_id = session.id.clone();
     let drag_sid = session.id.clone();
-    let ordered_ids = cx.ordered_ids.to_vec();
+    let ordered_ids = Rc::clone(&cx.ordered_ids);
     let row_key = format!("sess-{}", session.id);
     let mut inner = kit::session_row(
         theme,

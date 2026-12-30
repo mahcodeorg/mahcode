@@ -13,15 +13,19 @@ use mahcode_app::model::layout::{WorkspaceLayout, create_default_session_layout}
 use mahcode_app::model::overview::types::Session;
 use mahcode_app::model::servers::Server;
 use mahcode_app::model::sidebar::api::{Data, Want};
-use mahcode_app::model::sidebar::selection::ClickModifiers;
 use mahcode_app::model::sidebar::types::{Project, Workspace, WorkspaceKind};
+use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
+use mahcode_app::model::wire::{Event, ServerMessage};
 use mahcode_app::ui::sidebar::session_dialogs::{
     BULK_DELETE_DIALOG_KEY, DELETE_DIALOG_KEY, MOVE_DIALOG_KEY, RENAME_DIALOG_KEY,
 };
 use mahcode_app::ui::sidebar::session_menu::MENU_KEY;
 use mahcode_app::ui::{self, Reply, Request, State};
-use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime, TouchPhase};
+use rune::{
+    App, AppSpec, Env, Key, KeyEvent, Modifier, Mods, PhysicalInput, PhysicalKeyCode, Runtime,
+    TouchPhase,
+};
 
 const WIDE: (f32, f32) = (1200.0, 820.0);
 const PHONE: (f32, f32) = (390.0, 844.0);
@@ -639,9 +643,146 @@ fn server_switch_while_request_runs_ignores_late_reply() {
     assert!(state.toast.is_none());
 }
 
+fn pump_requests(rt: &mut Runtime<State>, rx: &mpsc::Receiver<Request>, source: &Source) {
+    while let Ok(req) = rx.try_recv() {
+        if let Some(reply) = loader::fetch(source, req) {
+            rt.update(|st, _| st.apply(reply));
+        }
+    }
+    settle(rt);
+}
+
 #[test]
-fn ui_menu_dialogs_keyboard_selection_and_390_long_press() {
-    // 1. Wide desktop: right-click, keyboard Escape + focus return, Shift/Cmd selection, delete dialog.
+fn harness_clicks_every_menu_entry_and_dialog_and_records_requests() {
+    let s1_renamed = serde_json::json!({
+        "id": "s1",
+        "title": "Alpha Renamed",
+        "project_id": "p1",
+        "workspace_id": "w1",
+        "status": "idle"
+    })
+    .to_string();
+    let s1_moved = serde_json::json!({
+        "id": "s1",
+        "title": "Alpha Renamed",
+        "project_id": "p1",
+        "workspace_id": "w2",
+        "status": "idle"
+    })
+    .to_string();
+    let s1_pinned = serde_json::json!({
+        "id": "s1",
+        "title": "Alpha Renamed",
+        "project_id": "p1",
+        "workspace_id": "w2",
+        "pinned_at": "2026-12-30T12:00:00Z",
+        "status": "idle"
+    })
+    .to_string();
+    let s1_archived = serde_json::json!({
+        "id": "s1",
+        "title": "Alpha Renamed",
+        "project_id": "p1",
+        "workspace_id": "w2",
+        "pinned_at": "2026-12-30T12:00:00Z",
+        "archived_at": "2026-12-30T12:05:00Z",
+        "status": "idle"
+    })
+    .to_string();
+    let s_fork = serde_json::json!({
+        "id": "s-fork",
+        "title": "Alpha Renamed (fork)",
+        "project_id": "p1",
+        "workspace_id": "w2",
+        "status": "idle"
+    })
+    .to_string();
+
+    let server = FixtureServer::start(vec![
+        (200, s1_renamed),
+        (200, s1_moved),
+        (200, s1_pinned),
+        (200, "{}".into()),
+        (200, s_fork),
+        (200, s1_archived),
+        (200, "{}".into()),
+    ]);
+    let source = Source::Daemon(Client::new(&server.base_url));
+    let (state, rx) = setup_state(
+        vec![session("s1", "Alpha", "w1"), session("s2", "Beta", "w1")],
+        two_workspaces(),
+        &server.base_url,
+    );
+    let mut rt = harness(state, WIDE);
+
+    // 1. Rename via dialog Save button
+    right_click(&mut rt, "sess-s1");
+    click(&mut rt, "sess-menu-item-rename");
+    assert!(rt.presented(RENAME_DIALOG_KEY).is_some());
+    assert_eq!(rt.presented_focus_key(), Some("rename-session-input"));
+    rt.update(|st, _| {
+        if let Some(mahcode_app::ui::sidebar::session_dialogs::SessionDialog::Rename {
+            title,
+            ..
+        }) = &mut st.sidebar.session_dialog
+        {
+            **title = rune::TextEdit::new("Alpha Renamed");
+        }
+    });
+    settle(&mut rt);
+    click(&mut rt, "rename-session-save");
+    pump_requests(&mut rt, &rx, &source);
+
+    // 2. Move to workspace via dialog row click
+    right_click(&mut rt, "sess-s1");
+    click(&mut rt, "sess-menu-item-move");
+    assert!(rt.presented(MOVE_DIALOG_KEY).is_some());
+    click(&mut rt, "move-ws-w2");
+    pump_requests(&mut rt, &rx, &source);
+
+    // 3. Pin
+    right_click(&mut rt, "sess-s1");
+    click(&mut rt, "sess-menu-item-pin");
+    pump_requests(&mut rt, &rx, &source);
+
+    // 4. Mark as unread
+    right_click(&mut rt, "sess-s1");
+    click(&mut rt, "sess-menu-item-read");
+    pump_requests(&mut rt, &rx, &source);
+
+    // 5. Fork
+    right_click(&mut rt, "sess-s1");
+    click(&mut rt, "sess-menu-item-fork");
+    pump_requests(&mut rt, &rx, &source);
+    assert!(rt.state.overview.store.session("s-fork").is_some());
+
+    // 6. Archive (s2, since s1 is under w2 worktree now)
+    right_click(&mut rt, "sess-s2");
+    click(&mut rt, "sess-menu-item-archive");
+    pump_requests(&mut rt, &rx, &source);
+
+    // 7. Delete s-fork via confirmation dialog
+    right_click(&mut rt, "sess-s-fork");
+    click(&mut rt, "sess-menu-item-delete");
+    assert!(rt.presented(DELETE_DIALOG_KEY).is_some());
+    click(&mut rt, "delete-session-confirm");
+    pump_requests(&mut rt, &rx, &source);
+    assert!(rt.state.overview.store.session("s-fork").is_none());
+
+    let reqs = server.take_requests();
+    let summary: Vec<(&str, &str)> = reqs
+        .iter()
+        .map(|r| (r.method.as_str(), r.path.as_str()))
+        .collect();
+    assert!(summary.contains(&("PATCH", "/api/sessions/s1")));
+    assert!(summary.contains(&("DELETE", "/api/sessions/s1/read")));
+    assert!(summary.contains(&("POST", "/api/sessions/s1/fork")));
+    assert!(summary.contains(&("PATCH", "/api/sessions/s2")));
+    assert!(summary.contains(&("DELETE", "/api/sessions/s-fork")));
+}
+
+#[test]
+fn harness_cmd_and_shift_clicks_and_bulk_delete_cancel_clears_selection() {
     let (state, _rx) = setup_state(
         vec![
             session("s1", "Alpha", "w1"),
@@ -652,22 +793,104 @@ fn ui_menu_dialogs_keyboard_selection_and_390_long_press() {
         "http://127.0.0.1:1",
     );
     let mut rt = harness(state, WIDE);
-    assert!(rt.presented("sess-s1").is_some());
 
-    // Right-click opens menu; Move to workspace is present (>1 workspace).
+    // Real Cmd+click on s1, then Shift+click on s3.
+    rt.set_modifier_keys(true);
+    let cmd_mods = Mods {
+        cmd: true,
+        ..Mods::default()
+    };
+    rt.physical_key_input_with_modifier(
+        PhysicalInput::Key {
+            key: PhysicalKeyCode::SuperLeft,
+            mods: cmd_mods,
+            pressed: true,
+            repeat: false,
+            text: None,
+            consumed_mods: Mods::default(),
+        },
+        None,
+        None,
+        Some(Modifier::SuperLeft),
+    );
+    rt.click("sess-s1");
+    rt.physical_key_input_with_modifier(
+        PhysicalInput::Key {
+            key: PhysicalKeyCode::SuperLeft,
+            mods: Mods::default(),
+            pressed: false,
+            repeat: false,
+            text: None,
+            consumed_mods: Mods::default(),
+        },
+        None,
+        None,
+        Some(Modifier::SuperLeft),
+    );
+    settle(&mut rt);
+
+    let shift_mods = Mods {
+        shift: true,
+        ..Mods::default()
+    };
+    rt.physical_key_input_with_modifier(
+        PhysicalInput::Key {
+            key: PhysicalKeyCode::ShiftLeft,
+            mods: shift_mods,
+            pressed: true,
+            repeat: false,
+            text: None,
+            consumed_mods: Mods::default(),
+        },
+        None,
+        None,
+        Some(Modifier::ShiftLeft),
+    );
+    rt.click("sess-s3");
+    rt.physical_key_input_with_modifier(
+        PhysicalInput::Key {
+            key: PhysicalKeyCode::ShiftLeft,
+            mods: Mods::default(),
+            pressed: false,
+            repeat: false,
+            text: None,
+            consumed_mods: Mods::default(),
+        },
+        None,
+        None,
+        Some(Modifier::ShiftLeft),
+    );
+    settle(&mut rt);
+
+    assert_eq!(rt.state.sidebar.session_selection.selected.len(), 3);
+    assert!(rt.presented("session-selection-toolbar").is_some());
+
+    // Open bulk delete dialog and Cancel -> clears selection (web parity).
+    click(&mut rt, "bulk-delete-toolbar-btn");
+    assert!(rt.presented(BULK_DELETE_DIALOG_KEY).is_some());
+    click(&mut rt, "bulk-delete-cancel");
+    assert!(rt.presented(BULK_DELETE_DIALOG_KEY).is_none());
+    assert!(rt.state.sidebar.session_selection.selected.is_empty());
+}
+
+#[test]
+fn harness_keyboard_escape_restores_focus_and_enter_does_not_delete() {
+    let (state, _rx) = setup_state(
+        vec![session("s1", "Alpha", "w1")],
+        two_workspaces(),
+        "http://127.0.0.1:1",
+    );
+    let mut rt = harness(state, WIDE);
+
     right_click(&mut rt, "sess-s1");
     assert!(rt.presented(MENU_KEY).is_some());
-    assert!(rt.presented("sess-menu-item-move").is_some());
-    assert!(rt.presented("sess-menu-item-rename").is_some());
-
-    // Arrow down moves focus; Escape closes and returns focus to row.
     rt.key(key_ev(Key::Down));
     settle(&mut rt);
     rt.key(key_ev(Key::Escape));
     settle(&mut rt);
     assert!(rt.presented(MENU_KEY).is_none());
+    assert_eq!(rt.presented_focus_key(), Some("sess-s1"));
 
-    // Open Delete dialog -> asks first; Enter does NOT confirm delete.
     right_click(&mut rt, "sess-s1");
     click(&mut rt, "sess-menu-item-delete");
     assert!(rt.presented(DELETE_DIALOG_KEY).is_some());
@@ -675,49 +898,82 @@ fn ui_menu_dialogs_keyboard_selection_and_390_long_press() {
     rt.key(key_ev(Key::Enter));
     settle(&mut rt);
     assert!(rt.state.overview.store.session("s1").is_some());
-    if rt.presented(DELETE_DIALOG_KEY).is_some() {
-        click(&mut rt, "delete-session-cancel");
-    }
-    assert!(rt.presented(DELETE_DIALOG_KEY).is_none());
+}
 
-    // Open Rename & Move dialogs.
+#[test]
+fn harness_live_events_close_stale_overlays_and_reordered_rows_keep_target_id() {
+    let (state, _rx) = setup_state(
+        vec![
+            session("s1", "Alpha", "w1"),
+            session("s2", "Beta", "w1"),
+            session("s3", "Gamma", "w1"),
+        ],
+        two_workspaces(),
+        "http://127.0.0.1:1",
+    );
+    let mut rt = harness(state, WIDE);
+
+    // 1. Open menu for s1, then reorder rows by pinning s3 -> menu still targets s1.
     right_click(&mut rt, "sess-s1");
-    click(&mut rt, "sess-menu-item-rename");
-    assert!(rt.presented(RENAME_DIALOG_KEY).is_some());
-    click(&mut rt, "rename-session-cancel");
-
-    right_click(&mut rt, "sess-s1");
-    click(&mut rt, "sess-menu-item-move");
-    assert!(rt.presented(MOVE_DIALOG_KEY).is_some());
-    click(&mut rt, "move-session-dialog-close");
-
-    // Selection: Cmd+click s1, Shift+click s3 -> 3 selected -> Bulk delete dialog.
-    let ordered = vec!["s1".into(), "s2".into(), "s3".into()];
+    assert!(rt.presented(MENU_KEY).is_some());
     rt.update(|st, _| {
-        st.click_session_row(
-            "s1",
-            &ordered,
-            ClickModifiers {
-                meta: true,
-                ..Default::default()
-            },
-        );
-        st.click_session_row(
-            "s3",
-            &ordered,
-            ClickModifiers {
-                shift: true,
-                ..Default::default()
-            },
-        );
+        st.overview
+            .store
+            .set_session_pinned_at("s3", Some("2026-12-30T12:00:00Z".into()));
     });
     settle(&mut rt);
-    assert!(rt.presented("session-selection-toolbar").is_some());
-    click(&mut rt, "bulk-delete-toolbar-btn");
-    assert!(rt.presented(BULK_DELETE_DIALOG_KEY).is_some());
-    click(&mut rt, "bulk-delete-cancel");
+    assert_eq!(
+        rt.state
+            .sidebar
+            .session_menu
+            .as_ref()
+            .map(|m| m.session_id.as_str()),
+        Some("s1")
+    );
 
-    // 2. Phone (390 px, touch): long-press opens session menu without opening session or dragging.
+    // 2. Real SessionDeleted WS event for s1 closes the open menu without hitting s2/s3.
+    rt.update(|st, _| {
+        st.live(Incoming::Messages(vec![ServerMessage::Event(
+            Event::SessionDeleted {
+                session_id: "s1".into(),
+            },
+        )]));
+    });
+    settle(&mut rt);
+    assert!(rt.presented(MENU_KEY).is_none());
+
+    // 3. Bulk delete dialog open for s2 + s3; SessionDeleted removes s2 from it, then s3 closes it.
+    rt.update(|st, _| {
+        st.sidebar.session_selection.selected.insert("s2".into());
+        st.sidebar.session_selection.selected.insert("s3".into());
+        st.open_bulk_delete_sessions_dialog();
+    });
+    settle(&mut rt);
+    assert!(rt.presented(BULK_DELETE_DIALOG_KEY).is_some());
+
+    rt.update(|st, _| {
+        st.live(Incoming::Messages(vec![ServerMessage::Event(
+            Event::SessionDeleted {
+                session_id: "s2".into(),
+            },
+        )]));
+    });
+    settle(&mut rt);
+    assert!(rt.presented(BULK_DELETE_DIALOG_KEY).is_some());
+
+    rt.update(|st, _| {
+        st.live(Incoming::Messages(vec![ServerMessage::Event(
+            Event::SessionDeleted {
+                session_id: "s3".into(),
+            },
+        )]));
+    });
+    settle(&mut rt);
+    assert!(rt.presented(BULK_DELETE_DIALOG_KEY).is_none());
+}
+
+#[test]
+fn phone_390_long_press_opens_menu_without_opening_session_or_drag() {
     let (phone_state, _rx) = setup_state(
         vec![session("s1", "Alpha", "w1")],
         vec![two_workspaces().remove(0)],
@@ -737,4 +993,254 @@ fn ui_menu_dialogs_keyboard_selection_and_390_long_press() {
     assert!(prt.presented(MENU_KEY).is_some());
     assert!(prt.presented("sess-menu-item-move").is_none());
     assert_eq!(prt.state.managed_session_id(), None);
+}
+
+#[test]
+fn refused_delete_preserves_draft_attachment_tab_and_pin() {
+    use mahcode_app::model::composer_attachments::{
+        AttachmentKind, ChatAttachments, ComposerAttachment, UploadPhase,
+    };
+    use mahcode_app::model::sidebar::types::PinnedTabItem;
+    use std::path::PathBuf;
+
+    let err = r#"{"error":"session_running","message":"Stop the session first"}"#.to_owned();
+    let server = FixtureServer::start(vec![(409, err)]);
+    let source = Source::Daemon(Client::new(&server.base_url));
+    let (mut state, rx) = setup_state(
+        vec![session("s1", "Running", "w1"), session("s2", "Other", "w1")],
+        two_workspaces(),
+        &server.base_url,
+    );
+
+    state.layout = Some(create_default_session_layout("s1", "tab-s1", "group-1", 1));
+    state.sidebar.store.ui_state.pinned_tabs = vec![PinnedTabItem {
+        id: "pin:session:s1".into(),
+        kind: Some("session".into()),
+        target: Some("s1".into()),
+        title: Some("Running".into()),
+        workspace_id: Some("w1".into()),
+        project_id: Some("p1".into()),
+        extra: Default::default(),
+    }];
+    state.draft = rune::TextEdit::new("unsent message");
+    state.attachments.insert(
+        "s1".into(),
+        ChatAttachments {
+            items: vec![ComposerAttachment {
+                id: "att-1".into(),
+                name: "note.txt".into(),
+                size: 12,
+                kind: AttachmentKind::File {
+                    path: Some(PathBuf::from("/tmp/note.txt")),
+                    bytes: None,
+                    mime: "text/plain".into(),
+                },
+                upload_id: None,
+                phase: UploadPhase::Ready,
+                progress: 1.0,
+                stored: None,
+            }],
+            errors: Vec::new(),
+        },
+    );
+
+    state.delete_session_now("s1");
+    run_one_request(&source, &rx, &mut state);
+
+    assert!(state.overview.store.session("s1").is_some());
+    assert_eq!(state.draft.text, "unsent message");
+    assert_eq!(
+        state.attachments.get("s1").map(|a| a.items.len()),
+        Some(1),
+        "attachments must survive a refused delete"
+    );
+    assert_eq!(
+        state.managed_session_id(),
+        Some("s1"),
+        "open tab must survive a refused delete"
+    );
+    assert_eq!(
+        state.sidebar.store.ui_state.pinned_tabs.len(),
+        1,
+        "pinned tab must survive a refused delete"
+    );
+}
+
+#[test]
+fn sessions_list_arrival_during_pending_actions_keeps_optimistic_state() {
+    let server = FixtureServer::start(vec![
+        (200, serde_json::json!({"id":"s1","title":"Renamed","project_id":"p1","workspace_id":"w2","pinned_at":"2026-12-30T12:00:00Z","archived_at":"2026-12-30T12:01:00Z","status":"idle"}).to_string()),
+        (200, serde_json::json!({"id":"s1","title":"Renamed","project_id":"p1","workspace_id":"w2","pinned_at":"2026-12-30T12:00:00Z","archived_at":"2026-12-30T12:01:00Z","status":"idle"}).to_string()),
+        (200, "{}".into()),
+        (200, serde_json::json!({"id":"s1","title":"Renamed","project_id":"p1","workspace_id":"w2","pinned_at":"2026-12-30T12:00:00Z","archived_at":"2026-12-30T12:01:00Z","status":"idle"}).to_string()),
+        (200, serde_json::json!({"id":"s1","title":"Renamed","project_id":"p1","workspace_id":"w2","pinned_at":"2026-12-30T12:00:00Z","archived_at":"2026-12-30T12:01:00Z","status":"idle"}).to_string()),
+        (200, "{}".into()),
+    ]);
+    let source = Source::Daemon(Client::new(&server.base_url));
+    let (mut state, rx) = setup_state(
+        vec![
+            session("s1", "Original", "w1"),
+            session("s2", "Other", "w1"),
+        ],
+        two_workspaces(),
+        &server.base_url,
+    );
+
+    state.rename_session("s1", "Renamed");
+    state.toggle_pin_session("s1");
+    state.toggle_read_session("s1");
+    state.toggle_archive_session("s1");
+    state.move_session_to_workspace("s1", "w2");
+
+    // Old list arrives while all 5 requests are still in flight.
+    state.apply_overview(mahcode_app::model::overview::worker::Message::Fetched(
+        mahcode_app::model::overview::api::Want::Sessions,
+        Ok(mahcode_app::model::overview::api::Data::Sessions(vec![
+            session("s1", "Original", "w1"),
+            session("s2", "Other", "w1"),
+        ])),
+    ));
+
+    let s1 = state.overview.store.session("s1").unwrap();
+    assert_eq!(s1.title.as_deref(), Some("Renamed"));
+    assert!(s1.pinned_at.is_some());
+    assert!(s1.unread);
+    assert!(s1.archived_at.is_some());
+    assert_eq!(s1.workspace_id.as_deref(), Some("w2"));
+
+    for _ in 0..5 {
+        run_one_request(&source, &rx, &mut state);
+    }
+
+    // Delete in flight + old list arrives + Ok reply arrives -> s1 must be gone.
+    state.delete_session_now("s1");
+    state.apply_overview(mahcode_app::model::overview::worker::Message::Fetched(
+        mahcode_app::model::overview::api::Want::Sessions,
+        Ok(mahcode_app::model::overview::api::Data::Sessions(vec![
+            session("s1", "Renamed", "w2"),
+            session("s2", "Other", "w1"),
+        ])),
+    ));
+    run_one_request(&source, &rx, &mut state);
+    assert!(state.overview.store.session("s1").is_none());
+}
+
+#[test]
+fn first_succeeds_second_fails_rollback_for_all_five_actions() {
+    let err = r#"{"error":"boom","message":"server down"}"#.to_owned();
+    let server = FixtureServer::start(vec![
+        // read: Ok, Err
+        (200, "{}".into()),
+        (500, err.clone()),
+        // pin: Ok, Err
+        (200, serde_json::json!({"id":"s1","title":"Confirmed","project_id":"p1","workspace_id":"w1","pinned_at":"2026-12-30T12:00:00Z","status":"idle"}).to_string()),
+        (500, err.clone()),
+        // rename: Ok, Err
+        (200, serde_json::json!({"id":"s1","title":"First","project_id":"p1","workspace_id":"w1","pinned_at":"2026-12-30T12:00:00Z","status":"idle"}).to_string()),
+        (500, err.clone()),
+        // archive: Ok, Err
+        (200, serde_json::json!({"id":"s1","title":"First","project_id":"p1","workspace_id":"w1","pinned_at":"2026-12-30T12:00:00Z","archived_at":"2026-12-30T12:01:00Z","status":"idle"}).to_string()),
+        (500, err.clone()),
+        // move: Ok, Err
+        (200, serde_json::json!({"id":"s1","title":"First","project_id":"p1","workspace_id":"w2","pinned_at":"2026-12-30T12:00:00Z","archived_at":"2026-12-30T12:01:00Z","status":"idle"}).to_string()),
+        (500, err),
+    ]);
+    let source = Source::Daemon(Client::new(&server.base_url));
+    let (mut state, rx) = setup_state(
+        vec![session("s1", "Confirmed", "w1")],
+        two_workspaces(),
+        &server.base_url,
+    );
+
+    // 1. Read: false -> true (Ok) -> false (Err) => must land on true
+    state.toggle_read_session("s1");
+    state.toggle_read_session("s1");
+    run_one_request(&source, &rx, &mut state);
+    run_one_request(&source, &rx, &mut state);
+    assert!(
+        state.overview.store.session("s1").unwrap().unread,
+        "read rollback must land on first confirmed (unread=true)"
+    );
+
+    // 2. Pin: None -> Some (Ok) -> None (Err) => must land on Some
+    state.toggle_pin_session("s1");
+    state.toggle_pin_session("s1");
+    run_one_request(&source, &rx, &mut state);
+    run_one_request(&source, &rx, &mut state);
+    assert!(
+        state
+            .overview
+            .store
+            .session("s1")
+            .unwrap()
+            .pinned_at
+            .is_some()
+    );
+
+    // 3. Rename: Confirmed -> First (Ok) -> Second (Err) => must land on First
+    state.rename_session("s1", "First");
+    state.rename_session("s1", "Second");
+    run_one_request(&source, &rx, &mut state);
+    run_one_request(&source, &rx, &mut state);
+    assert_eq!(
+        state.overview.store.session("s1").unwrap().title.as_deref(),
+        Some("First")
+    );
+
+    // 4. Archive: None -> Some (Ok) -> None (Err) => must land on Some
+    state.toggle_archive_session("s1");
+    state.toggle_archive_session("s1");
+    run_one_request(&source, &rx, &mut state);
+    run_one_request(&source, &rx, &mut state);
+    assert!(
+        state
+            .overview
+            .store
+            .session("s1")
+            .unwrap()
+            .archived_at
+            .is_some()
+    );
+
+    // 5. Move: w1 -> w2 (Ok) -> w1 (Err) => must land on w2
+    state.move_session_to_workspace("s1", "w2");
+    state.move_session_to_workspace("s1", "w1");
+    run_one_request(&source, &rx, &mut state);
+    run_one_request(&source, &rx, &mut state);
+    assert_eq!(
+        state
+            .overview
+            .store
+            .session("s1")
+            .unwrap()
+            .workspace_id
+            .as_deref(),
+        Some("w2")
+    );
+}
+
+#[test]
+fn copy_resume_command_includes_address_for_named_server() {
+    let (mut state, _rx) = setup_state(
+        vec![session("s1", "Alpha", "w1")],
+        two_workspaces(),
+        "My Named Server",
+    );
+    state.servers.servers.push(Server {
+        id: "srv1".into(),
+        name: "My Named Server".into(),
+        base_url: "http://10.0.0.5:4040".into(),
+        ..Default::default()
+    });
+    state.active_server_id = Some("srv1".into());
+
+    let mem = rune::clipboard::memory();
+    let mut rt = harness(state, WIDE);
+    rt.use_clipboard(&mem);
+    right_click(&mut rt, "sess-s1");
+    click(&mut rt, "sess-menu-item-copy-resume");
+    assert_eq!(
+        mem.text().as_deref().map(String::as_str),
+        Some("mahcode tui --session s1 --address http://10.0.0.5:4040")
+    );
 }

@@ -1,24 +1,36 @@
 //! Optimistic session menu actions (rename, archive, move, read/unread, fork, delete, bulk delete)
-//! with per-session sequence guards and last-confirmed rollback.
+//! with per-session sequence guards, last-confirmed rollback, and list-arrival overlays.
 
 use std::collections::{HashMap, HashSet};
 
-use serde_json::Value;
-
 use super::State;
+use crate::model::overview::api::Want;
 use crate::model::overview::types::Session;
 use crate::ui::kit::ToastTone;
+
+#[derive(Clone, Debug, Default)]
+pub struct ConfirmedOverlay {
+    pub title: Option<Option<String>>,
+    pub pinned_at: Option<Option<String>>,
+    pub archived_at: Option<Option<String>>,
+    pub workspace_id: Option<Option<String>>,
+    pub unread: Option<(bool, Option<bool>)>,
+}
 
 #[derive(Debug, Default)]
 pub struct SessionActionState {
     pub seq: u64,
-    pub read_pending: HashMap<String, (u64, (bool, Option<bool>))>,
-    pub rename_pending: HashMap<String, (u64, Option<String>)>,
-    pub archive_pending: HashMap<String, (u64, Option<String>)>,
-    pub move_pending: HashMap<String, (u64, Option<String>)>,
-    pub delete_pending: HashMap<String, Session>,
+    /// `(seq, last_confirmed, optimistic)`
+    pub read_pending: HashMap<String, (u64, (bool, Option<bool>), bool)>,
+    pub rename_pending: HashMap<String, (u64, Option<String>, Option<String>)>,
+    pub archive_pending: HashMap<String, (u64, Option<String>, Option<String>)>,
+    pub move_pending: HashMap<String, (u64, Option<String>, Option<String>)>,
+    pub delete_pending: HashSet<String>,
     pub bulk_delete_pending: HashMap<u64, BulkDeleteBatch>,
     pub fork_pending: HashSet<u64>,
+    pub recent_confirmed: HashMap<String, ConfirmedOverlay>,
+    pub recent_deleted: HashSet<String>,
+    pub clear_recent_after: usize,
 }
 
 #[derive(Debug)]
@@ -27,8 +39,7 @@ pub struct BulkDeleteBatch {
     pub remaining: usize,
     pub failed: usize,
     pub last_error: Option<String>,
-    pub removed: HashMap<String, Session>,
-    pub restored: Vec<Session>,
+    pub pending: HashSet<String>,
 }
 
 impl SessionActionState {
@@ -40,15 +51,95 @@ impl SessionActionState {
         self.delete_pending.clear();
         self.bulk_delete_pending.clear();
         self.fork_pending.clear();
+        self.recent_confirmed.clear();
+        self.recent_deleted.clear();
+        self.clear_recent_after = 0;
     }
 
     fn next_seq(&mut self) -> u64 {
         self.seq = self.seq.wrapping_add(1);
         self.seq
     }
+
+    pub fn is_pending_delete(&self, session_id: &str) -> bool {
+        self.delete_pending.contains(session_id)
+            || self
+                .bulk_delete_pending
+                .values()
+                .any(|b| b.pending.contains(session_id))
+    }
 }
 
 impl State {
+    pub fn is_session_hidden(&self, session_id: &str) -> bool {
+        self.session_actions.is_pending_delete(session_id)
+            || self.session_actions.recent_deleted.contains(session_id)
+    }
+
+    pub(in crate::ui) fn mark_post_ok_refresh(&mut self) {
+        self.session_actions.clear_recent_after = self.session_actions.clear_recent_after.max(1);
+        self.request(Want::Sessions);
+    }
+
+    /// Re-applies pending optimistic values and recently-confirmed values over a newly arrived
+    /// `Want::Sessions` list, so stale list fetches cannot undo in-flight or just-confirmed edits.
+    pub(in crate::ui) fn on_sessions_list_arrived(&mut self) {
+        for sid in &self.session_actions.recent_deleted {
+            self.overview.store.remove_session(sid);
+        }
+        for (sid, ov) in &self.session_actions.recent_confirmed {
+            if let Some(title) = &ov.title {
+                self.overview.store.set_session_title(sid, title.clone());
+            }
+            if let Some(pinned_at) = &ov.pinned_at {
+                self.overview
+                    .store
+                    .set_session_pinned_at(sid, pinned_at.clone());
+            }
+            if let Some(archived_at) = &ov.archived_at {
+                self.overview
+                    .store
+                    .set_session_archived_at(sid, archived_at.clone());
+            }
+            if let Some(workspace_id) = &ov.workspace_id {
+                self.overview
+                    .store
+                    .set_session_workspace_id(sid, workspace_id.clone());
+            }
+            if let Some((unread, marked)) = ov.unread {
+                self.overview.store.set_session_unread(sid, unread, marked);
+            }
+        }
+        for (sid, (_, _, opt)) in &self.pin_pending {
+            self.overview.store.set_session_pinned_at(sid, opt.clone());
+        }
+        for (sid, (_, _, opt)) in &self.session_actions.read_pending {
+            self.overview
+                .store
+                .set_session_unread(sid, *opt, Some(*opt));
+        }
+        for (sid, (_, _, opt)) in &self.session_actions.rename_pending {
+            self.overview.store.set_session_title(sid, opt.clone());
+        }
+        for (sid, (_, _, opt)) in &self.session_actions.archive_pending {
+            self.overview
+                .store
+                .set_session_archived_at(sid, opt.clone());
+        }
+        for (sid, (_, _, opt)) in &self.session_actions.move_pending {
+            self.overview
+                .store
+                .set_session_workspace_id(sid, opt.clone());
+        }
+        if self.session_actions.clear_recent_after > 0 {
+            self.session_actions.clear_recent_after -= 1;
+            if self.session_actions.clear_recent_after == 0 {
+                self.session_actions.recent_confirmed.clear();
+                self.session_actions.recent_deleted.clear();
+            }
+        }
+    }
+
     pub fn rename_session(&mut self, session_id: &str, title: &str) {
         let trimmed = title.trim();
         if trimmed.is_empty() {
@@ -66,17 +157,18 @@ impl State {
             return;
         }
         let new_title = trimmed.to_owned();
+        let optimistic = Some(new_title.clone());
         self.overview
             .store
-            .set_session_title(session_id, Some(new_title.clone()));
+            .set_session_title(session_id, optimistic.clone());
         let seq = self.session_actions.next_seq();
         let confirmed = match self.session_actions.rename_pending.get(session_id) {
-            Some((_, prev)) => prev.clone(),
+            Some((_, prev, _)) => prev.clone(),
             None => prev_title,
         };
         self.session_actions
             .rename_pending
-            .insert(session_id.to_owned(), (seq, confirmed));
+            .insert(session_id.to_owned(), (seq, confirmed, optimistic));
         self.ask(crate::ui::Request::RenameSession {
             session_id: session_id.to_owned(),
             title: new_title,
@@ -97,15 +189,15 @@ impl State {
         let optimistic = archive.then(|| chrono::Utc::now().to_rfc3339());
         self.overview
             .store
-            .set_session_archived_at(session_id, optimistic);
+            .set_session_archived_at(session_id, optimistic.clone());
         let seq = self.session_actions.next_seq();
         let confirmed = match self.session_actions.archive_pending.get(session_id) {
-            Some((_, prev)) => prev.clone(),
+            Some((_, prev, _)) => prev.clone(),
             None => prev_archived_at,
         };
         self.session_actions
             .archive_pending
-            .insert(session_id.to_owned(), (seq, confirmed));
+            .insert(session_id.to_owned(), (seq, confirmed, optimistic));
         self.ask(crate::ui::Request::ArchiveSession {
             session_id: session_id.to_owned(),
             archived: archive,
@@ -128,12 +220,12 @@ impl State {
             .set_session_unread(session_id, make_unread, Some(make_unread));
         let seq = self.session_actions.next_seq();
         let confirmed = match self.session_actions.read_pending.get(session_id) {
-            Some((_, prev)) => *prev,
+            Some((_, prev, _)) => *prev,
             None => (prev_unread, prev_marked),
         };
         self.session_actions
             .read_pending
-            .insert(session_id.to_owned(), (seq, confirmed));
+            .insert(session_id.to_owned(), (seq, confirmed, make_unread));
         self.ask(crate::ui::Request::SetSessionRead {
             session_id: session_id.to_owned(),
             unread: make_unread,
@@ -153,20 +245,21 @@ impl State {
         if prev_ws.as_deref() == Some(workspace_id) {
             return;
         }
+        let optimistic = Some(workspace_id.to_owned());
         self.overview
             .store
-            .set_session_workspace_id(session_id, Some(workspace_id.to_owned()));
+            .set_session_workspace_id(session_id, optimistic.clone());
         if self.focused_session_id() == Some(session_id) {
             self.sync_layout_workspace();
         }
         let seq = self.session_actions.next_seq();
         let confirmed = match self.session_actions.move_pending.get(session_id) {
-            Some((_, prev)) => prev.clone(),
+            Some((_, prev, _)) => prev.clone(),
             None => prev_ws,
         };
         self.session_actions
             .move_pending
-            .insert(session_id.to_owned(), (seq, confirmed));
+            .insert(session_id.to_owned(), (seq, confirmed, optimistic));
         self.ask(crate::ui::Request::MoveSession {
             session_id: session_id.to_owned(),
             workspace_id: workspace_id.to_owned(),
@@ -184,13 +277,18 @@ impl State {
     }
 
     pub fn delete_session_now(&mut self, session_id: &str) {
-        let Some(saved) = self.overview.store.session(session_id).cloned() else {
+        if self.overview.store.session(session_id).is_none() {
             return;
-        };
-        self.remove_session_locally(session_id);
+        }
+        // Only hide the row while the request runs; tabs, pins, drafts and attachments stay intact
+        // until the daemon confirms.
         self.session_actions
             .delete_pending
-            .insert(session_id.to_owned(), saved);
+            .insert(session_id.to_owned());
+        self.sidebar.session_selection.selected.remove(session_id);
+        if self.sidebar.session_selection.anchor.as_deref() == Some(session_id) {
+            self.sidebar.session_selection.anchor = None;
+        }
         self.ask(crate::ui::Request::DeleteSession {
             session_id: session_id.to_owned(),
             bulk_id: None,
@@ -198,19 +296,20 @@ impl State {
     }
 
     pub fn bulk_delete_sessions(&mut self, session_ids: &[String]) {
-        let mut removed = HashMap::new();
-        let mut ids = Vec::new();
-        for id in session_ids {
-            if let Some(saved) = self.overview.store.session(id).cloned() {
-                removed.insert(id.clone(), saved);
-                ids.push(id.clone());
-            }
-        }
+        let ids: Vec<String> = session_ids
+            .iter()
+            .filter(|id| self.overview.store.session(id).is_some())
+            .cloned()
+            .collect();
         if ids.is_empty() {
             return;
         }
+        let pending: HashSet<String> = ids.iter().cloned().collect();
         for id in &ids {
-            self.remove_session_locally(id);
+            self.sidebar.session_selection.selected.remove(id);
+            if self.sidebar.session_selection.anchor.as_deref() == Some(id.as_str()) {
+                self.sidebar.session_selection.anchor = None;
+            }
         }
         let total = ids.len();
         let bulk_id = self.session_actions.next_seq();
@@ -221,8 +320,7 @@ impl State {
                 remaining: total,
                 failed: 0,
                 last_error: None,
-                removed,
-                restored: Vec::new(),
+                pending,
             },
         );
         for id in ids {
@@ -233,7 +331,7 @@ impl State {
         }
     }
 
-    fn remove_session_locally(&mut self, session_id: &str) {
+    fn finalize_session_delete(&mut self, session_id: &str) {
         self.on_session_deleted(session_id, false);
         self.forget_session(session_id);
         self.overview.store.remove_session(session_id);
@@ -241,6 +339,10 @@ impl State {
         if self.sidebar.session_selection.anchor.as_deref() == Some(session_id) {
             self.sidebar.session_selection.anchor = None;
         }
+        self.session_actions
+            .recent_deleted
+            .insert(session_id.to_owned());
+        self.mark_post_ok_refresh();
     }
 
     pub(super) fn on_session_renamed(
@@ -249,7 +351,8 @@ impl State {
         seq: u64,
         result: Result<Box<Session>, String>,
     ) {
-        let Some((expected, confirmed)) = self.session_actions.rename_pending.get_mut(&session_id)
+        let Some((expected, confirmed, _)) =
+            self.session_actions.rename_pending.get_mut(&session_id)
         else {
             return;
         };
@@ -259,14 +362,22 @@ impl State {
             }
             return;
         }
-        let Some((_, prev_title)) = self.session_actions.rename_pending.remove(&session_id) else {
+        let Some((_, prev_title, _)) = self.session_actions.rename_pending.remove(&session_id)
+        else {
             return;
         };
         match result {
             Ok(updated) => {
+                let title = updated.title;
                 self.overview
                     .store
-                    .set_session_title(&session_id, updated.title);
+                    .set_session_title(&session_id, title.clone());
+                self.session_actions
+                    .recent_confirmed
+                    .entry(session_id)
+                    .or_default()
+                    .title = Some(title);
+                self.mark_post_ok_refresh();
             }
             Err(err) => {
                 self.overview
@@ -284,7 +395,8 @@ impl State {
         seq: u64,
         result: Result<Box<Session>, String>,
     ) {
-        let Some((expected, confirmed)) = self.session_actions.archive_pending.get_mut(&session_id)
+        let Some((expected, confirmed, _)) =
+            self.session_actions.archive_pending.get_mut(&session_id)
         else {
             return;
         };
@@ -294,15 +406,23 @@ impl State {
             }
             return;
         }
-        let Some((_, prev_archived_at)) = self.session_actions.archive_pending.remove(&session_id)
+        let Some((_, prev_archived_at, _)) =
+            self.session_actions.archive_pending.remove(&session_id)
         else {
             return;
         };
         match result {
             Ok(updated) => {
+                let archived_at = updated.archived_at;
                 self.overview
                     .store
-                    .set_session_archived_at(&session_id, updated.archived_at);
+                    .set_session_archived_at(&session_id, archived_at.clone());
+                self.session_actions
+                    .recent_confirmed
+                    .entry(session_id)
+                    .or_default()
+                    .archived_at = Some(archived_at);
+                self.mark_post_ok_refresh();
             }
             Err(err) => {
                 self.overview
@@ -317,34 +437,43 @@ impl State {
     pub(super) fn on_session_read_set(
         &mut self,
         session_id: String,
+        unread: bool,
         seq: u64,
         result: Result<(), String>,
     ) {
-        let Some((expected, confirmed)) = self.session_actions.read_pending.get_mut(&session_id)
+        let Some((expected, confirmed, _)) = self.session_actions.read_pending.get_mut(&session_id)
         else {
             return;
         };
         if *expected != seq {
-            if result.is_ok()
-                && let Some(s) = self.overview.store.session(&session_id)
-            {
-                *confirmed = (s.unread, s.marked_unread);
+            if result.is_ok() {
+                *confirmed = (unread, Some(unread));
             }
             return;
         }
-        let Some((_, (prev_unread, prev_marked))) =
+        let Some((_, (prev_unread, prev_marked), _)) =
             self.session_actions.read_pending.remove(&session_id)
         else {
             return;
         };
-        if let Err(err) = result {
-            self.overview
-                .store
-                .set_session_unread(&session_id, prev_unread, prev_marked);
-            self.show_toast(
-                format!("Could not update read state: {err}"),
-                ToastTone::Error,
-            );
+        match result {
+            Ok(()) => {
+                self.session_actions
+                    .recent_confirmed
+                    .entry(session_id)
+                    .or_default()
+                    .unread = Some((unread, Some(unread)));
+                self.mark_post_ok_refresh();
+            }
+            Err(err) => {
+                self.overview
+                    .store
+                    .set_session_unread(&session_id, prev_unread, prev_marked);
+                self.show_toast(
+                    format!("Could not update read state: {err}"),
+                    ToastTone::Error,
+                );
+            }
         }
     }
 
@@ -354,7 +483,7 @@ impl State {
         seq: u64,
         result: Result<Box<Session>, String>,
     ) {
-        let Some((expected, confirmed)) = self.session_actions.move_pending.get_mut(&session_id)
+        let Some((expected, confirmed, _)) = self.session_actions.move_pending.get_mut(&session_id)
         else {
             return;
         };
@@ -364,17 +493,24 @@ impl State {
             }
             return;
         }
-        let Some((_, prev_ws)) = self.session_actions.move_pending.remove(&session_id) else {
+        let Some((_, prev_ws, _)) = self.session_actions.move_pending.remove(&session_id) else {
             return;
         };
         match result {
             Ok(updated) => {
+                let workspace_id = updated.workspace_id;
                 self.overview
                     .store
-                    .set_session_workspace_id(&session_id, updated.workspace_id);
+                    .set_session_workspace_id(&session_id, workspace_id.clone());
                 if self.focused_session_id() == Some(session_id.as_str()) {
                     self.sync_layout_workspace();
                 }
+                self.session_actions
+                    .recent_confirmed
+                    .entry(session_id)
+                    .or_default()
+                    .workspace_id = Some(workspace_id);
+                self.mark_post_ok_refresh();
             }
             Err(err) => {
                 self.overview
@@ -416,20 +552,17 @@ impl State {
                 return;
             };
             batch.remaining = batch.remaining.saturating_sub(1);
-            let saved = batch.removed.remove(&session_id);
-            if let Err(err) = result {
-                batch.failed += 1;
-                batch.last_error = Some(err);
-                if let Some(session) = saved {
-                    batch.restored.push(session);
+            batch.pending.remove(&session_id);
+            match result {
+                Ok(()) => self.finalize_session_delete(&session_id),
+                Err(err) => {
+                    batch.failed += 1;
+                    batch.last_error = Some(err);
                 }
             }
             if batch.remaining > 0 {
                 self.session_actions.bulk_delete_pending.insert(id, batch);
                 return;
-            }
-            for session in batch.restored {
-                self.overview.store.upsert_session(session);
             }
             if batch.failed > 0 {
                 let err = batch.last_error.unwrap_or_default();
@@ -446,14 +579,14 @@ impl State {
             return;
         }
 
-        let Some(saved) = self.session_actions.delete_pending.remove(&session_id) else {
+        if !self.session_actions.delete_pending.remove(&session_id) {
             return;
-        };
-        if let Err(err) = result {
-            self.overview.store.upsert_session(saved);
-            self.show_toast(format!("Could not delete session: {err}"), ToastTone::Error);
+        }
+        match result {
+            Ok(()) => self.finalize_session_delete(&session_id),
+            Err(err) => {
+                self.show_toast(format!("Could not delete session: {err}"), ToastTone::Error);
+            }
         }
     }
 }
-
-pub(crate) fn _unused_value_check(_: Value) {}

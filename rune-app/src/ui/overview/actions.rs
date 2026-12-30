@@ -271,6 +271,8 @@ impl State {
                 });
             }
             Want::Sessions => {
+                self.on_sessions_list_arrived();
+                self.forget_gone_session_overlays();
                 self.sessions_changed(open);
                 self.reopen_managed_session(false);
                 self.prune_stale_session_tabs();

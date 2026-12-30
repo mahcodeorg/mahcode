@@ -77,6 +77,7 @@ impl State {
             .data
             .unwrap_or_default()
             .iter()
+            .filter(|s| !self.is_session_hidden(&s.id))
             .map(|s| s.id.clone())
             .collect();
         let exists = |id: &str| existing.contains(id);
@@ -100,6 +101,23 @@ impl State {
             self.sidebar.session_selection.anchor = None;
         }
         self.forget_gone_session_dialog(&exists);
+    }
+
+    /// Closes/prunes any open session menu, dialog or selection for a remotely deleted session.
+    pub(in crate::ui) fn forget_session_overlay_for(&mut self, session_id: &str) {
+        if self
+            .sidebar
+            .session_menu
+            .as_ref()
+            .is_some_and(|m| m.session_id == session_id)
+        {
+            self.sidebar.session_menu = None;
+        }
+        self.sidebar.session_selection.selected.remove(session_id);
+        if self.sidebar.session_selection.anchor.as_deref() == Some(session_id) {
+            self.sidebar.session_selection.anchor = None;
+        }
+        self.forget_gone_session_dialog(&|id| id != session_id);
     }
 }
 
@@ -148,7 +166,7 @@ pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
     entries.push(MenuEntry::item(
         "sess-menu-item-pin",
         if pinned { "Unpin" } else { "Pin" },
-        Some(&icons::PIN),
+        Some(if pinned { &icons::PIN_OFF } else { &icons::PIN }),
         move |st: &mut State, tx: &mut Tx| {
             st.close_session_menu(tx, true);
             st.toggle_pin_session(&sid);
@@ -213,7 +231,7 @@ pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
         },
     ));
 
-    let cmd_to_copy = resume_command(&session.id, Some(&s.source_name));
+    let cmd_to_copy = resume_command(&session.id, s.resume_address().as_deref());
     entries.push(MenuEntry::item(
         "sess-menu-item-copy-resume",
         "Copy resume command",
