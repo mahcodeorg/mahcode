@@ -7,7 +7,7 @@ use rune::{
 };
 
 use super::theme::{radius, size, space};
-use super::{Theme, focusable, icons, placeholder};
+use super::{Theme, engine_key, focusable, icons, placeholder, provider_icon};
 
 /// Line height and padding of the message field (web `Composer.tsx`: `px-3 pt-2 pb-1 text-[15px] leading-6`).
 const FIELD_SIZE: f32 = 15.0;
@@ -201,10 +201,24 @@ pub fn stop_button<M>(theme: &Theme, stopping: bool, on_press: impl IntoPressHan
 /// Which model answers and how hard it thinks. Without `on_press` it only says so.
 pub fn model_label<M>(
     theme: &Theme,
+    model_id: Option<&str>,
     name: &str,
     effort: Option<&str>,
     on_press: Option<impl IntoPressHandler<M>>,
 ) -> El {
+    let icon = match model_id.and_then(engine_key) {
+        Some(engine) => provider_icon(theme, engine, 15.0)
+            .unwrap_or_else(|| {
+                icons::view(&icons::CHIP, 15.0, theme.muted)
+                    .role("img")
+                    .label("Native model")
+            })
+            .key(format!("model-icon-{engine}")),
+        None => icons::view(&icons::CHIP, 15.0, theme.muted)
+            .role("img")
+            .label("Native model")
+            .key("model-icon-native"),
+    };
     let mut chip = row()
         .key("model")
         .h(32.0)
@@ -213,7 +227,7 @@ pub fn model_label<M>(
         .gap(space::S)
         .radius(radius::M)
         .center_y()
-        .child(icons::view(&icons::SPARK, 15.0, theme.attention))
+        .child(icon)
         .child(
             text(name.to_owned())
                 .font(theme.text(size::UI, 500.0))

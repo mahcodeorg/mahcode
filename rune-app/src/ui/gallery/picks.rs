@@ -90,6 +90,7 @@ pub(super) fn parts(g: &Gallery, theme: &Theme) -> Vec<El> {
     let picks = &g.picks;
     let opener = kit::model_label(
         theme,
+        Some(&picks.value),
         &picks.value,
         None,
         Some(|g: &mut Gallery, tx: &mut rune::Tx| picker::open(g, host(), "model", tx)),

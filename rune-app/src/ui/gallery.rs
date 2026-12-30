@@ -62,6 +62,7 @@ fn composers(g: &Gallery, theme: &Theme) -> Vec<El> {
         vec![
             kit::model_label(
                 theme,
+                None,
                 "Nova Large",
                 Some("Medium"),
                 None::<fn(&mut Gallery)>,
@@ -86,6 +87,7 @@ fn composers(g: &Gallery, theme: &Theme) -> Vec<El> {
             field("g-filled", &g.filled, |g| &mut g.filled),
             vec![kit::model_label(
                 theme,
+                None,
                 "Nova Small",
                 None,
                 Some(|_: &mut Gallery| {}),
