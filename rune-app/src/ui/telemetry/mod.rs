@@ -193,7 +193,7 @@ impl State {
         let want = self
             .chat_id()
             .and_then(|id| self.telemetry_model(&id))
-            .and_then(|model| super::overview::quota_want_for(&model, force));
+            .and_then(|model| super::overview::quota_want_for_model(&model, force));
         if let Some(want) = want {
             self.request(want);
         }

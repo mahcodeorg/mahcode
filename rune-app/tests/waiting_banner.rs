@@ -201,10 +201,10 @@ fn pressing_a_session_button_opens_it() {
             session("ms2", "Rake the gravel", "running"),
         ]),
     );
-    assert!(rt.state.managed.is_none());
+    assert!(rt.state.managed_session_id().is_none());
     rt.click("waiting-session-ms2");
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.managed.as_deref(), Some("ms2"));
+    assert_eq!(rt.state.managed_session_id(), Some("ms2"));
 }
 
 #[test]

@@ -23,7 +23,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [x] **L1. Frame:** item 7 (the rail as `LeftNavRail.tsx` on main), the header bar (`HeaderBar`: the button for the left menu and the title; its right side stays empty until the review panel, L4) and the phone drawer (item 31). Settings can be reached with one click from every screen. Controls whose target does not exist yet stay out.
 - [x] **L2. Left menu:** compare every row, header and space with `WorkspaceSidebarPane.tsx` and `sidebar/*`; footer (`SidebarFooter.tsx`), width by dragging (part of item 22). Controls whose target does not exist yet (Search, +, Add project, session/workspace/project menus) stay out until their items land.
 - [x] **L3. Status bar** (item 17). Left out: "Manage accounts · coming soon" (a disabled entry in the web), and the per-provider quota chips the web shows for a daemon without `/api/usage` (the app shows no strip then). The bar floats pinned over a 24 px slot, so a change in it does not lay out the window again, by construction. That is not measured: Rune has no layout counter, and its paint damage is per draw batch (a bar change damages the lower half of the window, not the whole), so `tests/status_bar_live.rs` only checks that a bar change is no whole-window repaint and leaves the top alone. Counts of background processes of chats nobody watches are corrected on a session status event, on focus and on reconnect; a process that ends while its session stays idle and unwatched is only seen then.
-- [ ] **L4. Tabs and split view, right panel** (items 28 and 29): moved up from P4, a short plan first.
+- [ ] **L4. Tabs and split view, right panel** (items 28 and 29): moved up from P4, a short plan first. L4a done: tabs, preview slot, pinned tabs.
 
 ## P2: the left side and the daily tools
 
@@ -36,7 +36,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [ ] **13. @ mentions** of files and agents. Web: `lib/mentions.ts`, `MentionMenu.tsx`.
 - [ ] **14. Earlier messages with the arrow keys** in the message box. Web: `promptHistory.ts`.
 - [ ] **15. Permission mode** of a session in the message box. Web: `PermissionModePicker.tsx`.
-- [ ] **16. Settings:** Telegram, Speech recognition, Devices & relay, Server.
+- [x] **16. Settings:** Telegram, Speech recognition, Devices & relay, Server.
 - [x] **17. Status bar** with its settings, usage strip and popover with history. Web: `layout/ShellStatusBar.tsx`, `shell/*`, `usage/*`.
 
 ## P3: sessions in depth
@@ -59,7 +59,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [ ] **30. Terminal.** Web: `terminal/*`. Rune has no terminal of its own as far as we know: find out first what it takes.
 - [x] **31. Phone layout, part 1 (moved up by nchanged: right after P1.1):** below 900 px the left menu is a drawer over the chat, 92% wide (`w-[92vw]`, at most 480 px), with a dimmed background. It opens with a menu button in the chat header or a swipe to the right, and closes with a swipe to the left, a tap beside it, Escape or picking a chat; it follows the finger. Phone chat header like `MobileSessionHeader.tsx`. At 360 px the send button must stay inside the message box. Check every screen at 360, 390 and 760 px. Specification: `SlideDrawer.tsx`, `lib/drawerSwipe.ts`, `lib/drawerSwipeGuard.ts`.
 - [x] **31b-1. Phone layout, part 2a (keyboard + safe areas):** on-screen keyboard moves bottom sheets, dialogs, composer, and drawer footer above the keyboard; top and bottom safe areas clear status bars, notches/Dynamic Island, and home indicators on Android and iOS (`tests/phone_insets.rs`).
-- [ ] **31b-2. Phone layout, part 2b:** the system back button, pairing as the first screen, scrolling a focused field into view when the keyboard opens (Rune `189d532` has no public `ScrollReveal` API on `Cx`/`Tx`), and Android API 26–29 IME inset support (Rune reports `ime()` only on API 30+; `minSdkVersion` stays 26).
+- [ ] **31b-2. Phone layout, part 2b:** the system back button, pairing as the first screen, scrolling a focused field into view when the keyboard opens (Rune `189d532` has no public `ScrollReveal` API on `Cx`/`Tx`), camera capture for attachments (Rune `189d532` has no `ACTION_IMAGE_CAPTURE` / camera picker API; only `tx.pick_files` and `tx.pick_photos`), and Android API 26–29 IME inset support (Rune reports `ime()` only on API 30+; `minSdkVersion` stays 26).
 
 ## In work or waiting
 

@@ -1,0 +1,43 @@
+{
+ "revision": 2,
+ "active_workspace_id": "w1",
+ "bot_order": [
+  "b1",
+  "b2"
+ ],
+ "pinned_tabs": [
+  {
+   "id": "pin:session:bs1",
+   "kind": "session",
+   "ref": "bs1",
+   "title": "Gardener",
+   "workspace_id": "w1",
+   "project_id": "p1"
+  },
+  {
+   "id": "pin:session:s1",
+   "kind": "session",
+   "ref": "s1",
+   "title": "Watering schedule",
+   "workspace_id": "w1",
+   "project_id": "p1"
+  },
+  {
+   "id": "pin:memories:memories",
+   "kind": "memories",
+   "ref": "memories",
+   "title": "Memories"
+  },
+  {
+   "id": "pin:automations:automations",
+   "kind": "automations",
+   "ref": "automations",
+   "title": "Automations"
+  }
+ ],
+ "prefs": {
+  "sidebar": {
+   "view": null
+  }
+ }
+}

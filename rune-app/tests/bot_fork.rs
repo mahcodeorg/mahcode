@@ -260,7 +260,7 @@ fn forks_bot_via_menu_posts_payload_and_selects_new_bot() {
     settle(&mut rt);
 
     assert!(rt.presented("fork-bot-dialog").is_none());
-    assert_eq!(rt.state.selected.as_deref(), Some("b-forked"));
+    assert_eq!(rt.state.selected_bot_id(), Some("b-forked"));
     assert!(rt.state.bots.iter().any(|b| b.id == "b-forked"));
 
     let (path, body) = seen.lock().unwrap().clone().unwrap();

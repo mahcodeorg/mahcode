@@ -156,12 +156,16 @@ fn toggle_shows_idle_without_selecting_bot_and_pressing_row_opens_session() {
     h.rt.click("bot-sessions-toggle-b1");
     h.settle();
 
-    assert_eq!(h.rt.state.selected, None, "toggle must not select bot");
+    assert_eq!(
+        h.rt.state.selected_bot_id(),
+        None,
+        "toggle must not select bot"
+    );
     assert!(h.rect("bot-sess-s-idle").is_some(), "toggle reveals idle");
 
     h.rt.click("bot-sess-s-idle");
     h.settle();
-    assert_eq!(h.rt.state.managed.as_deref(), Some("s-idle"));
+    assert_eq!(h.rt.state.managed_session_id(), Some("s-idle"));
 }
 
 #[test]

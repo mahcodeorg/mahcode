@@ -1,0 +1,38 @@
+{
+  "state": "connected",
+  "enabled": true,
+  "can_manage": true,
+  "bot": {
+    "name": "Personal Demo Bot",
+    "username": "personal_demo_bot"
+  },
+  "accounts": [],
+  "link": null,
+  "error": null,
+  "bots": [
+    {
+      "bot_id": "b1",
+      "name": "Researcher",
+      "icon": "avatar:201",
+      "color": "#5b8def",
+      "paired": {
+        "name": "Grace Hopper",
+        "username": "grace",
+        "linked_at": 1700000000
+      },
+      "invite": null
+    },
+    {
+      "bot_id": "b2",
+      "name": "Planner",
+      "icon": "avatar:202",
+      "color": "#34c759",
+      "paired": null,
+      "invite": {
+        "url": "https://t.me/personal_demo_bot?start=demo123",
+        "expires_at": 1700086400,
+        "qr": ["1110111", "1010101", "1110111", "0001000", "1110111", "1010101", "1110111"]
+      }
+    }
+  ]
+}

@@ -186,7 +186,7 @@ impl State {
                         .iter()
                         .find(|b| b.id == bot_id)
                         .map(|b| b.session_id.clone());
-                    if self.selected.as_deref() == Some(&bot_id) {
+                    if self.selected_bot_id() == Some(bot_id.as_str()) {
                         self.deselect();
                     }
                     if let Some(session_id) = gone {
@@ -246,26 +246,59 @@ impl State {
                     }
                 }
             }
-            Reply::UiStateSaved(result) => {
+            Reply::UiStateSaved { origin, result } => {
                 self.app_settings.ui_state_saving = false;
-                let from_sidebar = std::mem::take(&mut self.app_settings.sidebar_option_saving);
+                if origin == crate::model::settings::types::UiStateSaveOrigin::Tabs {
+                    self.tab_ui.pinned_in_flight = false;
+                }
                 match result {
                     Ok(doc) => {
+                        if origin == crate::model::settings::types::UiStateSaveOrigin::Tabs {
+                            self.tab_ui.pinned_409_retried = false;
+                            self.tab_ui.pinned_409_retry_pending = false;
+                        }
                         self.app_settings.ui_state_error = None;
                         self.app_settings.ui_state_saved_usage = Some(doc.prefs.usage.clone());
                         self.apply_ui_state_doc(doc, false);
                     }
                     Err(err) => {
-                        if let Some(confirmed) = self.app_settings.confirmed_sidebar_prefs.clone() {
-                            self.sidebar.store.ui_state.prefs.sidebar = confirmed;
+                        match origin {
+                            crate::model::settings::types::UiStateSaveOrigin::Sidebar => {
+                                if let Some(confirmed) =
+                                    self.app_settings.confirmed_sidebar_prefs.clone()
+                                {
+                                    self.sidebar.store.ui_state.prefs.sidebar = confirmed;
+                                }
+                                self.show_toast(
+                                    err.message.clone(),
+                                    crate::ui::kit::ToastTone::Error,
+                                );
+                            }
+                            crate::model::settings::types::UiStateSaveOrigin::Usage => {
+                                if let Some(saved) = self.app_settings.ui_state_saved_usage.clone()
+                                {
+                                    self.sidebar.store.ui_state.prefs.usage = saved;
+                                }
+                            }
+                            crate::model::settings::types::UiStateSaveOrigin::Tabs => {
+                                if err.status == 409 && !self.tab_ui.pinned_409_retried {
+                                    self.tab_ui.pinned_409_retried = true;
+                                    self.tab_ui.pinned_409_retry_pending = true;
+                                    self.ask(crate::ui::Request::BotOrder);
+                                } else {
+                                    self.tab_ui.pinned_409_retried = false;
+                                    self.tab_ui.pinned_409_retry_pending = false;
+                                    if self.tab_ui.pinned_sync_due.is_none()
+                                        && let Some(confirmed) =
+                                            self.tab_ui.confirmed_pinned_tabs.clone()
+                                    {
+                                        self.sidebar.store.ui_state.pinned_tabs = confirmed;
+                                    }
+                                }
+                            }
+                            crate::model::settings::types::UiStateSaveOrigin::Other => {}
                         }
-                        if let Some(saved) = self.app_settings.ui_state_saved_usage.clone() {
-                            self.sidebar.store.ui_state.prefs.usage = saved;
-                        }
-                        self.app_settings.ui_state_error = Some(err.message.clone());
-                        if from_sidebar {
-                            self.show_toast(err.message, crate::ui::kit::ToastTone::Error);
-                        }
+                        self.app_settings.ui_state_error = Some(err.message);
                     }
                 }
             }
@@ -348,6 +381,18 @@ impl State {
                         self.app_settings.mcp_error = Some(err.message);
                     }
                 }
+            }
+            reply @ (Reply::TelegramSystemLoaded { .. }
+            | Reply::TelegramSystemActed { .. }
+            | Reply::TelegramPersonalGlobalLoaded { .. }
+            | Reply::TelegramPersonalGlobalActed { .. }
+            | Reply::VoiceMessagesStateLoaded { .. }
+            | Reply::SpeechStatusLoaded { .. }
+            | Reply::SpeechActionFinished { .. }
+            | Reply::SpeechTestFinished { .. }
+            | Reply::DevicesSettingsLoaded { .. }
+            | Reply::RelayDeviceRevoked { .. }) => {
+                let _ = self.apply_settings_page_reply(reply);
             }
             other @ (Reply::AutomationsLoaded(_)
             | Reply::ProjectsLoaded(_)
@@ -641,7 +686,7 @@ impl State {
                     | Reply::BotDeleted { .. }
                     | Reply::PrivateSet { .. }
                     | Reply::UiStateLoaded(_)
-                    | Reply::UiStateSaved(_)
+                    | Reply::UiStateSaved { .. }
                     | Reply::UsageOverviewLoaded { .. }
                     | Reply::UsageRefreshedAll { .. }
                     | Reply::UsageProviderRefreshed { .. }
@@ -667,7 +712,17 @@ impl State {
                     | Reply::MemoriesLoaded { .. }
                     | Reply::MemoryCreated(_)
                     | Reply::MemoryUpdated { .. }
-                    | Reply::MemoryDeleted { .. } => unreachable!(),
+                    | Reply::MemoryDeleted { .. }
+                    | Reply::TelegramSystemLoaded { .. }
+                    | Reply::TelegramSystemActed { .. }
+                    | Reply::TelegramPersonalGlobalLoaded { .. }
+                    | Reply::TelegramPersonalGlobalActed { .. }
+                    | Reply::VoiceMessagesStateLoaded { .. }
+                    | Reply::SpeechStatusLoaded { .. }
+                    | Reply::SpeechActionFinished { .. }
+                    | Reply::SpeechTestFinished { .. }
+                    | Reply::DevicesSettingsLoaded { .. }
+                    | Reply::RelayDeviceRevoked { .. } => unreachable!(),
                 }
             }
         }

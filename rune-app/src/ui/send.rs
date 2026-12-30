@@ -59,9 +59,13 @@ impl State {
         {
             self.drafts.remove(session_id);
         }
+        let is_open = self.chat_id().as_deref() == Some(session_id);
         if let Some(chat) = self.chats.get_mut(session_id) {
             chat.failure = None;
             chat.attention = None;
+            if is_open {
+                chat.mark_entering(&id);
+            }
         }
         self.start(&id);
     }
@@ -272,7 +276,7 @@ impl State {
     }
 
     pub(super) fn mark_read_if_unread(&mut self) {
-        if self.managed.is_none()
+        if self.managed_session_id().is_none()
             && let Some(bot) = self.bot()
             && bot.unread
             && !bot.private

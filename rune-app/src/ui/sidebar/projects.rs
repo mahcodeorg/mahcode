@@ -113,7 +113,7 @@ fn session_list(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> Vec<El> {
     let expanded = s.sidebar.collapsed.contains(&key);
     let (visible, hidden, can_collapse) =
         split_visible(&ordered, expanded, DEFAULT_VISIBLE_SESSIONS, |x| {
-            s.managed.as_deref() == Some(x.id.as_str())
+            s.managed_session_id() == Some(x.id.as_str())
                 || !matches!(
                     session_ui_state(x, false),
                     SessionUiState::Idle | SessionUiState::Done

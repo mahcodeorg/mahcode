@@ -9,6 +9,7 @@ use std::sync::mpsc::Sender;
 use rune::TextEdit;
 
 mod chat;
+mod layout_workspace;
 mod order;
 mod page;
 mod pairing;
@@ -20,6 +21,7 @@ mod servers;
 mod session_info;
 mod settings_actions;
 mod switch;
+mod tabs;
 
 pub use pairing::{PairStep, PairingFlow, default_device_name, pairing_platform};
 pub use servers::{
@@ -134,6 +136,15 @@ pub enum Request {
     MarkRead {
         session_id: String,
     },
+    WorkspaceLayout {
+        workspace_id: String,
+        seq: u64,
+    },
+    SaveWorkspaceLayout {
+        workspace_id: String,
+        seq: u64,
+        request: crate::model::layout::PutLayoutRequest,
+    },
     Save(Saved),
 }
 
@@ -212,6 +223,19 @@ pub enum Reply {
         before: Option<String>,
         page: Result<Page, String>,
     },
+    WorkspaceLayout {
+        workspace_id: String,
+        seq: u64,
+        result: Result<crate::model::layout::LayoutDocument, String>,
+    },
+    WorkspaceLayoutSaved {
+        workspace_id: String,
+        seq: u64,
+        result: Result<
+            Result<crate::model::layout::LayoutDocument, crate::model::layout::LayoutDocument>,
+            String,
+        >,
+    },
 }
 
 /// What the bot waits for the person to answer.
@@ -273,10 +297,14 @@ pub struct State {
     pub favorites: Option<Vec<String>>,
     pub engines: Vec<Engine>,
     pub picker: PickerState,
-    /// The selected bot's id.
-    pub selected: Option<String>,
-    /// A session the selected bot manages, open instead of the bot's own chat. It is read only.
-    pub managed: Option<String>,
+    /// Workspace tab & split layout; the active tab of `active_group_id` is the focused chat.
+    pub layout: Option<crate::model::layout::WorkspaceLayout>,
+    pub layout_sync: crate::model::layout::sync::LayoutSync,
+    pub tab_ui: tabs::TabUiState,
+    pub(super) known_bot_sessions: HashSet<String>,
+    pub(super) pruned_workspaces: HashSet<String>,
+    pub(super) layout_seq: u64,
+    pub(super) clock_now: f64,
     pub overview: overview::Overview,
     pub telemetry: crate::ui::telemetry::Telemetry,
     pub preferences: preferences::Preferences,
@@ -404,8 +432,13 @@ impl State {
             favorites: None,
             engines: Vec::new(),
             picker: PickerState::default(),
-            selected: None,
-            managed: None,
+            layout: None,
+            layout_sync: crate::model::layout::sync::LayoutSync::default(),
+            tab_ui: tabs::TabUiState::default(),
+            known_bot_sessions: HashSet::new(),
+            pruned_workspaces: HashSet::new(),
+            layout_seq: 0,
+            clock_now: 0.0,
             overview: overview::Overview::default(),
             telemetry: Default::default(),
             preferences: preferences::Preferences::default(),
@@ -517,7 +550,7 @@ impl State {
     }
 
     pub fn bot(&self) -> Option<&Bot> {
-        let id = self.selected.as_deref()?;
+        let id = self.selected_bot_id()?;
         self.bots.iter().find(|b| b.id == id)
     }
 

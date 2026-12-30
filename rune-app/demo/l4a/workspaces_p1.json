@@ -1,0 +1,16 @@
+[
+ {
+  "id": "w1",
+  "project_id": "p1",
+  "kind": "primary",
+  "name": "greenhouse",
+  "git": {
+   "branch": "main",
+   "ahead": 0,
+   "behind": 0,
+   "dirty_files": 0,
+   "insertions": 0,
+   "deletions": 0
+  }
+ }
+]

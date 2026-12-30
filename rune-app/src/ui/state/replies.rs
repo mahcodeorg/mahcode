@@ -20,14 +20,52 @@ impl State {
         }
         self.ui_state_revision = doc.revision;
         self.bot_order = doc.bot_order.clone();
+        self.tab_ui.confirmed_pinned_tabs = Some(doc.pinned_tabs.clone());
+        let preserve_pins = self.tab_ui.pinned_sync_due.is_some()
+            || self.tab_ui.pinned_in_flight
+            || self.tab_ui.pinned_409_retry_pending;
+        let local_pins = preserve_pins.then(|| self.sidebar.store.ui_state.pinned_tabs.clone());
         self.sidebar.store.ui_state = doc;
+        if let Some(pins) = local_pins {
+            self.sidebar.store.ui_state.pinned_tabs = pins;
+        }
         self.sidebar.store.ui_state_loaded = true;
         self.sidebar.store.ui_state_error = None;
         self.app_settings.confirmed_sidebar_prefs =
             Some(self.sidebar.store.ui_state.prefs.sidebar.clone());
         self.sidebar.seed_collapsed();
         self.sort_bots();
+        self.sync_layout_workspace();
+        if self.tab_ui.pinned_409_retry_pending {
+            self.tab_ui.pinned_409_retry_pending = false;
+            self.tab_ui.pinned_in_flight = true;
+            let items = self.sidebar.store.ui_state.pinned_tabs.clone();
+            self.put_ui_state_from(
+                serde_json::json!({ "pinned_tabs": items }),
+                crate::model::settings::types::UiStateSaveOrigin::Tabs,
+            );
+        }
         true
+    }
+
+    pub(in crate::ui) fn poll_layout_sync(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        self.clock_now = clock;
+        if let Some((ws_id, seq, request)) =
+            self.layout_sync.poll_flush(clock, self.layout.as_ref())
+        {
+            self.ask(super::Request::SaveWorkspaceLayout {
+                workspace_id: ws_id,
+                seq,
+                request,
+            });
+        }
+        if self.layout_sync.in_flight_put.is_none()
+            && self.layout_sync.dirty
+            && let Some(due) = self.layout_sync.debounce_due
+        {
+            tx.wake_at_key(crate::ui::LAYOUT_SYNC_WAKE, due.max(clock));
+        }
+        false
     }
 
     /// Puts the bots in the daemon's order, then the person's (with pending moves replayed).
@@ -112,6 +150,23 @@ impl State {
     pub fn apply(&mut self, reply: Reply) {
         match reply {
             Reply::Bots(Ok(bots)) => {
+                if self.bots_loaded {
+                    let next_bot_sids: std::collections::HashSet<&str> =
+                        bots.iter().map(|b| b.session_id.as_str()).collect();
+                    let gone: Vec<String> = self
+                        .known_bot_sessions
+                        .iter()
+                        .filter(|sid| {
+                            !next_bot_sids.contains(sid.as_str())
+                                && self.overview.store.session(sid).is_none()
+                        })
+                        .cloned()
+                        .collect();
+                    for sid in gone {
+                        self.on_session_deleted(&sid, true);
+                    }
+                }
+                self.known_bot_sessions = bots.iter().map(|b| b.session_id.clone()).collect();
                 self.bots = bots;
                 self.hydrate_summary_progress();
                 self.sort_bots();
@@ -120,7 +175,7 @@ impl State {
                 self.bots_error = None;
                 self.preferences.sync_from_bots(&self.bots);
                 if let Some(id) = self.reopen.take()
-                    && self.selected.is_none()
+                    && self.selected_bot_id().is_none()
                 {
                     // The reconnect's own pick of the chat does not cancel its reopening of
                     // the session that was open over it.
@@ -131,6 +186,8 @@ impl State {
                 self.reopen_managed_session(true);
                 self.settle_running();
                 self.send_queued();
+                self.sync_layout_workspace();
+                self.prune_stale_session_tabs();
             }
             Reply::Bots(Err(error)) => self.bots_error = Some(error),
             Reply::Health(Ok(health)) => self.health = health,
@@ -197,11 +254,21 @@ impl State {
                     }
                 }
             }
-            Reply::BotOrder(order) => {
-                if let Ok(doc) = order {
+            Reply::BotOrder(order) => match order {
+                Ok(doc) => {
                     self.apply_ui_state_doc(doc, false);
                 }
-            }
+                Err(_) if self.tab_ui.pinned_409_retry_pending => {
+                    self.tab_ui.pinned_409_retry_pending = false;
+                    self.tab_ui.pinned_409_retried = false;
+                    if self.tab_ui.pinned_sync_due.is_none()
+                        && let Some(confirmed) = self.tab_ui.confirmed_pinned_tabs.clone()
+                    {
+                        self.sidebar.store.ui_state.pinned_tabs = confirmed;
+                    }
+                }
+                Err(_) => {}
+            },
             Reply::BotOrderSaved { batch_len, result } => {
                 self.saving_order = false;
                 match result {
@@ -356,6 +423,75 @@ impl State {
                 before,
                 page,
             } => self.page(session_id, before, page),
+            Reply::WorkspaceLayout {
+                workspace_id,
+                seq,
+                result,
+            } => {
+                let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+                // With no saved layout: the chat on screen, else the workspace's most recent.
+                let fallback = self
+                    .focused_session_id()
+                    .filter(|sid| {
+                        self.session_workspace(sid)
+                            .is_none_or(|own| own == workspace_id)
+                    })
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        self.overview.store.sessions().data.and_then(|list| {
+                            list.iter()
+                                .filter(|s| {
+                                    s.workspace_id.as_deref() == Some(workspace_id.as_str())
+                                })
+                                .max_by(|a, b| a.updated_at.cmp(&b.updated_at))
+                                .map(|s| s.id.clone())
+                        })
+                    });
+                let saved = result.as_ref().is_ok_and(|doc| doc.layout.is_some());
+                if let Some(next) = self.layout_sync.apply_get_reply(
+                    &workspace_id,
+                    seq,
+                    result,
+                    fallback.as_deref(),
+                    now_ms,
+                    self.clock_now,
+                ) {
+                    self.adopt_layout(&workspace_id, saved, next, now_ms);
+                }
+            }
+            Reply::WorkspaceLayoutSaved {
+                workspace_id,
+                seq,
+                result,
+            } => {
+                match self
+                    .layout_sync
+                    .apply_put_reply(&workspace_id, seq, result, self.clock_now)
+                {
+                    crate::model::layout::sync::PutOutcome::Ignored => {}
+                    crate::model::layout::sync::PutOutcome::Saved(Some(next)) => {
+                        let prev_sid = self.focused_session_id().map(str::to_owned);
+                        let next_sid = crate::model::layout::ops::focused_session_id(Some(&next))
+                            .map(str::to_owned);
+                        self.layout = Some(next);
+                        self.after_tab_focus_change(prev_sid, next_sid);
+                    }
+                    crate::model::layout::sync::PutOutcome::Saved(None) => {}
+                    crate::model::layout::sync::PutOutcome::RetryConflict {
+                        workspace_id,
+                        seq,
+                        request,
+                        rebased: _,
+                    } => {
+                        self.ask(super::Request::SaveWorkspaceLayout {
+                            workspace_id,
+                            seq,
+                            request: *request,
+                        });
+                    }
+                    crate::model::layout::sync::PutOutcome::Failed => {}
+                }
+            }
         }
     }
 

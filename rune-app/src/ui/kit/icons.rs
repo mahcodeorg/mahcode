@@ -95,6 +95,10 @@ icons! {
     MINUS = r#"<path d="M3.5 8h9"/>"#;
     LINK = r#"<path d="M6 10.67H4.67a2.67 2.67 0 010-5.34H6M10 5.33h1.33a2.67 2.67 0 010 5.34H10M5.33 8h5.34"/>"#;
     CLOSE_CIRCLE = r#"<circle cx="8" cy="8" r="5.800"/><path d="M6 6L10 10M10 6L6 10"/>"#;
+    KEYBOARD = r#"<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M4.5 6.3h.1M7 6.3h.1M9.5 6.3h.1M11.5 6.3h.1M4.5 8.5h.1M7 8.5h.1M9.5 8.5h.1M11.5 8.5h.1M5.5 10.7h5"/>"#;
+    MIC = r#"<rect x="6" y="2" width="4" height="6.5" rx="2"/><path d="M4.2 7.2a3.8 3.8 0 007.6 0M8 11v3M5.5 14h5"/>"#;
+    SERVER = r#"<rect x="2" y="2.5" width="12" height="4.8" rx="1.2"/><rect x="2" y="8.7" width="12" height="4.8" rx="1.2"/><path d="M4.5 4.9v.1M4.5 11.1v.1"/>"#;
+    SMARTPHONE = r#"<rect x="4" y="2" width="8" height="12" rx="1.5"/><path d="M7.5 11.8h1"/>"#;
 }
 
 /// Brand mark for Claude Code (`#D97757`, `viewBox="0 0 100 100"`).

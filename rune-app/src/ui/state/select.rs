@@ -3,6 +3,46 @@
 use super::*;
 
 impl State {
+    pub(in crate::ui) fn next_layout_ids(&mut self) -> crate::model::layout::ops::NewIds {
+        self.layout_seq += 1;
+        let u = uuid::Uuid::new_v4().simple().to_string();
+        let short = &u[..12];
+        crate::model::layout::ops::NewIds::new(format!("tab-{short}"), format!("group-{short}"))
+    }
+
+    fn set_preview_session(&mut self, session_id: &str) {
+        let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let ids = self.next_layout_ids();
+        let pinned = self.pinned_session_ids();
+        let op = crate::model::layout::sync::LayoutSyncOp::ReplacePreviewSession {
+            session_id: session_id.to_owned(),
+            tab_id: ids.tab_id.clone(),
+            group_id: ids.group_id.clone(),
+            split: false,
+            target_group_id: None,
+            pinned_session_ids: pinned.clone(),
+            now_ms,
+        };
+        self.layout = Some(match self.layout.take() {
+            Some(layout) => crate::model::layout::ops::replace_preview_session_op(
+                layout,
+                session_id,
+                ids,
+                false,
+                None,
+                Some(&pinned),
+                now_ms,
+            ),
+            None => crate::model::layout::create_default_session_layout(
+                session_id,
+                &ids.tab_id,
+                "group-1",
+                now_ms,
+            ),
+        });
+        self.layout_sync.record_op(op, self.clock_now);
+    }
+
     /// Parks the open chat's draft and takes up `session_id`'s.
     pub(in crate::ui) fn swap_draft(&mut self, session_id: Option<&str>) {
         if let Some(open) = self.chat_id() {
@@ -18,18 +58,28 @@ impl State {
             return;
         };
         let (session_id, private) = (bot.session_id.clone(), bot.private);
-        let opened = self.selected.as_deref() != Some(bot_id);
+        let opened = self.selected_bot_id() != Some(bot_id);
         // Picking a chat is the user's word: no reconnect may pull them out of it afterwards.
         self.reopen_managed = None;
         self.reset_drawer();
         self.overview.sheet.close_now();
         self.telemetry.close();
         let was_covered = self.close_pages();
-        let was_managed = self.managed.is_some() || was_covered;
+        let was_managed = self.managed_session_id().is_some() || was_covered;
         if self.chat_id().as_deref() != Some(&session_id) {
             self.swap_draft(Some(&session_id));
         }
-        self.managed = None;
+        self.follow_workspace(&session_id);
+        if !opened
+            && self.managed_session_id().is_some()
+            && let Some(layout) = self.layout.take()
+        {
+            self.layout = Some(crate::model::layout::ops::close_focused_op(layout));
+            self.layout_sync.record_op(
+                crate::model::layout::sync::LayoutSyncOp::CloseFocused,
+                self.clock_now,
+            );
+        }
         if opened || was_managed {
             self.close_status_bar_overlays();
         }
@@ -42,11 +92,14 @@ impl State {
             self.diff_ui.clear();
             self.rail.reset();
             self.composer_dragging = false;
-            self.selected = Some(bot_id.to_owned());
+            self.set_preview_session(&session_id);
         } else if was_managed {
             self.picker.open = false;
             self.rail.reset();
             self.composer_dragging = false;
+            if self.focused_session_id() != Some(session_id.as_str()) {
+                self.set_preview_session(&session_id);
+            }
         }
         // A private chat is never asked for.
         if private {
@@ -68,6 +121,7 @@ impl State {
         if opened {
             chat.at_bottom = true;
             chat.unseen = false;
+            chat.entering.clear();
         }
         if opened || !chat.loaded || chat.error.is_some() {
             chat.error = None;
@@ -80,6 +134,7 @@ impl State {
             self.watch();
             self.mark_read_if_unread();
         }
+        self.sync_layout_workspace();
     }
 
     /// Opens a managed or standalone session over the bot's chat, which keeps its place underneath.
@@ -110,7 +165,52 @@ impl State {
         self.overview.set_open(overview::Place::Over, false);
         self.overview.sheet.close_now();
         self.telemetry.close();
-        self.managed = Some(session_id.to_owned());
+        let now_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        self.follow_workspace(session_id);
+        let ids = self.next_layout_ids();
+        let pinned = self.pinned_session_ids();
+        let over_bot = self.selected_bot_id().is_some() && self.managed_session_id().is_none();
+        let op = if over_bot && self.layout.is_some() {
+            crate::model::layout::sync::LayoutSyncOp::OpenSession {
+                session_id: session_id.to_owned(),
+                tab_id: ids.tab_id.clone(),
+                group_id: ids.group_id.clone(),
+                split: false,
+                target_group_id: None,
+                now_ms,
+            }
+        } else {
+            crate::model::layout::sync::LayoutSyncOp::ReplacePreviewSession {
+                session_id: session_id.to_owned(),
+                tab_id: ids.tab_id.clone(),
+                group_id: ids.group_id.clone(),
+                split: false,
+                target_group_id: None,
+                pinned_session_ids: pinned.clone(),
+                now_ms,
+            }
+        };
+        self.layout = Some(match self.layout.take() {
+            Some(layout) if over_bot => crate::model::layout::ops::open_session_op(
+                layout, session_id, ids, false, None, now_ms,
+            ),
+            Some(layout) => crate::model::layout::ops::replace_preview_session_op(
+                layout,
+                session_id,
+                ids,
+                false,
+                None,
+                Some(&pinned),
+                now_ms,
+            ),
+            None => crate::model::layout::create_default_session_layout(
+                session_id,
+                &ids.tab_id,
+                "group-1",
+                now_ms,
+            ),
+        });
+        self.layout_sync.record_op(op, self.clock_now);
         if switching {
             self.close_status_bar_overlays();
         }
@@ -131,6 +231,7 @@ impl State {
             self.load_processes(session_id);
         }
         self.watch();
+        self.sync_layout_workspace();
     }
 
     /// Opens again the session that was open over the chat before a reconnect, once the
@@ -169,19 +270,29 @@ impl State {
         self.save();
     }
 
-    /// Back to the bot.
+    /// Back to the bot (or next MRU tab).
     pub fn close_managed(&mut self) {
-        let back_to = self.own_session_id();
-        if self.chat_id() != back_to {
-            self.swap_draft(back_to.as_deref());
-        }
-        self.managed = None;
+        let prev_sid = self.chat_id();
+        let next_sid = if self.managed_session_id().is_some()
+            && let Some(layout) = self.layout.take()
+        {
+            let next = crate::model::layout::ops::close_focused_op(layout);
+            let sid = crate::model::layout::ops::focused_session_id(Some(&next)).map(str::to_owned);
+            self.layout = Some(next);
+            self.layout_sync.record_op(
+                crate::model::layout::sync::LayoutSyncOp::CloseFocused,
+                self.clock_now,
+            );
+            sid
+        } else {
+            prev_sid.clone()
+        };
         self.reopen_managed = None;
         self.picker.open = false;
         self.composer_dragging = false;
         self.rail.reset();
-        self.watch();
-        self.mark_read_if_unread();
+        self.after_tab_focus_change(prev_sid, next_sid);
+        self.sync_layout_workspace();
     }
 
     /// Reads a chat's latest page; what is loaded shows meanwhile.
@@ -233,13 +344,22 @@ impl State {
         self.close_compaction_live();
         self.close_process_log();
         self.picker.open = false;
-        self.swap_draft(None);
-        self.selected = None;
-        self.managed = None;
+        let prev_sid = self.chat_id();
+        if let Some(layout) = self.layout.take() {
+            let next = crate::model::layout::ops::close_focused_op(layout);
+            self.layout = Some(next);
+            self.layout_sync.record_op(
+                crate::model::layout::sync::LayoutSyncOp::CloseFocused,
+                self.clock_now,
+            );
+        }
+        let next_sid = self.chat_id();
+        self.after_tab_focus_change(prev_sid, next_sid);
         self.composer_dragging = false;
         self.diff_ui.clear();
         self.rail.reset();
         self.watch();
+        self.sync_layout_workspace();
     }
 
     /// Asks for the page before the oldest loaded message, once at a time.

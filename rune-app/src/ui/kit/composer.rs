@@ -7,7 +7,7 @@ use rune::{
 };
 
 use super::theme::{radius, size, space};
-use super::{Theme, focusable, icons, placeholder};
+use super::{Theme, engine_key, focusable, icons, placeholder, provider_icon};
 
 /// Line height and padding of the message field (web `Composer.tsx`: `px-3 pt-2 pb-1 text-[15px] leading-6`).
 const FIELD_SIZE: f32 = 15.0;
@@ -16,10 +16,6 @@ const FIELD_PAD_X: f32 = 12.0;
 const FIELD_PAD_TOP: f32 = 8.0;
 const FIELD_PAD_BOTTOM: f32 = 4.0;
 const FIELD_PAD_Y: f32 = FIELD_PAD_TOP + FIELD_PAD_BOTTOM;
-/// The text area with its padding is at least 48 high (so the field itself is at least 36).
-const FIELD_MIN: f32 = 36.0 + FIELD_PAD_Y;
-/// Grows to 12 lines, then scrolls.
-const FIELD_MAX: f32 = 12.0 * FIELD_LINE_H + FIELD_PAD_Y;
 /// Outer padding of the composer box (`p-1.5`).
 const BOX_PAD: f32 = 6.0;
 
@@ -37,7 +33,10 @@ pub struct Field<'a, S> {
 
 /// The multi-line text field of a [`panel`].
 pub fn field<S: 'static>(theme: &Theme, field: Field<'_, S>) -> El {
-    let style = TextStyle::new(FIELD_SIZE, 400.0).lh(FIELD_LINE_H);
+    let scale = theme.font_scale;
+    let size = FIELD_SIZE * scale;
+    let line_h = (FIELD_LINE_H * scale).round();
+    let style = TextStyle::new(size, 400.0).lh(line_h);
     text_input(field.value, style)
         .key(field.key.to_owned())
         .placeholder(placeholder(field.placeholder), theme.faint)
@@ -45,11 +44,13 @@ pub fn field<S: 'static>(theme: &Theme, field: Field<'_, S>) -> El {
         .caret_color(theme.accent)
         .label("Message")
         .w_full()
+        .min_w(0.0)
+        .wrap_anywhere()
         .px(FIELD_PAD_X)
         .pt(FIELD_PAD_TOP)
         .pb(FIELD_PAD_BOTTOM)
-        .min_h(FIELD_MIN)
-        .max_h(FIELD_MAX)
+        .min_h(36.0 * scale + FIELD_PAD_Y)
+        .max_h(12.0 * line_h + FIELD_PAD_Y)
         .on_edit(field.edit)
         .on_submit(field.submit)
         .on_input_change(field.changed)
@@ -96,6 +97,7 @@ pub fn panel<S: 'static>(
         .child(action);
     let mut panel = col()
         .w_full()
+        .min_w(0.0)
         .padding(BOX_PAD)
         .radius(radius::L)
         .fill(theme.panel)
@@ -201,10 +203,24 @@ pub fn stop_button<M>(theme: &Theme, stopping: bool, on_press: impl IntoPressHan
 /// Which model answers and how hard it thinks. Without `on_press` it only says so.
 pub fn model_label<M>(
     theme: &Theme,
+    model_id: Option<&str>,
     name: &str,
     effort: Option<&str>,
     on_press: Option<impl IntoPressHandler<M>>,
 ) -> El {
+    let icon = match model_id.and_then(engine_key) {
+        Some(engine) => provider_icon(theme, engine, 15.0)
+            .unwrap_or_else(|| {
+                icons::view(&icons::CHIP, 15.0, theme.muted)
+                    .role("img")
+                    .label("Native model")
+            })
+            .key(format!("model-icon-{engine}")),
+        None => icons::view(&icons::CHIP, 15.0, theme.muted)
+            .role("img")
+            .label("Native model")
+            .key("model-icon-native"),
+    };
     let mut chip = row()
         .key("model")
         .h(32.0)
@@ -213,7 +229,7 @@ pub fn model_label<M>(
         .gap(space::S)
         .radius(radius::M)
         .center_y()
-        .child(icons::view(&icons::SPARK, 15.0, theme.attention))
+        .child(icon)
         .child(
             text(name.to_owned())
                 .font(theme.text(size::UI, 500.0))

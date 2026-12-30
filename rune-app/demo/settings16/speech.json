@@ -1,0 +1,14 @@
+{
+  "engine": "parakeet",
+  "file": "/Users/demo/models/parakeet-v3.onnx",
+  "server_url": "http://127.0.0.1:8000",
+  "server_model": "whisper-1",
+  "state": "ready",
+  "can_manage": true,
+  "size_bytes": 620000000,
+  "downloaded_bytes": 620000000,
+  "disk_bytes": 620000000,
+  "can_download": false,
+  "error": null,
+  "found": []
+}

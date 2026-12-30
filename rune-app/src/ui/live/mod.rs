@@ -96,13 +96,13 @@ impl State {
     /// The chats on screen that may be read: the bot's, and a managed one in front of it.
     pub(in crate::ui) fn watched(&self) -> Vec<String> {
         let own = self.bot().filter(|b| !b.private);
-        let managed = self.managed.as_ref().filter(|id| {
+        let managed = self.managed_session_id().filter(|id| {
             let session = self.overview.store.session(id);
             session.is_some_and(|s| !s.private)
         });
         own.map(|b| b.session_id.clone())
             .into_iter()
-            .chain(managed.cloned())
+            .chain(managed.map(str::to_owned))
             .collect()
     }
 
@@ -150,6 +150,7 @@ impl State {
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
         self.load_status_bar_data();
         self.reset_process_counts();
+        self.refresh_open_app_settings();
     }
 
     fn disconnected(&mut self) {
@@ -459,7 +460,9 @@ impl State {
                 role,
                 content,
             } => {
+                let is_open = self.chat_id().as_deref() == Some(session_id.as_str());
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    let is_new = !chat.transcript.contains(&message_id);
                     let step = chat.transcript.step_mut(&message_id, &now());
                     step.role = match role.as_str() {
                         "user" => Role::User,
@@ -467,6 +470,9 @@ impl State {
                         _ => Role::Assistant,
                     };
                     step.content = content;
+                    if is_open && is_new {
+                        chat.mark_entering(&message_id);
+                    }
                     after.rebuild.insert(session_id.clone());
                 }
                 self.mark_read_if_open(&session_id);
@@ -479,10 +485,14 @@ impl State {
                 origin_title,
                 via,
             } => {
+                let is_open = self.chat_id().as_deref() == Some(session_id.as_str());
                 self.accepted(&message_id, after);
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.waiting.retain(|m| m.id != message_id);
                     if !chat.transcript.contains(&message_id) {
+                        if is_open {
+                            chat.mark_entering(&message_id);
+                        }
                         chat.transcript.merge_latest(vec![Message {
                             id: message_id,
                             role: Role::User,
@@ -673,8 +683,12 @@ impl State {
                     session.selected_model = selected_model;
                 }
             }
+            Event::SessionDeleted { session_id } => {
+                self.on_session_deleted(&session_id, true);
+                after.sessions = true;
+                after.bots |= self.bot_of(&session_id).is_some();
+            }
             Event::SessionRenamed { session_id }
-            | Event::SessionDeleted { session_id }
             | Event::SessionAttentionChanged { session_id } => {
                 after.sessions = true;
                 after.bots |= self.bot_of(&session_id).is_some();

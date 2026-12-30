@@ -41,13 +41,13 @@ fn visible_diff_waiting_in_prefetch_is_promoted_to_urgent() {
 fn second_rebuild_with_nothing_new_queues_nothing() {
     let (tx, _rx) = mpsc::channel();
     let mut state = State::new("test".into(), tx);
-    state.selected = Some("b1".into());
     state.bots.push(Bot {
         id: "b1".into(),
         session_id: "s1".into(),
         name: "Builder".into(),
         ..Default::default()
     });
+    state.select("b1");
     let chat = state.chats.entry("s1".into()).or_default();
     chat.loaded = true;
     chat.transcript.messages.push(Message {

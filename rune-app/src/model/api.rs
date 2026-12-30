@@ -463,6 +463,23 @@ impl Client {
         Ok((body, has_more))
     }
 
+    /// Sends a JSON `PUT` and returns `(status, body)`.
+    pub(crate) fn put_json(&self, path: &str, payload: &str) -> Result<(u16, String), String> {
+        let url = format!("{}{path}", self.base);
+        let mut response = self
+            .agent
+            .put(&url)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .header("content-type", "application/json")
+            .send(payload)
+            .map_err(format_ureq_error)?;
+        let status = response.status().as_u16();
+        let body = response.body_mut().read_to_string().unwrap_or_default();
+        Ok((status, body))
+    }
+
     /// Tells the daemon the person has seen this chat.
     pub fn mark_read(&self, session_id: &str) -> Result<(), String> {
         let url = format!("{}/api/sessions/{session_id}/read", self.base);

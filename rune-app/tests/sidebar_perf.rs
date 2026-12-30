@@ -131,12 +131,12 @@ fn folding_and_selecting_work_in_runtime() {
 
     rt.update(|s: &mut State, _| s.select("bot-000"));
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.selected.as_deref(), Some("bot-000"));
+    assert_eq!(rt.state.selected_bot_id(), Some("bot-000"));
     assert_eq!(rt.state.chat_id().as_deref(), Some("bot-sess-000"));
 
     rt.update(|s: &mut State, _| s.open_session("sess-001"));
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.managed.as_deref(), Some("sess-001"));
+    assert_eq!(rt.state.managed_session_id(), Some("sess-001"));
     assert_eq!(rt.state.chat_id().as_deref(), Some("sess-001"));
 }
 

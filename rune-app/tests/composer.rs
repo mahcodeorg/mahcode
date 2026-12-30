@@ -127,3 +127,56 @@ fn running_composer_breathes_without_layout_change_or_layers() {
         "running composer glow must not create layer effects"
     );
 }
+
+#[test]
+fn long_unbroken_url_wraps_inside_composer_bounds() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("composer_long_url");
+    std::fs::create_dir_all(&dir).unwrap();
+    let bots = json!([
+        {"id": "b1", "session_id": "s1", "name": "Builder", "description": "Writes code",
+         "icon": "avatar:201", "status": "idle"}
+    ]);
+    std::fs::write(dir.join("bots.json"), bots.to_string()).unwrap();
+    std::fs::write(dir.join("m_s1.json"), "[]").unwrap();
+    let source = Source::Fixtures(dir);
+    let (tx, requests) = mpsc::channel();
+    let mut state = State::new(source.name(), tx);
+    state.retry();
+    loader::serve_pending(&mut state, &requests, &source);
+    state.select("b1");
+    loader::serve_pending(&mut state, &requests, &source);
+    let mut spec = AppSpec::without_init("test_long_url", (390.0, 844.0), ui::view);
+    spec.poll = Some(ui::poll);
+    let mut rt = App::new(spec)
+        .init(move || state)
+        .headless_runtime((390.0, 844.0), Env::new(true, 1.0));
+    rt.frame(1.0 / 60.0);
+
+    let empty_box = rect(&rt, "composer-box");
+    let long_url = "mahcode://pair?v=1&relay=https%3A%2F%2Frelay.example.com%2Fv1%2Fconnect%2Fmachine-1234567890abcdef&token=supersecretlongtokenwithoutanyspaces9876543210";
+    rt.update(|s, _| s.draft.text = long_url.to_owned());
+    rt.frame(1.0 / 60.0);
+
+    let url_box = rect(&rt, "composer-box");
+    let url_field = rect(&rt, "draft");
+    assert!(
+        url_box[2] <= empty_box[2] + 0.5,
+        "composer-box must not widen for long URL: {empty_box:?} -> {url_box:?}"
+    );
+    assert!(
+        url_field[0] >= url_box[0] && url_field[0] + url_field[2] <= url_box[0] + url_box[2] + 0.5,
+        "draft field must stay inside composer-box horizontal bounds: field={url_field:?} box={url_box:?}"
+    );
+    assert!(
+        url_field[3] > rect_h_empty_min(),
+        "long unbroken URL must wrap onto multiple lines instead of overflowing horizontally: {url_field:?}"
+    );
+    assert!(
+        url_box[3] > empty_box[3] + 10.0,
+        "composer-box must grow vertically when wrapping a long URL: {empty_box:?} -> {url_box:?}"
+    );
+}
+
+fn rect_h_empty_min() -> f32 {
+    48.0
+}

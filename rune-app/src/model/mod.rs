@@ -25,6 +25,7 @@ pub mod context;
 #[cfg(test)]
 mod context_tests;
 pub mod diff;
+pub mod layout;
 pub mod mail;
 pub mod model_label;
 pub mod outbox;

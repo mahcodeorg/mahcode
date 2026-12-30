@@ -248,7 +248,7 @@ fn picking_a_chat_or_managed_session_closes_memories_page() {
     });
     h.serve();
     assert_eq!(h.rt.state.active_page, ActivePage::Chat);
-    assert_eq!(h.rt.state.managed.as_deref(), Some("managed-1"));
+    assert_eq!(h.rt.state.managed_session_id(), Some("managed-1"));
 }
 
 #[test]

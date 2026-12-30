@@ -332,7 +332,7 @@ fn preferences_opens_the_right_bot_and_escape_returns_to_its_button() {
     let open = rt.state.preferences.session.as_ref().expect("open dialog");
     assert_eq!(open.bot_id, "b2");
     // The chat on screen stays as it was.
-    assert_eq!(rt.state.selected, None);
+    assert_eq!(rt.state.selected_bot_id(), None);
 
     key(&mut rt, Key::Escape);
     assert!(rt.state.preferences.session.is_none());

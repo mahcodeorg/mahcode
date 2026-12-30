@@ -373,7 +373,7 @@ fn panel(s: &State, theme: &Theme, session_id: &str, reduced_motion: bool) -> El
         .model
         .as_deref()
         .and_then(|model| {
-            let want = overview::quota_want_for(model, false)?;
+            let want = overview::quota_want_for_model(model, false)?;
             s.overview
                 .store
                 .quota(&want)

@@ -15,6 +15,44 @@ pub(crate) enum Role {
 }
 
 impl State {
+    /// Session id of the active tab in the focused layout group, if it is a session tab.
+    pub fn focused_session_id(&self) -> Option<&str> {
+        crate::model::layout::ops::focused_session_id(self.layout.as_ref())
+    }
+
+    /// Kind of the active tab in the focused layout group, if any.
+    pub fn focused_tab_kind(&self) -> Option<crate::model::layout::TabKind> {
+        crate::model::layout::ops::focused_tab_kind(self.layout.as_ref())
+    }
+
+    /// Id of the open non-bot session (managed or standalone), if any.
+    pub fn managed_session_id(&self) -> Option<&str> {
+        let sid = self.focused_session_id()?;
+        (!self.bots.iter().any(|b| b.session_id == sid)).then_some(sid)
+    }
+
+    /// Id of the active bot, or the bot underneath an open managed session in the active group.
+    pub fn selected_bot_id(&self) -> Option<&str> {
+        let sid = self.focused_session_id()?;
+        if let Some(bot) = self.bots.iter().find(|b| b.session_id == sid) {
+            return Some(bot.id.as_str());
+        }
+        let layout = self.layout.as_ref()?;
+        let group = layout.groups.get(&layout.active_group_id)?;
+        for tab_id in &group.mru {
+            if group.active_tab_id.as_deref() == Some(tab_id.as_str()) {
+                continue;
+            }
+            if let Some(tab) = layout.tabs.get(tab_id)
+                && tab.kind == crate::model::layout::TabKind::Session
+                && let Some(bot) = self.bots.iter().find(|b| b.session_id == tab.ref_id)
+            {
+                return Some(bot.id.as_str());
+            }
+        }
+        None
+    }
+
     /// The selected bot's own session: where its draft, sending and Stop go.
     pub fn own_session_id(&self) -> Option<String> {
         self.bot().map(|b| b.session_id.clone())
@@ -22,7 +60,7 @@ impl State {
 
     /// The session whose transcript is in front.
     pub fn chat_id(&self) -> Option<String> {
-        self.managed.clone().or_else(|| self.own_session_id())
+        self.focused_session_id().map(str::to_owned)
     }
 
     pub fn running(&self, session_id: &str) -> bool {

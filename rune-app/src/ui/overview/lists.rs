@@ -5,7 +5,7 @@ use rune::{El, col, row, text as words};
 
 use super::super::State;
 use super::super::kit::{self, Head, Look, Theme, Tone, icons, size, space};
-use super::actions::{quota_want_for, shows_mcp};
+use super::actions::{quota_want_for_model, shows_mcp};
 use super::panel::head_button;
 use super::sections::{loaded, section};
 use crate::model::overview::api::Want;
@@ -93,7 +93,7 @@ pub(super) fn session_entry(
         title_color,
         detail: (!compact).then_some(detail_text.clone()),
         trailing: Some(trailing),
-        selected: s.managed.as_deref() == Some(session.id.as_str()),
+        selected: s.managed_session_id() == Some(session.id.as_str()),
         live: kit::EntryLive {
             dot: is_live && attention.is_none(),
             title: is_live,
@@ -389,7 +389,7 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<
 
 /// Only for a model whose provider has a meter.
 pub fn quota(s: &State, model: &str, theme: &Theme) -> Option<El> {
-    let want = quota_want_for(model, false)?;
+    let want = quota_want_for_model(model, false)?;
     let Want::Quota { provider, .. } = &want else {
         return None;
     };
@@ -409,7 +409,7 @@ pub fn quota(s: &State, model: &str, theme: &Theme) -> Option<El> {
         (format!("cached{}", age.unwrap_or_default()), warn)
     });
     let refresh = {
-        let want = quota_want_for(model, true)?;
+        let want = quota_want_for_model(model, true)?;
         let title = format!("Refresh {}", provider.title());
         if data.loading {
             rune::row()
@@ -437,7 +437,7 @@ pub fn quota(s: &State, model: &str, theme: &Theme) -> Option<El> {
             return kit::note(theme, "No quota figures available.", theme.faint).px(4.0);
         }
         let stale = figures.stale;
-        let mut body = col().w_full().px(4.0).gap(6.0);
+        let mut body = col().w_full().px(4.0).gap(10.0);
         if let Some(error) = figures
             .error
             .as_deref()
@@ -536,13 +536,15 @@ pub fn quota(s: &State, model: &str, theme: &Theme) -> Option<El> {
         }
         body
     });
+    let header_icon = kit::provider_icon(theme, provider.key(), 14.0)
+        .unwrap_or_else(|| icons::view(&icons::GAUGE, 14.0, theme.muted));
     let mut header = row()
         .w_full()
         .h(28.0)
         .pl(4.0)
         .gap(space::S)
         .center_y()
-        .child(icons::view(&icons::GAUGE, 14.0, theme.muted))
+        .child(header_icon)
         .child(
             words(provider.title().to_uppercase())
                 .font(theme.text(size::TINY, 650.0))
