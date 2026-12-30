@@ -205,9 +205,12 @@ impl State {
             || self.sidebar.menu.is_some()
             || self.sidebar.session_menu.is_some()
             || self.tab_ui.menu.is_some()
+            || self.tab_ui.new_menu
             || self.sidebar.options_open
             || self.sidebar.bot_dialog.is_some()
             || self.sidebar.session_dialog.is_some()
+            || self.sidebar.workspace_dialog.is_some()
+            || self.sidebar.project_dialog.is_some()
             || self.overview.deleting.is_some()
     }
 

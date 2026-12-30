@@ -1,6 +1,7 @@
-//! The empty Bots and Personal tabs with their create buttons, as `BotsSidebarView.tsx`.
+//! The empty Projects, Bots and Personal tabs with their create buttons (`BotsSidebarView.tsx`; the
+//! web has no words of its own for a server without projects).
 
-use rune::{Align, El, col, row, text};
+use rune::{Align, El, Icon, col, row, text};
 
 use super::super::State;
 use super::super::kit::{self, Look, Theme, icons, radius, size, space};
@@ -11,7 +12,7 @@ const SELECT_WIDTH: f32 = 200.0;
 /// The web's `py-10`: the note sits near the top of the list.
 const TOP_PADDING: f32 = 40.0;
 
-fn frame(theme: &Theme, title: &str, hint: &str) -> El {
+fn frame(theme: &Theme, icon: &'static Icon, title: &str, hint: &str) -> El {
     col()
         .w_full()
         .items_center()
@@ -24,7 +25,7 @@ fn frame(theme: &Theme, title: &str, hint: &str) -> El {
                 .center()
                 .radius(radius::XL)
                 .fill(theme.fg.alpha(0.06))
-                .child(icons::view(&icons::BOT, 16.0, theme.muted)),
+                .child(icons::view(icon, 16.0, theme.muted)),
         )
         .child(
             col()
@@ -48,9 +49,30 @@ fn frame(theme: &Theme, title: &str, hint: &str) -> El {
         )
 }
 
+pub fn no_projects(theme: &Theme) -> El {
+    frame(
+        theme,
+        &icons::FOLDER_PLUS,
+        "No projects yet",
+        "A project is a folder on the server where sessions and bots work.",
+    )
+    .child(kit::small_button(
+        theme,
+        "projects-empty-new",
+        Some(&icons::PLUS),
+        "Add project",
+        Look::Accent,
+        |s: &mut State| {
+            s.reset_drawer();
+            s.open_new_project(true);
+        },
+    ))
+}
+
 pub fn personal(theme: &Theme) -> El {
     frame(
         theme,
+        &icons::BOT,
         "No personal bots yet",
         "An assistant for one person, with its own folder and permissions.",
     )
@@ -83,10 +105,16 @@ fn picked(s: &State) -> Option<&Project> {
 
 pub fn bots(s: &State, theme: &Theme) -> El {
     let Some(project) = picked(s) else {
-        return frame(theme, "No bots yet", "Add a project first to create a bot.");
+        return frame(
+            theme,
+            &icons::BOT,
+            "No bots yet",
+            "Add a project first to create a bot.",
+        );
     };
     let mut out = frame(
         theme,
+        &icons::BOT,
         "No bots yet",
         "Create a bot to coordinate work inside a project.",
     );

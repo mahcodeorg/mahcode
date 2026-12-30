@@ -223,8 +223,20 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
         .iter()
         .partition(|n| n.workspace.kind == WorkspaceKind::Primary);
     let others_empty = others.is_empty() && group.workspaces.iter().all(|n| n.children.is_empty());
-    if primary.iter().any(|n| !n.sessions.is_empty()) {
+    if let Some(project) = &group.project {
+        let id = project.id.clone();
+        let add = kit::add_button(
+            theme,
+            &format!("add-session:{id}"),
+            &format!("New session in {}", group.label),
+            move |st: &mut State| st.open_draft_in_project(&id),
+        );
+        let heading = kit::section_heading(theme, "Sessions");
+        body = body.child(kit::heading_with_add(heading, add));
+    } else if primary.iter().any(|n| !n.sessions.is_empty()) {
         body = body.child(kit::section_heading(theme, "Sessions"));
+    }
+    if primary.iter().any(|n| !n.sessions.is_empty()) {
         for node in &primary {
             body = body.children(session_list(s, node, cx));
         }
@@ -264,6 +276,15 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
         body = body.child(kit::empty_line(theme, "No bots or sessions yet"));
     }
 
+    let add = group.project.as_ref().map(|project| {
+        let id = project.id.clone();
+        kit::add_button(
+            theme,
+            &format!("add-workspace:{id}"),
+            &format!("New workspace in {}", group.label),
+            move |st: &mut State| st.open_new_workspace(Some(&id)),
+        )
+    });
     let key = group.key.clone();
     kit::project_card(
         theme,
@@ -274,6 +295,7 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
             git,
             mark,
             open,
+            add,
         },
         move |st: &mut State| st.toggle_sidebar_fold(&key),
         body,

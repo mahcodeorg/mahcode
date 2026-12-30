@@ -25,6 +25,8 @@ pub struct ProjectCard<'a> {
     /// Shown on a folded card while something inside wants a look.
     pub mark: Option<RingState>,
     pub open: bool,
+    /// A button at the header's right edge.
+    pub add: Option<El>,
 }
 
 /// Rounded project card with animated fold chevron, name, faint count, and optional git branch.
@@ -41,6 +43,7 @@ pub fn project_card<M>(
         git,
         mark,
         open,
+        add,
     } = card;
     let chevron = if open {
         &icons::CHEVRON_DOWN
@@ -162,7 +165,10 @@ pub fn project_card<M>(
         // The header's hover fill stays inside the border.
         .px(1.0)
         .py(1.0)
-        .child(header)
+        .child(match add {
+            Some(add) => super::heading_with_add(header, add),
+            None => header,
+        })
         .child(
             col()
                 .key(format!("{key}-body"))

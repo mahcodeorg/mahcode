@@ -103,14 +103,21 @@ pub fn tabs(s: &State, theme: &Theme, maps: &SidebarMaps<'_>) -> El {
         }
         track = track.child(tab);
     }
-    let add = (active == Tab::Personal).then(|| {
-        kit::add_button(
+    let add = match active {
+        Tab::Personal => Some(kit::add_button(
             theme,
             "new-personal-bot",
             "New personal bot",
             |st: &mut State| st.open_new_personal_bot_dialog(),
-        )
-    });
+        )),
+        Tab::Projects => Some(kit::add_button(
+            theme,
+            "new-workspace",
+            "New workspace",
+            |st: &mut State| st.open_new_workspace(None),
+        )),
+        _ => None,
+    };
     row()
         .key("sidebar-tabs-header")
         .w_full()

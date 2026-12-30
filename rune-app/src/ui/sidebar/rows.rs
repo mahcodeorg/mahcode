@@ -652,11 +652,20 @@ pub fn worktree_row_el(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
         .iter()
         .max_by(|a, b| last_at(a).cmp(last_at(b)))
         .map(|x| x.id.clone());
-    let selected = s
-        .managed_session_id()
-        .is_some_and(|open| latest.as_deref() == Some(open))
-        && node.workspace.kind != crate::model::sidebar::types::WorkspaceKind::Primary;
-    let on_press = latest.map(|id| move |st: &mut State| st.open_listed(&id));
+    let id = node.workspace.id.clone();
+    let drafting = s
+        .new_session_target()
+        .is_some_and(|t| t.workspace_id.as_deref() == Some(id.as_str()));
+    let selected = drafting
+        || s.new_session_target().is_none()
+            && s.managed_session_id()
+                .is_some_and(|open| latest.as_deref() == Some(open))
+            && node.workspace.kind != crate::model::sidebar::types::WorkspaceKind::Primary;
+    // Without a session yet, the press starts a draft there.
+    let on_press = Some(move |st: &mut State| match &latest {
+        Some(session) => st.open_listed(session),
+        None => st.open_draft_in_workspace(&id, None),
+    });
 
     kit::worktree_row(
         cx.theme,

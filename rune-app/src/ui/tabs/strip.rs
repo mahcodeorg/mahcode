@@ -5,8 +5,8 @@ use rune::{Color, Cursor, Cx, El, col, el, row, text};
 use super::{PinnedTabDragPayload, SessionDragPayload, TabDragPayload, pinned};
 use crate::model::layout::TabKind;
 use crate::model::layout::pinned::is_tab_pinned;
-use crate::ui::State;
 use crate::ui::kit::{self, MenuAnchor, Theme, focusable, icons, radius, size};
+use crate::ui::{State, draft};
 
 pub struct StripBar {
     pub sidebar_open: bool,
@@ -135,7 +135,10 @@ pub fn view(s: &State, cx: &Cx<State>, theme: &Theme, bar: StripBar) -> El {
         })
         .unwrap_or_default();
 
-    let has_items = !pinned_tabs.is_empty() || !visible_tabs.is_empty() || session_dragging;
+    let has_items = !pinned_tabs.is_empty()
+        || !visible_tabs.is_empty()
+        || session_dragging
+        || s.new_session_target().is_some();
     if !pinned_tabs.is_empty() && !visible_tabs.is_empty() {
         list = list.child(
             el().key("tab-strip-divider")
@@ -169,6 +172,8 @@ pub fn view(s: &State, cx: &Cx<State>, theme: &Theme, bar: StripBar) -> El {
         ));
     }
 
+    list = list.children(draft::tab::tab(s, theme));
+
     if has_items {
         list = list.shrink().scroll_x();
     }
@@ -188,6 +193,7 @@ pub fn view(s: &State, cx: &Cx<State>, theme: &Theme, bar: StripBar) -> El {
         .window_drag()
         .child(fold)
         .child(list)
+        .child(draft::tab::plus(theme))
         .child(
             el().key("tab-strip-spacer")
                 .grow(1.0)
@@ -236,7 +242,8 @@ fn preview_tab_el(
         .as_ref()
         .and_then(|l| l.groups.get(group_id))
         .and_then(|g| g.active_tab_id.as_deref())
-        == Some(tab_id);
+        == Some(tab_id)
+        && s.new_session_target().is_none();
     let subtitle = (*kind == TabKind::Session)
         .then(|| pinned::session_subtitle(s, ref_id))
         .flatten();

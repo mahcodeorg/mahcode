@@ -114,7 +114,8 @@ impl State {
             return;
         };
         let model = self.session_model(&session_id);
-        let (Some(model), true, false) = (model, online, steer) else {
+        let fresh = self.take_fresh(&session_id);
+        let (Some(model), true, false) = (model, online, steer || fresh) else {
             self.dispatch(id);
             return;
         };

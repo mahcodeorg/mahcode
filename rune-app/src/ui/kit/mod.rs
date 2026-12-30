@@ -98,6 +98,6 @@ pub use toast::{Toast, ToastTone, toast, toast_layer};
 
 /// A field's placeholder, set off so that the caret of an empty field does not cover its first
 /// letter.
-fn placeholder(words: &str) -> String {
+pub(crate) fn placeholder(words: &str) -> String {
     format!("\u{2009}{words}")
 }
