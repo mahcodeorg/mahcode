@@ -119,11 +119,17 @@ fn header(s: &State, bot: &Bot, theme: &Theme, narrow: bool, place: overview::Pl
 
 /// A quiet summary line for a model switch (`MigrationBanner.tsx`).
 /// Compaction has no card here — it shows as an `activity_line` at the end of the transcript.
-fn working_card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<El> {
-    if !bot.summarizing {
+fn working_card(
+    s: &State,
+    session_id: &str,
+    summarizing: bool,
+    theme: &Theme,
+    reduced_motion: bool,
+) -> Option<El> {
+    if !summarizing {
         return None;
     }
-    let chat = s.chats.get(&bot.session_id);
+    let chat = s.chats.get(session_id);
     let progress = chat.map(|c| &c.summary_progress);
     let elapsed_ms = chat
         .and_then(|c| c.summary_started_at_ms)
@@ -175,11 +181,30 @@ fn working_card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Op
     )
 }
 
+pub(super) struct NoticeTarget<'a> {
+    pub session_id: &'a str,
+    pub name: &'a str,
+    pub summarizing: bool,
+    pub has_attention: bool,
+}
+
 /// What sits between the transcript and the composer.
-fn notices(s: &State, bot: &Bot, theme: &Theme, narrow: bool, reduced_motion: bool) -> Option<El> {
-    let chat = s.chats.get(&bot.session_id);
+pub(super) fn session_notices(
+    s: &State,
+    target: NoticeTarget<'_>,
+    theme: &Theme,
+    narrow: bool,
+    reduced_motion: bool,
+) -> Option<El> {
+    let chat = s.chats.get(target.session_id);
     let mut cards: Vec<El> = Vec::new();
-    cards.extend(working_card(s, bot, theme, reduced_motion));
+    cards.extend(working_card(
+        s,
+        target.session_id,
+        target.summarizing,
+        theme,
+        reduced_motion,
+    ));
     let answer_elsewhere = "Answer it in the mahcode web app for now.";
     match chat.and_then(|c| c.attention.as_ref()) {
         Some(Attention::Question {
@@ -191,17 +216,21 @@ fn notices(s: &State, bot: &Bot, theme: &Theme, narrow: bool, reduced_motion: bo
             options,
             answer_elsewhere,
         )),
-        Some(Attention::Permission { tool, target, .. }) => cards.push(kit::ask_card(
+        Some(Attention::Permission {
+            tool,
+            target: perm_target,
+            ..
+        }) => cards.push(kit::ask_card(
             theme,
             "Permission",
-            &format!("{tool} {target}"),
+            &format!("{tool} {perm_target}"),
             &[],
             answer_elsewhere,
         )),
-        None if bot.attention.is_some() => cards.push(kit::ask_card(
+        None if target.has_attention => cards.push(kit::ask_card(
             theme,
             "Waiting for you",
-            &format!("{} asked something.", bot.name),
+            &format!("{} asked something.", target.name),
             &[],
             answer_elsewhere,
         )),
@@ -242,6 +271,31 @@ fn notices(s: &State, bot: &Bot, theme: &Theme, narrow: bool, reduced_motion: bo
     )
 }
 
+pub(super) fn jump_to_bottom(s: &State, session_id: &str, theme: &Theme) -> Option<El> {
+    s.chats
+        .get(session_id)
+        .is_some_and(|c| !c.at_bottom && c.unseen)
+        .then(|| {
+            row()
+                .key("jump-row")
+                // Floats over the transcript's last lines.
+                .pin(Some(0.0), None, Some(0.0), Some(space::S))
+                .justify_center()
+                .child(kit::jump_button(
+                    theme,
+                    "New messages",
+                    |s: &mut State, tx: &mut Tx| s.follow(tx),
+                ))
+        })
+}
+
+pub(super) fn drop_target(el: El) -> El {
+    el.accepts_drag(|s: &State, _| s.can_attach())
+        .drop_feedback(|_: &State, _| rune::DropFeedback::copy())
+        .on_drop_hover(|s: &mut State, over, _| s.composer_dragging = over)
+        .on_drop_files(|s: &mut State, paths, _| s.attach_paths(paths))
+}
+
 pub fn view(
     s: &State,
     bot: &Bot,
@@ -250,7 +304,7 @@ pub fn view(
     place: overview::Place,
     reduced_motion: bool,
 ) -> El {
-    let mut transcript = col()
+    let transcript = col()
         .key("chat-body")
         .w_full()
         .grow(1.0)
@@ -265,24 +319,8 @@ pub fn view(
             theme,
             narrow,
             reduced_motion,
-        ));
-    if s.chats
-        .get(&bot.session_id)
-        .is_some_and(|c| !c.at_bottom && c.unseen)
-    {
-        transcript = transcript.child(
-            row()
-                .key("jump-row")
-                // Floats over the transcript's last lines.
-                .pin(Some(0.0), None, Some(0.0), Some(space::S))
-                .justify_center()
-                .child(kit::jump_button(
-                    theme,
-                    "New messages",
-                    |s: &mut State, tx: &mut Tx| s.follow(tx),
-                )),
-        );
-    }
+        ))
+        .children(jump_to_bottom(s, &bot.session_id, theme));
     // Only the chat below its header keeps clear of the floating overview card.
     let inset = s.overview.inset(place);
     let under = col()
@@ -292,20 +330,29 @@ pub fn view(
         .min_h(0.0)
         .pr(inset)
         .child(transcript)
-        .children(notices(s, bot, theme, narrow, reduced_motion))
+        .children(session_notices(
+            s,
+            NoticeTarget {
+                session_id: &bot.session_id,
+                name: &bot.name,
+                summarizing: bot.summarizing,
+                has_attention: bot.attention.is_some(),
+            },
+            theme,
+            narrow,
+            reduced_motion,
+        ))
         .children(waiting_banner::view(s, bot, theme, narrow, reduced_motion))
-        .child(composer::view(s, bot, theme, narrow).key("composer"));
-    col()
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .fill(rune::Color::TRANSPARENT)
-        .accepts_drag(|s: &State, _| s.can_attach())
-        .drop_feedback(|_: &State, _| rune::DropFeedback::copy())
-        .on_drop_hover(|s: &mut State, over, _| s.composer_dragging = over)
-        .on_drop_files(|s: &mut State, paths, _| s.attach_paths(paths))
-        .child(header(s, bot, theme, narrow, place).key("chat-head"))
-        .child(under)
+        .child(composer::view(s, composer::Target::from_bot(bot), theme, narrow).key("composer"));
+    drop_target(
+        col()
+            .w_full()
+            .h_full()
+            .min_h(0.0)
+            .fill(rune::Color::TRANSPARENT),
+    )
+    .child(header(s, bot, theme, narrow, place).key("chat-head"))
+    .child(under)
 }
 
 /// Whose transcript the body shows: a bot's chat or one of its sessions.

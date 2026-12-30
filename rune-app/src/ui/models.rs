@@ -8,25 +8,23 @@ use super::kit::{self, picker};
 use super::state::{Chat, Request, State, Switch};
 use crate::model::outbox::SendState;
 use crate::model::picker::{Catalog, base_id};
-use crate::model::types::{Bot, SwitchPreview};
+use crate::model::types::SwitchPreview;
 
-/// What the picker offers for `bot`.
-pub(super) fn picker_data<'a>(s: &'a State, bot: &'a Bot) -> picker::Data<'a> {
+/// What the picker offers for `value`.
+pub(super) fn picker_data<'a>(s: &'a State, value: Option<&'a str>) -> picker::Data<'a> {
     picker::Data {
         catalog: Catalog {
             models: &s.choices,
             favorites: s.favorites.as_deref(),
             engines: &s.engines,
         },
-        value: bot.selected_model.as_deref(),
+        value,
     }
 }
 
 fn open_data(s: &State) -> picker::Data<'_> {
-    match s.bot() {
-        Some(bot) => picker_data(s, bot),
-        None => picker::Data::default(),
-    }
+    let value = s.chat_id().and_then(|id| s.session_model_ref(&id));
+    picker_data(s, value)
 }
 
 pub(super) fn picker_host() -> picker::Host<State> {
@@ -101,8 +99,10 @@ pub(super) fn switch_card(switch: &Switch, theme: &Theme) -> El {
 
 impl State {
     pub fn open_picker(&mut self, tx: &mut Tx) {
-        // Under a managed session the bot's chat is out of reach.
-        if self.managed.is_some() {
+        let Some(id) = self.chat_id() else {
+            return;
+        };
+        if self.session_private(&id) || self.is_child_session(&id) {
             return;
         }
         // What is pinned and signed in may have changed elsewhere.
@@ -112,18 +112,34 @@ impl State {
     }
 
     /// Saves the choice at once, as the web does.
+    /// In a managed/standalone session, changes THAT session's model, never the bot's.
     pub fn change_model(&mut self, model: String) {
-        let (Some(id), None) = (self.selected.clone(), &self.managed) else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
-        let Some(bot) = self.bots.iter_mut().find(|b| b.id == id) else {
-            return;
-        };
-        if bot.selected_model.as_deref() == Some(model.as_str()) {
+        if self.is_child_session(&session_id) {
             return;
         }
-        let session_id = bot.session_id.clone();
-        let previous = bot.selected_model.replace(model.clone());
+        let previous = if self.managed.is_some() {
+            let Some(session) = self.overview.store.session_mut(&session_id) else {
+                return;
+            };
+            if session.selected_model.as_deref() == Some(model.as_str()) {
+                return;
+            }
+            session.selected_model.replace(model.clone())
+        } else {
+            let Some(id) = self.selected.clone() else {
+                return;
+            };
+            let Some(bot) = self.bots.iter_mut().find(|b| b.id == id) else {
+                return;
+            };
+            if bot.selected_model.as_deref() == Some(model.as_str()) {
+                return;
+            }
+            bot.selected_model.replace(model.clone())
+        };
         // A question about the model just left no longer applies.
         self.cancel_switch();
         self.ask(Request::SetModel {
@@ -155,6 +171,8 @@ impl State {
             (Err(error), None) => {
                 if let Some(bot) = self.bots.iter_mut().find(|b| b.session_id == session_id) {
                     bot.selected_model = previous;
+                } else if let Some(session) = self.overview.store.session_mut(session_id) {
+                    session.selected_model = previous;
                 }
                 if let Some(chat) = self.chats.get_mut(session_id) {
                     chat.failure = Some(format!("Could not change the model: {error}"));
@@ -207,16 +225,14 @@ impl State {
         self.save();
     }
 
-    /// The bot's chat, unless a managed session is in front of it.
-    fn own_chat(&mut self) -> Option<&mut Chat> {
-        let (Some(id), None) = (self.own_session_id(), &self.managed) else {
-            return None;
-        };
+    /// The open chat.
+    fn open_chat(&mut self) -> Option<&mut Chat> {
+        let id = self.chat_id()?;
         self.chats.get_mut(&id)
     }
 
     pub fn pick_strategy(&mut self, summarize: bool) {
-        if let Some(switch) = self.own_chat().and_then(|c| c.switch.as_mut())
+        if let Some(switch) = self.open_chat().and_then(|c| c.switch.as_mut())
             && !switch.submitting
         {
             switch.summarize = summarize && switch.preview.summary_available;
@@ -224,14 +240,13 @@ impl State {
     }
 
     pub fn confirm_switch(&mut self, tx: &mut Tx) {
-        let (Some(bot), None) = (self.bot(), &self.managed) else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
-        let (session_id, model) = (bot.session_id.clone(), bot.selected_model.clone());
-        let Some(model) = model else {
+        let Some(model) = self.session_model(&session_id) else {
             return;
         };
-        let Some(switch) = self.own_chat().and_then(|c| c.switch.as_mut()) else {
+        let Some(switch) = self.open_chat().and_then(|c| c.switch.as_mut()) else {
             return;
         };
         if switch.submitting {
@@ -256,7 +271,7 @@ impl State {
     /// Puts the held message back into the box.
     pub fn cancel_switch(&mut self) {
         let held = self
-            .own_chat()
+            .open_chat()
             .filter(|c| c.switch.as_ref().is_some_and(|s| !s.submitting))
             .and_then(|c| c.switch.take());
         if let Some(held) = held {
@@ -283,7 +298,7 @@ impl State {
     pub(super) fn favorites_saved(&mut self, previous: Vec<String>, result: Result<(), String>) {
         if let Err(error) = result {
             self.favorites = Some(previous);
-            if let Some(chat) = self.own_session_id().and_then(|id| self.chats.get_mut(&id)) {
+            if let Some(chat) = self.chat_id().and_then(|id| self.chats.get_mut(&id)) {
                 chat.failure = Some(format!("Could not save the favorite models: {error}"));
             }
         }

@@ -498,6 +498,45 @@ impl State {
         self.chats.get(&self.chat_id()?)
     }
 
+    pub(crate) fn session_private(&self, session_id: &str) -> bool {
+        self.bots
+            .iter()
+            .find(|b| b.session_id == session_id)
+            .map_or_else(
+                || {
+                    self.overview
+                        .store
+                        .session(session_id)
+                        .is_some_and(|s| s.private)
+                },
+                |b| b.private,
+            )
+    }
+
+    pub(crate) fn is_child_session(&self, session_id: &str) -> bool {
+        self.overview
+            .store
+            .session(session_id)
+            .is_some_and(|s| s.parent_session_id.is_some())
+    }
+
+    pub(crate) fn session_model_ref(&self, session_id: &str) -> Option<&str> {
+        self.bots
+            .iter()
+            .find(|b| b.session_id == session_id)
+            .and_then(|b| b.selected_model.as_deref())
+            .or_else(|| {
+                self.overview
+                    .store
+                    .session(session_id)
+                    .and_then(|s| s.selected_model.as_deref())
+            })
+    }
+
+    pub(crate) fn session_model(&self, session_id: &str) -> Option<String> {
+        self.session_model_ref(session_id).map(str::to_owned)
+    }
+
     pub fn retry(&mut self) {
         self.bots_error = None;
         self.ask(Request::Bots);
@@ -520,7 +559,7 @@ impl State {
             outbox: self.outbox.items.clone(),
             prefs: self.app_prefs.clone(),
         };
-        if let Some(session_id) = self.own_session_id() {
+        if let Some(session_id) = self.chat_id() {
             saved.drafts.insert(session_id, self.draft.text.clone());
         }
         saved.drafts.retain(|_, text| !text.is_empty());
@@ -617,7 +656,7 @@ impl State {
 
     /// Parks the open chat's draft and takes up `session_id`'s.
     fn swap_draft(&mut self, session_id: Option<&str>) {
-        if let Some(open) = self.own_session_id() {
+        if let Some(open) = self.chat_id() {
             self.drafts.insert(open, self.draft.text.clone());
         }
         let text = session_id.and_then(|id| self.drafts.remove(id));
@@ -633,7 +672,11 @@ impl State {
         let opened = self.selected.as_deref() != Some(bot_id);
         // The Automations page covers the chat, like a managed session does.
         let was_covered = std::mem::take(&mut self.automations.open);
-        let was_managed = self.managed.take().is_some() || was_covered;
+        let was_managed = self.managed.is_some() || was_covered;
+        if self.chat_id().as_deref() != Some(&session_id) {
+            self.swap_draft(Some(&session_id));
+        }
+        self.managed = None;
         if opened {
             self.overview.list_open = false;
             self.overview.deleting = None;
@@ -643,8 +686,11 @@ impl State {
             self.diff_ui.clear();
             self.rail.reset();
             self.composer_dragging = false;
-            self.swap_draft(Some(&session_id));
             self.selected = Some(bot_id.to_owned());
+        } else if was_managed {
+            self.picker.open = false;
+            self.rail.reset();
+            self.composer_dragging = false;
         }
         // A private chat is never asked for.
         if private {
@@ -680,22 +726,34 @@ impl State {
         }
     }
 
-    /// Opens a managed session over the bot's chat, which keeps its place underneath.
+    /// Opens a managed or standalone session over the bot's chat, which keeps its place underneath.
     pub fn open_managed(&mut self, session_id: &str) {
         let Some(private) = self.overview.store.session(session_id).map(|s| s.private) else {
             return;
         };
         self.automations.open = false;
+        let switching = self.chat_id().as_deref() != Some(session_id);
+        if switching {
+            self.swap_draft(Some(session_id));
+        }
         self.overview.list_open = false;
         self.close_process_log();
         // A panel over the chat would hide what was asked for.
         self.overview.set_open(overview::Place::Over, false);
         self.managed = Some(session_id.to_owned());
         self.rail.reset();
-        // The picker is the bot's, which is now out of reach.
         self.picker.open = false;
+        self.composer_dragging = false;
         // A private chat is never asked for.
         if !private {
+            if switching {
+                let chat = self.chats.entry(session_id.to_owned()).or_default();
+                chat.at_bottom = true;
+                chat.unseen = false;
+                self.ask(Request::Branch {
+                    session_id: session_id.to_owned(),
+                });
+            }
             self.read_chat(session_id);
             self.load_processes(session_id);
         }
@@ -704,7 +762,13 @@ impl State {
 
     /// Back to the bot.
     pub fn close_managed(&mut self) {
+        let back_to = self.own_session_id();
+        if self.chat_id() != back_to {
+            self.swap_draft(back_to.as_deref());
+        }
         self.managed = None;
+        self.picker.open = false;
+        self.composer_dragging = false;
         self.rail.reset();
         self.watch();
         self.mark_read_if_unread();

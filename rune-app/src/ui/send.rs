@@ -9,19 +9,15 @@ const OFFLINE: &str = "Not connected to mahcode";
 impl State {
     /// Sends the open chat's draft. The message stays in the outbox until the daemon has it.
     pub fn send(&mut self) {
-        // A managed session is read only, and the draft under it is the bot's.
-        if self.managed.is_some() {
-            return;
-        }
         let text = self.draft.text.trim().to_owned();
-        let Some(bot) = self.bot() else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
         let asking = self.chat().is_some_and(|c| c.switch.is_some());
-        let session_id = bot.session_id.clone();
         let has_attachments = !self.attachments_of(&session_id).is_empty();
         if (text.is_empty() && !has_attachments)
-            || bot.private
+            || self.session_private(&session_id)
+            || self.is_child_session(&session_id)
             || asking
             || self.has_preparing_attachments(&session_id)
         {
@@ -52,7 +48,7 @@ impl State {
         };
         let id = message.id.clone();
         self.outbox.items.push(message);
-        if self.own_session_id().as_deref() == Some(session_id) {
+        if self.chat_id().as_deref() == Some(session_id) {
             if self.draft.text.trim() == sent_text {
                 self.draft.clear();
             }
@@ -73,23 +69,23 @@ impl State {
     /// Sends the draft and shows the end of the chat, where it lands.
     pub fn send_and_follow(&mut self, tx: &mut rune::Tx) {
         let had_pending = self
-            .own_session_id()
+            .chat_id()
             .is_some_and(|sid| self.has_pending_send(&sid));
         let sent = self.outbox.items.len();
         self.send();
         if self.outbox.items.len() > sent {
             self.follow(tx);
         } else if !had_pending
-            && let Some(sid) = self.own_session_id()
+            && let Some(sid) = self.chat_id()
             && let Some(pending) = self.pending_send.get_mut(&sid)
         {
             pending.follow = true;
         }
     }
 
-    /// Takes the bot's chat to its end.
+    /// Takes the open chat to its end.
     pub fn follow(&mut self, tx: &mut rune::Tx) {
-        if let Some(session_id) = self.own_session_id() {
+        if let Some(session_id) = self.chat_id() {
             tx.scroll_to_bottom_instant(format!("chat-{session_id}"));
             if let Some(chat) = self.chats.get_mut(&session_id) {
                 chat.unseen = false;
@@ -106,11 +102,7 @@ impl State {
         else {
             return;
         };
-        let model = self
-            .bots
-            .iter()
-            .find(|b| b.session_id == session_id)
-            .and_then(|b| b.selected_model.clone());
+        let model = self.session_model(&session_id);
         let (Some(model), true, false) = (model, online, steer) else {
             self.dispatch(id);
             return;
@@ -157,9 +149,12 @@ impl State {
 
     /// Takes an unsent or waiting message back into the composer.
     pub fn take_back(&mut self, id: &str) {
-        let (Some(session_id), None) = (self.own_session_id(), &self.managed) else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
+        if self.is_child_session(&session_id) {
+            return;
+        }
         let mine = self.outbox.take(id).map(|m| m.text);
         let theirs = self.chats.get_mut(&session_id).and_then(|chat| {
             let at = chat.waiting.iter().position(|m| m.id == id)?;
@@ -188,9 +183,12 @@ impl State {
 
     /// Removes an unsent or waiting message without putting it back in the composer.
     pub fn remove_waiting(&mut self, id: &str) {
-        let (Some(session_id), None) = (self.own_session_id(), &self.managed) else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
+        if self.is_child_session(&session_id) {
+            return;
+        }
         let mine = self.outbox.take(id).is_some();
         let theirs = self.chats.get_mut(&session_id).is_some_and(|chat| {
             let Some(at) = chat.waiting.iter().position(|m| m.id == id) else {
@@ -213,8 +211,8 @@ impl State {
 
     /// Interrupts the running work so a waiting message is taken at once.
     pub fn force_send(&mut self, id: &str) {
-        if let (Some(session_id), Some(link), None) =
-            (self.own_session_id(), &self.link, &self.managed)
+        if let (Some(session_id), Some(link)) = (self.chat_id(), &self.link)
+            && !self.is_child_session(&session_id)
         {
             link(Command::ForceSteer {
                 session_id,
@@ -241,11 +239,14 @@ impl State {
         }
     }
 
-    /// Stops the bot's turn. A managed session has its own button in the overview.
+    /// Stops the open session's turn.
     pub fn stop(&mut self) {
-        let (Some(session_id), None) = (self.own_session_id(), &self.managed) else {
+        let Some(session_id) = self.chat_id() else {
             return;
         };
+        if self.is_child_session(&session_id) {
+            return;
+        }
         let (Some(link), true) = (&self.link, self.online) else {
             return;
         };
