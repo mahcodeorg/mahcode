@@ -46,3 +46,61 @@ fn active_build_identity_matches_feature_or_env() {
         assert_eq!(keychain_service(), DEV_KEYCHAIN_SERVICE);
     }
 }
+
+// The files and the script that package the app must not drift from the constants above.
+
+const CARGO_TOML: &str = include_str!("../../Cargo.toml");
+const ANDROID_MANIFEST: &str = include_str!("../../AndroidManifest.xml");
+
+/// The `key = "value"` of one `[table]` of the app's `Cargo.toml`.
+fn metadata_value(table: &str, key: &str) -> &'static str {
+    CARGO_TOML
+        .lines()
+        .skip_while(|line| *line != format!("[{table}]"))
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .find_map(|line| line.strip_prefix(&format!("{key} = \"")))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or_else(|| panic!("[{table}] has no {key}"))
+}
+
+#[test]
+fn bundle_metadata_carries_the_preview_identity() {
+    let table = "package.metadata.rune.bundle";
+    assert_eq!(metadata_value(table, "id"), PREVIEW_APP_ID);
+    assert_eq!(metadata_value(table, "name"), PREVIEW_DISPLAY_NAME);
+}
+
+#[test]
+fn android_manifest_carries_the_preview_identity() {
+    for needle in [
+        format!("package=\"{PREVIEW_APP_ID}\""),
+        format!("android:label=\"{PREVIEW_DISPLAY_NAME}\""),
+        format!("android:authorities=\"{PREVIEW_APP_ID}.rune.clipboard\""),
+        format!("android:authorities=\"{PREVIEW_APP_ID}.rune.share\""),
+    ] {
+        assert!(ANDROID_MANIFEST.contains(&needle), "missing {needle}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn build_script_takes_both_identities_from_this_module() {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/rune-app-build.sh");
+    for (flag, id, name) in [
+        ("--preview", PREVIEW_APP_ID, PREVIEW_DISPLAY_NAME),
+        ("--final", FINAL_APP_ID, DEV_DISPLAY_NAME),
+    ] {
+        let output = std::process::Command::new("bash")
+            .args([script, "identity", flag])
+            .output()
+            .expect("run the build script");
+        assert!(output.status.success(), "{flag}: {output:?}");
+        let printed = String::from_utf8_lossy(&output.stdout);
+        let expected = format!(
+            "id={id}\nname={name}\nversion={}\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        assert!(printed.starts_with(&expected), "{flag}: {printed}");
+    }
+}
