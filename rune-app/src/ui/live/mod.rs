@@ -353,7 +353,7 @@ impl State {
         Some(chat)
     }
 
-    fn read_sidebar(&self, want: sidebar_api::Want) {
+    pub(in crate::ui) fn read_sidebar(&self, want: sidebar_api::Want) {
         self.sidebar.ask(sidebar_worker::Command::Fetch(want));
     }
 

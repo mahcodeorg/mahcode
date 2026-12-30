@@ -27,6 +27,7 @@ pub mod composer_prepare;
 pub mod context;
 #[cfg(test)]
 mod context_tests;
+pub mod create;
 pub mod diff;
 pub mod layout;
 pub mod mail;

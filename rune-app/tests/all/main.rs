@@ -91,6 +91,16 @@ mod message_entrance;
 mod message_entrance_path;
 #[path = "../model_switch_icons.rs"]
 mod model_switch_icons;
+#[path = "../new_project_dialog.rs"]
+mod new_project_dialog;
+#[path = "../new_session_draft.rs"]
+mod new_session_draft;
+#[path = "../new_session_failures.rs"]
+mod new_session_failures;
+#[path = "../new_session_files.rs"]
+mod new_session_files;
+#[path = "../new_workspace_dialog.rs"]
+mod new_workspace_dialog;
 #[path = "../onboarding_auth.rs"]
 mod onboarding_auth;
 #[path = "../onboarding_bot.rs"]
@@ -157,6 +167,8 @@ mod servers_transport;
 mod servers_ui;
 #[path = "../session_chat.rs"]
 mod session_chat;
+#[path = "../session_entry_points.rs"]
+mod session_entry_points;
 #[path = "../session_menu.rs"]
 mod session_menu;
 #[path = "../session_reopen.rs"]

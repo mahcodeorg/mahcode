@@ -65,6 +65,36 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             ticket,
         },
         Request::Models => Reply::Models(source.models()),
+        Request::CreateProject { token, path, name } => Reply::ProjectCreated {
+            result: crate::model::create::api::create_project(source, &path, &name).map(Box::new),
+            token,
+        },
+        Request::CreateWorkspace {
+            token,
+            project_id,
+            fields,
+        } => Reply::WorkspaceCreated {
+            result: crate::model::create::api::create_workspace(source, &project_id, &fields)
+                .map(Box::new),
+            token,
+        },
+        Request::CreateSession {
+            key,
+            token,
+            target,
+            model,
+            existing,
+        } => Reply::SessionCreated {
+            result: crate::model::create::api::create_session(
+                source,
+                &target,
+                model.as_deref(),
+                existing.as_deref(),
+            )
+            .map(Box::new),
+            key,
+            token,
+        },
         Request::Favorites => Reply::Favorites(source.favorites()),
         Request::Engines => Reply::Engines(source.engines()),
         Request::SetFavorites { ids, previous } => Reply::FavoritesSet {

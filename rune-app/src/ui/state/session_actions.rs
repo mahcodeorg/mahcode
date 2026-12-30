@@ -86,6 +86,7 @@ impl State {
     /// Re-applies pending optimistic values and recently-confirmed values over a newly arrived
     /// `Want::Sessions` list, so stale list fetches cannot undo in-flight or just-confirmed edits.
     pub(in crate::ui) fn on_sessions_list_arrived(&mut self) {
+        self.keep_new_sessions();
         for sid in &self.session_actions.recent_deleted {
             self.overview.store.remove_session(sid);
         }

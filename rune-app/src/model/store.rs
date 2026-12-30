@@ -17,6 +17,9 @@ pub struct Saved {
     /// By bot id.
     pub drafts: BTreeMap<String, String>,
     pub outbox: Vec<Outgoing>,
+    /// The model last picked on this server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_model: Option<String>,
     pub prefs: AppPrefs,
 }
 
