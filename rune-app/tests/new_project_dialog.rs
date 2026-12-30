@@ -156,6 +156,21 @@ fn closed_while_running_it_adds_the_project_and_opens_nothing() {
 }
 
 #[test]
+fn a_project_listed_before_the_reply_stays_one_row() {
+    let server = Server::start();
+    server.once(CREATE, 201, made());
+    let mut w = open(&server, WIDE, true);
+    path_of(&mut w, "/srv/orchard");
+    w.click("new-project-submit");
+    w.update(|s| {
+        let early: Project = serde_json::from_value(made()).unwrap();
+        s.sidebar.store.projects.push(early);
+    });
+    w.serve();
+    assert!(listed(&w, "p9") <= 1);
+}
+
+#[test]
 fn a_reply_after_the_server_was_left_changes_nothing() {
     let server = Server::start();
     server.once(CREATE, 201, made());

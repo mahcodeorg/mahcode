@@ -4,6 +4,7 @@
 mod create_support;
 
 use create_support::*;
+use mahcode_app::model::sidebar::types::WorkspaceKind;
 use mahcode_app::ui::ActivePage;
 use rune::Key;
 use serde_json::json;
@@ -88,6 +89,29 @@ fn a_refusal_keeps_what_was_typed_and_says_why() {
     // The dialog fades out.
     w.settle();
     assert!(!w.shows("new-workspace-dialog"));
+}
+
+#[test]
+fn a_workspace_listed_before_the_reply_stays_one_row() {
+    let server = Server::start();
+    server.once(CREATE, 202, made());
+    let mut w = open(&server, WIDE);
+    w.click("new-workspace-submit");
+    w.update(|s| {
+        let early = workspace("w3", "calm-otter", WorkspaceKind::Managed);
+        let list = s
+            .sidebar
+            .store
+            .workspaces
+            .entry("p1".to_owned())
+            .or_default();
+        list.push(early);
+    });
+    let request = w.rx.try_recv().expect("the request");
+    let reply = mahcode_app::loader::fetch(&w.source, request).expect("reply");
+    w.update(|s| s.apply(reply));
+    let listed = w.rt.state.sidebar.store.workspaces_for("p1");
+    assert_eq!(listed.iter().filter(|x| x.id == "w3").count(), 1);
 }
 
 #[test]
