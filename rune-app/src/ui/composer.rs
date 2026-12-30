@@ -83,6 +83,7 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
         },
     )
     .return_inserts_newline(!s.app_prefs.send_on_enter)
+    .role("combobox")
     .on_input_key(composer_menu::on_composer_key)
     .on_input_paste(|s: &mut State, content, tx| s.paste_attachments(content, tx));
     let strip = composer_attachments::strip_view(s, target.session_id, theme);
@@ -115,7 +116,12 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     let mut panel = kit::panel(
         theme,
         s.composer_focused,
-        |s: &mut State, focused, _| s.composer_focused = focused,
+        |s: &mut State, focused, tx| {
+            s.composer_focused = focused;
+            if !focused {
+                composer_menu::dismiss_open(s, tx);
+            }
+        },
         body,
         leading,
         action,

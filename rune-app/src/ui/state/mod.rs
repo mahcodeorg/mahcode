@@ -212,6 +212,7 @@ pub enum Request {
         request: crate::model::layout::PutLayoutRequest,
     },
     Save(Saved),
+    SaveHistory(crate::model::prompt_history::HistoryStore),
 }
 
 /// What came back.

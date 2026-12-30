@@ -34,4 +34,15 @@ impl State {
         }
         self.ask(Request::Save(self.saved_snapshot()));
     }
+
+    pub fn restore_history(&mut self, history: crate::model::prompt_history::HistoryStore) {
+        self.composer_menu.prompt_history = history;
+    }
+
+    pub(in crate::ui) fn save_history(&self) {
+        if !self.persists {
+            return;
+        }
+        self.ask(Request::SaveHistory(self.composer_menu.prompt_history.clone()));
+    }
 }

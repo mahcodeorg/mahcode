@@ -1,5 +1,8 @@
+use std::sync::atomic::AtomicBool;
+
 use super::prompt_history::{
-    HistoryNavState, MAX_HISTORY, can_step_history_down, can_step_history_up, push_prompt_history,
+    HistoryNavState, HistoryStore, MAX_CHATS, MAX_HISTORY, can_step_history_down,
+    can_step_history_up, history_path, load_file, push_prompt_history, save_unless,
     step_history_down, step_history_up,
 };
 
@@ -69,4 +72,34 @@ fn caret_checks_respect_start_and_end_positions() {
     assert!(can_step_history_down(s, s.len(), s.len(), &active));
     assert!(can_step_history_down(s, 0, 0, &active));
     assert!(!can_step_history_down(s, 3, 3, &active));
+}
+
+#[test]
+fn history_store_persists_evicts_lru_and_handles_missing_or_broken_files() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../.tmp/history_store_test");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let saved = dir.join("127-0-0-1-4040.json");
+    let path = history_path(&saved);
+    assert!(path.ends_with("127-0-0-1-4040.history.json"));
+
+    // Missing file -> empty
+    assert_eq!(load_file(&path), HistoryStore::default());
+
+    // Broken file -> empty
+    std::fs::write(&path, "{not valid json").unwrap();
+    assert_eq!(load_file(&path), HistoryStore::default());
+
+    let mut store = HistoryStore::default();
+    for i in 0..=MAX_CHATS {
+        store.push(&format!("chat-{i}"), &format!("prompt-{i}"));
+    }
+    assert_eq!(store.chats.len(), MAX_CHATS);
+    assert!(store.get("chat-0").is_none());
+    assert_eq!(store.get(&format!("chat-{MAX_CHATS}")), Some(&["prompt-200".to_owned()][..]));
+
+    save_unless(&path, &store, &AtomicBool::new(false)).unwrap();
+    let loaded = load_file(&path);
+    assert_eq!(loaded, store);
 }

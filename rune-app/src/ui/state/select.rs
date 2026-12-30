@@ -254,6 +254,9 @@ impl State {
     /// park its draft again.
     pub(in crate::ui) fn forget_session(&mut self, session_id: &str) {
         self.drafts.remove(session_id);
+        if self.composer_menu.prompt_history.remove(session_id) {
+            self.save_history();
+        }
         self.pending_send.remove(session_id);
         self.outbox.items.retain(|m| m.session_id != session_id);
         if let Some(entry) = self.attachments.remove(session_id) {

@@ -192,6 +192,9 @@ impl State {
                             self.deselect();
                         }
                         self.drafts.remove(&session_id);
+                        if self.composer_menu.prompt_history.remove(&session_id) {
+                            self.save_history();
+                        }
                         self.finalize_session_delete(&session_id);
                     }
                     self.bots.retain(|b| b.id != bot_id);

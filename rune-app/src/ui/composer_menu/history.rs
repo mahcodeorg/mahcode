@@ -4,18 +4,13 @@ use rune::{Key, KeyEvent, TextEdit};
 
 use super::super::State;
 use crate::model::prompt_history::{
-    HistoryNavState, can_step_history_down, can_step_history_up, push_prompt_history,
-    step_history_down, step_history_up,
+    HistoryNavState, can_step_history_down, can_step_history_up, step_history_down, step_history_up,
 };
 
 pub fn push(s: &mut State, chat_key: &str, prompt: &str) {
-    let entry = s
-        .composer_menu
-        .prompt_history
-        .entry(chat_key.to_owned())
-        .or_default();
-    push_prompt_history(entry, prompt);
+    s.composer_menu.prompt_history.push(chat_key, prompt);
     s.composer_menu.history_nav = HistoryNavState::default();
+    s.save_history();
 }
 
 pub fn reset_nav(s: &mut State) {

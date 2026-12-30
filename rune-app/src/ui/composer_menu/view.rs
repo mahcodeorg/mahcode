@@ -20,9 +20,12 @@ pub fn view(
 ) -> Option<El> {
     let (list_label, rows, footer_hint) = if commands::is_open(s) {
         let (matches, selected) = commands::matches_and_selected(s);
+        let query = crate::model::commands::suggestion_query(&s.draft.text)
+            .unwrap_or("")
+            .to_owned();
         (
             "Slash commands",
-            slash_rows(theme, &matches, selected),
+            slash_rows(theme, &matches, selected, &query, narrow),
             (!narrow).then_some("↑↓ navigate · Tab complete · Enter run · Esc close"),
         )
     } else if mentions::is_open(s) {
@@ -92,10 +95,20 @@ pub fn view(
         );
     }
 
-    Some(surface.anchored_fit(composer::BOX, Side::Top, Align::Start, space::S))
+    Some(
+        surface
+            .preserve_focus_on_press(true)
+            .anchored_fit(composer::BOX, Side::Top, Align::Start, space::S),
+    )
 }
 
-fn slash_rows(theme: &Theme, matches: &[&'static CommandSuggestion], selected: usize) -> Vec<El> {
+fn slash_rows(
+    theme: &Theme,
+    matches: &[&'static CommandSuggestion],
+    selected: usize,
+    query: &str,
+    narrow: bool,
+) -> Vec<El> {
     if matches.is_empty() {
         return vec![empty_row(theme, "No matching command")];
     }
@@ -119,6 +132,7 @@ fn slash_rows(theme: &Theme, matches: &[&'static CommandSuggestion], selected: u
             if suggestion.prefill_on_enter {
                 cmd_row = cmd_row.child(text(" on|off").font(theme.mono(13.0)).color(theme.faint));
             }
+            let query_owned = query.to_owned();
             let mut line = row()
                 .key(commands::slash_row_key(suggestion.command))
                 .w_full()
@@ -129,17 +143,22 @@ fn slash_rows(theme: &Theme, matches: &[&'static CommandSuggestion], selected: u
                 .radius(radius::M)
                 .center_y()
                 .fill(bg)
-                .hover_fill(if is_selected {
-                    theme.accent.alpha(0.12)
-                } else {
-                    theme.raised
-                })
                 .role("option")
                 .a11y_selected(is_selected)
+                .preserve_focus_on_press(true)
                 .label(format!(
                     "{} — {}",
                     suggestion.command, suggestion.description
                 ))
+                .on_pointer_move(move |s: &mut State, p| {
+                    let pos = [p.x, p.y];
+                    if s.composer_menu.last_pointer == Some(pos) {
+                        return;
+                    }
+                    s.composer_menu.last_pointer = Some(pos);
+                    s.composer_menu.slash_selection.query = Some(query_owned.clone());
+                    s.composer_menu.slash_selection.index = idx;
+                })
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     commands::accept_suggestion(s, suggestion, tx);
                 })
@@ -152,7 +171,7 @@ fn slash_rows(theme: &Theme, matches: &[&'static CommandSuggestion], selected: u
                         .grow(1.0)
                         .min_w(0.0),
                 );
-            if !suggestion.aliases.is_empty() {
+            if !narrow && !suggestion.aliases.is_empty() {
                 line = line.child(
                     text(suggestion.aliases.join(" "))
                         .font(theme.mono(11.0))
@@ -239,7 +258,7 @@ fn mention_rows(
 
         let is_selected = idx == selected;
         let icon = match item.kind {
-            MentionKind::Skill => &icons::SPARK,
+            MentionKind::Skill => &icons::SPARKLES,
             MentionKind::Agent => &icons::BOT,
             MentionKind::Dir => &icons::FOLDER,
             MentionKind::File => &icons::FILE_TEXT,
@@ -255,6 +274,7 @@ fn mention_rows(
             Color::TRANSPARENT
         };
 
+        let sel_key = format!("{}:{}", mention.start, mention.query);
         let mut row_el = row()
             .key(mentions::mention_row_key(item))
             .w_full()
@@ -265,13 +285,18 @@ fn mention_rows(
             .radius(radius::M)
             .center_y()
             .fill(bg)
-            .hover_fill(if is_selected {
-                theme.accent.alpha(0.12)
-            } else {
-                theme.raised
-            })
             .role("option")
             .a11y_selected(is_selected)
+            .preserve_focus_on_press(true)
+            .on_pointer_move(move |s: &mut State, p| {
+                let pos = [p.x, p.y];
+                if s.composer_menu.last_pointer == Some(pos) {
+                    return;
+                }
+                s.composer_menu.last_pointer = Some(pos);
+                s.composer_menu.mentions.selection_key = sel_key.clone();
+                s.composer_menu.mentions.selection_index = idx;
+            })
             .label(if item.description.is_empty() {
                 item.name.clone()
             } else {

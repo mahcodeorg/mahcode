@@ -9,12 +9,10 @@ pub mod view;
 pub use mentions::poll;
 pub use view::view;
 
-use std::collections::HashMap;
-
 use rune::{KeyEvent, Tx};
 
 use crate::model::commands::SlashSelection;
-use crate::model::prompt_history::HistoryNavState;
+use crate::model::prompt_history::{HistoryNavState, HistoryStore};
 
 /// Key of the scrollable list inside the composer menu (for `scroll_into_view_in`).
 pub const LIST_KEY: &str = "composer-menu-list";
@@ -27,8 +25,9 @@ pub struct ComposerMenuState {
     pub slash_dismissed: bool,
     pub slash_last_query: Option<String>,
     pub mentions: mentions::MentionState,
-    pub prompt_history: HashMap<String, Vec<String>>,
+    pub prompt_history: HistoryStore,
     pub history_nav: HistoryNavState,
+    pub last_pointer: Option<[f32; 2]>,
 }
 
 impl ComposerMenuState {
@@ -39,21 +38,34 @@ impl ComposerMenuState {
         self.slash_last_query = None;
         self.mentions.reset();
         self.history_nav = HistoryNavState::default();
+        self.last_pointer = None;
     }
 
     /// Drops all per-server state including in-memory prompt history.
     pub fn reset_for_server(&mut self) {
         self.close_for_chat_switch();
-        self.prompt_history.clear();
+        self.prompt_history = HistoryStore::default();
     }
 
     pub fn on_draft_changed(&mut self, text: &str) {
         let query = crate::model::commands::suggestion_query(text).map(str::to_owned);
-        if query != self.slash_last_query {
+        if query.is_none() {
             self.slash_dismissed = false;
-            self.slash_last_query = query;
         }
+        self.slash_last_query = query;
     }
+}
+
+/// Dismisses whichever menu is currently open (click outside), without clearing the text.
+pub fn dismiss_open(s: &mut super::State, _tx: &mut Tx) {
+    if commands::is_open(s) {
+        s.composer_menu.slash_dismissed = true;
+    } else if mentions::is_open(s)
+        && let Some((_, _, mention)) = mentions::active_tokens(s)
+    {
+        s.composer_menu.mentions.dismissed_at = Some(mention.start);
+    }
+    s.composer_menu.last_pointer = None;
 }
 
 /// Syncs menu state (e.g. mention catalog/file search) after a draft edit.

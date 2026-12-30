@@ -27,7 +27,10 @@ pub fn is_open(s: &State) -> bool {
     let Some(sid) = s.chat_id() else {
         return false;
     };
-    if s.session_private(&sid) || s.input_blocked(&sid) || s.session_role(&sid) == Some(Role::Child)
+    if s.session_private(&sid)
+        || s.input_blocked(&sid)
+        || s.session_role(&sid) == Some(Role::Child)
+        || !s.attachments_of(&sid).is_empty()
     {
         return false;
     }
