@@ -1,0 +1,22 @@
+#!/bin/sh
+# Captures Rune app screenshots for phone overview sheet & telemetry (phone 390x844 + desktop 1280x800, dark + light).
+# Usage: sh rune-app/demo/phone-telemetry/shots.sh [out-dir]
+set -eu
+OUT=$(cd "${1:-.tmp/phone-telemetry}" && pwd)
+DIR=demo/phone-telemetry
+F=$DIR/fixtures
+APP=${MAHCODE_APP:-/Users/varg/Workspace/bash/mahcode/rune-app/target/debug/mahcode-app}
+
+mkdir -p "$OUT/app-state/home"
+export XDG_STATE_HOME="$OUT/app-state" HOME="$OUT/app-state/home"
+cd rune-app
+
+for theme in dark light; do
+  # Phone 390x844: bot chat, session, overview sheet open, telemetry sheet open
+  $APP --fixtures "$F" --bot Gardener --rune-size 390x844 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-phone-bot-$theme.png"
+  $APP --fixtures "$F" --open-session s-demo --rune-size 390x844 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-phone-session-$theme.png"
+  $APP --fixtures "$F" --bot Gardener --rune-script "$DIR/open-overview.json" --rune-size 390x844 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-phone-overview-$theme.png"
+  $APP --fixtures "$F" --bot Gardener --rune-script "$DIR/open-telemetry.json" --rune-size 390x844 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-phone-telemetry-$theme.png"
+  # Desktop 1280x800: ring + telemetry popover
+  $APP --fixtures "$F" --bot Gardener --rune-script "$DIR/open-telemetry.json" --rune-size 1280x800 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$OUT/app-desktop-telemetry-$theme.png"
+done

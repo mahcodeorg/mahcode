@@ -1,0 +1,9 @@
+[
+  {
+    "id": "anthropic/claude-sonnet-4",
+    "name": "Claude Sonnet 4",
+    "provider": "anthropic",
+    "context_window": 200000,
+    "is_default": true
+  }
+]
