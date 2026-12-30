@@ -77,6 +77,8 @@ mod memories_page_review;
 mod message_entrance;
 #[path = "../model_switch_icons.rs"]
 mod model_switch_icons;
+#[path = "../onboarding_rules.rs"]
+mod onboarding_rules;
 #[path = "../overview.rs"]
 mod overview;
 #[path = "../overview_compact.rs"]

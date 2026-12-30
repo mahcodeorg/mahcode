@@ -33,7 +33,7 @@ pub(super) fn read_only() -> Refusal {
     Refusal::unreached("Saved responses are read only.".to_owned())
 }
 
-pub(super) fn parse_refusal(status: u16, body: &str) -> Refusal {
+pub(crate) fn parse_refusal(status: u16, body: &str) -> Refusal {
     let value: Value = serde_json::from_str(body).unwrap_or_default();
     let code = value
         .get("error")
@@ -136,7 +136,7 @@ pub(super) fn request_json(
     Ok((status, text))
 }
 
-pub(super) fn call_json<T: DeserializeOwned>(
+pub(crate) fn call_json<T: DeserializeOwned>(
     client: &Client,
     method: &str,
     path: &str,
@@ -151,7 +151,7 @@ pub(super) fn call_json<T: DeserializeOwned>(
     parse_json(&text, what)
 }
 
-pub(super) fn fixture_read<T: DeserializeOwned>(
+pub(crate) fn fixture_read<T: DeserializeOwned>(
     dir: &Path,
     name: &str,
     empty: &str,
@@ -164,7 +164,7 @@ pub(super) fn fixture_read<T: DeserializeOwned>(
     parse_json(&body, name)
 }
 
-pub(super) fn daemon(source: &Source) -> Result<&Client, Refusal> {
+pub(crate) fn daemon(source: &Source) -> Result<&Client, Refusal> {
     match source {
         Source::Daemon(client) => Ok(client),
         Source::Fixtures(_) => Err(read_only()),

@@ -28,6 +28,7 @@ pub mod diff;
 pub mod layout;
 pub mod mail;
 pub mod model_label;
+pub mod onboarding;
 pub mod outbox;
 pub mod overview;
 pub mod picker;
