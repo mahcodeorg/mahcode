@@ -17,6 +17,8 @@ pub struct QuietLine<'a> {
     pub status_label: &'a str,
     pub open: bool,
     pub reduced_motion: bool,
+    /// A button after the line that shows while the line is hovered, such as "Copy command".
+    pub action: Option<El>,
     /// Optional trailing element rendered before the chevron (e.g. a process chip).
     pub trailing: Option<El>,
     /// Extra spoken words for `trailing`, included in the row's accessible label.
@@ -110,14 +112,16 @@ impl QuietLine<'_> {
         } else {
             icons::view(&icons::CHEVRON_RIGHT, 14.0, theme.faint).group_opacity(0.0, 1.0)
         };
-        let line_row = if let Some(trailing) = self.trailing {
+        let line_row = if self.action.is_some() || self.trailing.is_some() {
             // Keep interactive trailing chips as siblings so buttons never nest inside buttons.
             row()
                 .w_full()
                 .gap(4.0)
                 .center_y()
+                .hover_group()
                 .child(head)
-                .child(trailing)
+                .children(self.action)
+                .children(self.trailing)
                 .child(chevron_el)
         } else {
             head.child(chevron_el)

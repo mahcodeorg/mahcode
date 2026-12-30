@@ -9,6 +9,7 @@ mod card;
 mod choice;
 mod composer;
 mod controls;
+mod copy_button;
 mod dialog;
 pub mod diff;
 mod disclosure;
@@ -52,14 +53,15 @@ pub use controls::{
     Select, SelectOption, TextArea, TextField, TextFieldCb, checkbox_row, select, select_menu,
     switch, text_area, text_field, text_field_cb,
 };
+pub use copy_button::{Copy, CopyLook, copy_button};
 pub use dialog::{Confirm, Dialog, confirm, dialog, dialog_tx, sheet_dialog_tx};
-pub use disclosure::{Disclosure, code_block};
+pub use disclosure::{Disclosure, code_block, code_block_with};
 pub use dropdown::dropdown;
 pub use fold::{divider, fold_line, meta_line, progress};
 pub use format::{WAITING_FOR_SLOT, format_duration, retry_text};
 pub use items::{Meter, Profile, Schedule, meter, meter_compact, profile, schedule, title_bar};
 pub use list::{Row, key_hint, list_row, section_title};
-pub use markdown::{Prose, markdown, markdown_with_images};
+pub use markdown::{Prose, alt_text, markdown, markdown_decorated, markdown_with_images};
 pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
 pub use motion::{
     CONDENSE_FINISH_SECS, CONDENSE_READ_SECS, CONDENSE_THINK_SECS, CONDENSE_WAIT_SECS,

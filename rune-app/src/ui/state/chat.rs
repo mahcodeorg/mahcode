@@ -8,6 +8,7 @@ use crate::model::outbox::{Outbox, Outgoing, SendState};
 use crate::model::overview::store::Store;
 use crate::model::rail::{self, RailTurn};
 use crate::model::rows::{self, Delivery, Row};
+use crate::model::steps::Steps;
 use crate::model::transcript::Transcript;
 use crate::model::types::{AccessRequest, Bot};
 use crate::model::wire::WaitingMessage;
@@ -77,6 +78,8 @@ pub struct Chat {
     pub activity_details_open_for: Vec<String>,
     /// Message id whose streamed thinking/content lengths are tracked below.
     pub streaming_message_id: Option<String>,
+    /// Which step is arriving and how long the seen ones took.
+    pub steps: Steps,
     /// Byte/char length of the current step's streamed thinking text.
     pub streaming_thinking_len: usize,
     /// Byte/char length of the current step's streamed content text.
@@ -145,6 +148,7 @@ impl Default for Chat {
             activity_retry: None,
             activity_details_open_for: Vec::new(),
             streaming_message_id: None,
+            steps: Steps::default(),
             streaming_thinking_len: 0,
             streaming_content_len: 0,
             branch: None,
@@ -310,6 +314,7 @@ impl Chat {
             access: &self.access,
             delivery: &delivery,
             waiting: &waiting,
+            steps: &self.steps,
         };
         self.rows = rows::rows(&self.transcript.messages, &context, time::day_key);
         self.rail = rail::turns(&self.rows);

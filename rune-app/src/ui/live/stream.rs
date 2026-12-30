@@ -24,6 +24,9 @@ impl State {
                         chat.streaming_content_len = 0;
                     }
                     chat.streaming_content_len += delta.encode_utf16().count();
+                    if !delta.is_empty() {
+                        chat.steps.heard(&message_id, now_ms, false);
+                    }
                     if !delta.is_empty()
                         && !matches!(
                             chat.phase,
@@ -67,6 +70,7 @@ impl State {
                         chat.streaming_content_len = 0;
                     }
                     chat.streaming_thinking_len += delta.encode_utf16().count();
+                    chat.steps.heard(&message_id, now_ms, true);
                     if !matches!(
                         chat.phase,
                         Some(crate::model::activity::StreamPhase::Thinking { .. })
@@ -98,6 +102,7 @@ impl State {
                     chat.last_event_at_ms = Some(now_ms);
                     chat.activity_retry = None;
                     chat.phase = None;
+                    chat.steps.heard(&message_id, now_ms, false);
                     chat.streaming_message_id = None;
                     chat.streaming_thinking_len = 0;
                     chat.streaming_content_len = 0;

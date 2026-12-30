@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::cards::{self, Mailbox, QuotaLimit, WorkerReport};
 use super::mail::{self, Peer, SentState};
+use super::steps::Steps;
 use super::tool_label;
 use super::types::{AccessRequest, Bot, Message, Role, ToolCall};
 
@@ -30,6 +31,8 @@ pub struct Context<'a> {
     /// Messages sent into the running turn that it has not picked up: they close the
     /// transcript without starting a turn.
     pub waiting: &'a [Message],
+    /// What the live stream said about the answers' steps.
+    pub steps: &'a Steps,
 }
 
 /// Where a message stands until the daemon has it in the chat.
@@ -117,9 +120,16 @@ pub enum RowKind {
     Quota(QuotaLimit),
     Reply {
         text: String,
+        /// Still arriving.
+        streaming: bool,
+        duration_ms: Option<i64>,
     },
     Thinking {
         text: String,
+        /// Still going on.
+        active: bool,
+        /// How long the step it belongs to took, when that was seen.
+        duration_ms: Option<i64>,
     },
     Tool {
         call: ToolCall,
@@ -228,7 +238,14 @@ fn turn(
     let mut answer = None;
     let mut notices = Vec::new();
     let mut calls = Vec::new();
+    // A step is still arriving only while it is the newest one of the running turn.
+    let newest = body
+        .iter()
+        .rfind(|m| m.role == Role::Assistant)
+        .map(|m| m.id.as_str());
     for m in body {
+        let live = running && newest == Some(m.id.as_str());
+        let duration_ms = ctx.steps.duration_ms(&m.id);
         match m.role {
             Role::System => {
                 if let Some(kind) = system_row(&m.content) {
@@ -240,6 +257,8 @@ fn turn(
                 if !thinking.is_empty() {
                     let kind = RowKind::Thinking {
                         text: thinking.to_owned(),
+                        active: live && ctx.steps.is_thinking(&m.id),
+                        duration_ms,
                     };
                     steps.push(item(m, ":think", kind));
                 }
@@ -249,6 +268,8 @@ fn turn(
                         Some(limit) => RowKind::Quota(limit),
                         None => RowKind::Reply {
                             text: text.to_owned(),
+                            streaming: live && ctx.steps.open() == Some(m.id.as_str()),
+                            duration_ms,
                         },
                     };
                     let said = item(m, "", kind);

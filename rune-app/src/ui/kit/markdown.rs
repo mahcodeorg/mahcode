@@ -34,11 +34,14 @@ fn image(border: Color, ink: Color, style: TextStyle, alt: &str) -> El {
 }
 
 pub fn markdown<S: 'static>(theme: &Theme, key: &str, source: &str, prose: Prose) -> El {
+    markdown_with_images::<S>(theme, key, source, prose, alt_text(theme))
+}
+
+/// What a picture becomes where none is loaded.
+pub fn alt_text(theme: &Theme) -> impl Fn(&str, &str) -> Option<El> + use<> + 'static {
     let (border, ink) = (theme.border, theme.faint);
     let caption = theme.text(size::SMALL, 400.0);
-    markdown_with_images::<S>(theme, key, source, prose, move |_, alt| {
-        Some(image(border, ink, caption, alt))
-    })
+    move |_, alt| Some(image(border, ink, caption, alt))
 }
 
 pub fn markdown_with_images<S: 'static>(
@@ -47,6 +50,18 @@ pub fn markdown_with_images<S: 'static>(
     source: &str,
     prose: Prose,
     image_fn: impl Fn(&str, &str) -> Option<El> + 'static,
+) -> El {
+    markdown_decorated::<S>(theme, key, source, prose, image_fn, |document| document)
+}
+
+/// [`markdown_with_images`] with a last say on the document, such as buttons on its code blocks.
+pub fn markdown_decorated<S: 'static>(
+    theme: &Theme,
+    key: &str,
+    source: &str,
+    prose: Prose,
+    image_fn: impl Fn(&str, &str) -> Option<El> + 'static,
+    decorate: impl FnOnce(Markdown) -> Markdown,
 ) -> El {
     let style = if prose.card {
         &theme.card_markdown
@@ -66,7 +81,7 @@ pub fn markdown_with_images<S: 'static>(
                 let _ = tx.open_url(url);
             }
         });
-    let body = document
+    let body = decorate(document)
         .render(style)
         .key(format!("md-{key}"))
         // Join the transcript's outer selection group so drags cross messages.

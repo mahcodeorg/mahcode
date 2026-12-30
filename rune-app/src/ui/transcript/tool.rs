@@ -1,12 +1,11 @@
 //! A tool call's row, and what it shows when opened.
 
-use rune::{El, Icon, col};
-use serde_json::Value;
-
+use crate::model::activity_args::{command_of_value, pretty_json};
 use crate::model::tool_label::{ToolLineIcon, tool_line_label};
 use crate::model::types::ToolCall;
-use crate::ui::State;
 use crate::ui::kit::{self, QuietLine, Theme, icons, space};
+use crate::ui::{State, copy};
+use rune::{El, Icon, col};
 
 /// Most of a tool's input or output an opened card draws.
 const BLOCK_LINES: usize = 40;
@@ -40,36 +39,40 @@ fn tool_icon(kind: ToolLineIcon) -> &'static Icon {
     }
 }
 
-/// A tool call's input as readable text: the command alone, or one `name: value` per argument.
-fn input_text(arguments: &Value) -> String {
-    let parsed = match arguments {
-        Value::String(s) => serde_json::from_str::<Value>(s)
-            .ok()
-            .filter(Value::is_object),
-        _ => None,
-    };
-    match parsed.as_ref().unwrap_or(arguments) {
-        Value::Object(map) => {
-            if map.len() == 1
-                && let Some(Value::String(only)) = map.values().next()
-            {
-                return only.clone();
-            }
-            map.iter()
-                .map(|(k, v)| match v {
-                    Value::String(s) => format!("{k}: {s}"),
-                    other => format!("{k}: {other}"),
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        }
-        Value::String(s) => s.clone(),
-        Value::Null => String::new(),
-        other => other.to_string(),
+/// One labelled block of an opened call, with the button that copies it whole.
+struct Section<'a> {
+    s: &'a State,
+    theme: &'a Theme,
+    key: &'a str,
+    narrow: bool,
+}
+
+impl Section<'_> {
+    /// `part` tells the block's button from its neighbour's; `value` is what it copies, and no
+    /// button is drawn without one.
+    fn draw(
+        &self,
+        part: &str,
+        label: &str,
+        body: &str,
+        color: rune::Color,
+        value: Option<String>,
+    ) -> El {
+        let button = value.map(|value| {
+            copy::button(
+                self.s,
+                self.theme,
+                &format!("copy-{part}-{}", self.key),
+                &format!("Copy {}", label.to_lowercase()),
+                self.narrow,
+                move |_| value.clone(),
+            )
+        });
+        block(self.theme, label, body, color, button)
     }
 }
 
-fn block(theme: &Theme, label: &str, body: &str, color: rune::Color) -> El {
+fn block(theme: &Theme, label: &str, body: &str, color: rune::Color, action: Option<El>) -> El {
     let (shown, cut) = fold(body, BLOCK_LINES, BLOCK_CHARS);
     let total = body.lines().count();
     let label = if cut && total > BLOCK_LINES {
@@ -77,7 +80,7 @@ fn block(theme: &Theme, label: &str, body: &str, color: rune::Color) -> El {
     } else {
         label.to_owned()
     };
-    kit::code_block(theme, &label, &shown, color)
+    kit::code_block_with(theme, &label, &shown, color, action)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -108,6 +111,7 @@ pub fn view(
         Some((sid, pid))
     });
     let base = quiet_row(
+        s,
         theme,
         key,
         call,
@@ -143,6 +147,7 @@ pub fn view(
 /// Renders one non-diff tool call as a quiet line (shared with `tool_group`).
 #[allow(clippy::too_many_arguments)]
 pub fn quiet_row(
+    s: &State,
     theme: &Theme,
     key: &str,
     call: &ToolCall,
@@ -164,25 +169,65 @@ pub fn quiet_row(
         "No result"
     };
     let line = tool_line_label(call, running);
+    let command = command_of_value(&call.tool_name, &call.arguments);
     let details = open.then(|| {
+        let section = Section {
+            s,
+            theme,
+            key,
+            narrow,
+        };
         let mut details = col().w_full().gap(space::M);
-        let input = input_text(&call.arguments);
-        if !input.is_empty() {
-            details = details.child(block(theme, "Input", &input, theme.chat_fg));
+        if let Some(command) = &command {
+            details = details.child(section.draw(
+                "cmd",
+                "Command",
+                &format!("$ {command}"),
+                theme.chat_fg,
+                Some(command.clone()),
+            ));
+        } else if !call.arguments.is_null() {
+            let arguments = pretty_json(&call.arguments);
+            details = details.child(section.draw(
+                "args",
+                &format!("{} arguments", call.tool_name),
+                &arguments,
+                theme.chat_fg,
+                Some(arguments.clone()),
+            ));
         }
         details.child(match call.result.as_deref() {
-            Some(result) if !result.trim().is_empty() => {
+            Some(result) => {
                 let (label, color) = if call.is_error {
                     ("Error", theme.danger)
                 } else {
                     ("Output", theme.muted)
                 };
-                block(theme, label, result, color)
+                // An empty result is shown, and copied, as the web app writes it.
+                let shown = if result.is_empty() { "(empty)" } else { result };
+                section.draw("out", label, shown, color, Some(shown.to_owned()))
             }
-            Some(_) => block(theme, "Output", "(empty)", theme.faint),
-            None if is_running => block(theme, "Output", "Still running.", theme.faint),
-            None => block(theme, "Output", "No result was recorded.", theme.faint),
+            None if is_running => {
+                section.draw("out", "Output", "Still running.", theme.faint, None)
+            }
+            None => section.draw(
+                "out",
+                "Output",
+                "No result was recorded.",
+                theme.faint,
+                None,
+            ),
         })
+    });
+    let action = command.map(|command| {
+        copy::button(
+            s,
+            theme,
+            &format!("copy-line-{key}"),
+            "Copy command",
+            narrow,
+            move |_| command.clone(),
+        )
     });
     let row_key = key.to_owned();
     // Spoken in full even where the chip itself is short.
@@ -209,6 +254,7 @@ pub fn quiet_row(
         status_label,
         open,
         reduced_motion,
+        action,
         trailing,
         trailing_label: trailing_label.as_deref(),
     }

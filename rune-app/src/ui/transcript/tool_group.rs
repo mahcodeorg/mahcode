@@ -207,6 +207,7 @@ pub fn view(
                 .key(gc.key.clone())
                 .w_full()
                 .child(super::tool::quiet_row(
+                    s,
                     theme,
                     &gc.key,
                     &gc.call,

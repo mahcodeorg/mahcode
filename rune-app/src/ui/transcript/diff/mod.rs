@@ -11,7 +11,9 @@ use crate::model::diff::DiffStats;
 use crate::model::types::ToolCall;
 use crate::ui::State;
 use crate::ui::kit::Theme;
-use crate::ui::kit::diff::{DiffCardData, DiffCardStatus, DiffCardView, diff_card, preview_window};
+use crate::ui::kit::diff::{
+    DiffCardData, DiffCardStatus, DiffCardView, diff_card_with, preview_window,
+};
 
 pub mod cache;
 #[cfg(test)]
@@ -256,7 +258,17 @@ pub fn try_view(
         card_key,
     );
 
-    Some(diff_card(
+    let copy_args = data.raw_args.clone().map(|arguments| {
+        crate::ui::copy::button(
+            s,
+            theme,
+            &format!("copy-args-{call_id}"),
+            "Copy arguments",
+            narrow,
+            move |_| arguments.to_string(),
+        )
+    });
+    Some(diff_card_with(
         theme,
         DiffCardView {
             data: &data,
@@ -273,6 +285,7 @@ pub fn try_view(
             output_override: call.result.as_deref(),
             own_selection_group: false,
         },
+        copy_args,
         move |st: &mut State, tx: &mut Tx| {
             tx.keep_on_screen(format!("{k_toggle}-head"));
             st.diff_ui.toggle_open(&id_toggle, reduced_motion);

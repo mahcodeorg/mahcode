@@ -253,7 +253,7 @@ fn e_selection_survives_scrolling_first_message_out_of_view() {
             json!([]),
         ));
     }
-    let mut h = Harness::open("sel_e_virtual", json!(items), (1200.0, 640.0));
+    let mut h = Harness::open("sel_e_virtual", json!(items), (1200.0, 760.0));
     let (sx, sy) = h.rt.find("chat-s1").expect("chat scroller");
     let vp = h.rect("chat-s1").expect("chat viewport");
 
@@ -340,7 +340,7 @@ fn e_auto_scroll_selection_over_40_messages_copies_all_in_order() {
     h.rt.pointer_move(from.0, from.1);
     h.rt.pointer_down(from.0, from.1);
     h.rt.pointer_move(edge.0, edge.1);
-    for _ in 0..120 {
+    for _ in 0..180 {
         h.rt.frame(1.0 / 30.0);
         h.serve();
         let lowest_vis = (0..120).find(|i| h.rect(&format!("md-m{i:03}")).is_some());

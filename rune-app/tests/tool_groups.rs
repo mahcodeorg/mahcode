@@ -317,8 +317,9 @@ fn group_does_not_overflow_at_360px() {
         r[0] >= 0.0 && r[0] + r[2] <= 360.5,
         "group overflows 360px: {r:?}"
     );
-    // Open the first inner line and verify its opened block does not pass the row's right edge.
-    let line_rect = h.rect("line-a1:c1").expect("inner line at 360");
+    // Open the first inner line and verify its opened block does not pass the group's right edge.
+    // ("Copy" follows the command's line, so the line itself is narrower than the block.)
+    let line_rect = r;
     h.rt.click("line-a1:c1");
     for _ in 0..30 {
         h.rt.frame(1.0 / 60.0);

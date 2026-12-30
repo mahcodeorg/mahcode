@@ -277,8 +277,12 @@ fn closed_card_stays_closed_after_scrolling_away_and_back() {
         h.rt.wheel(sx, sy, 320.0);
         h.rt.frame(1.0 / 60.0);
     }
-    assert!(h.rt.find("diff-c-far-head").is_some());
-    h.rt.click("diff-c-far-head");
+    // A pointer click where it is drawn, as a person presses it.
+    let (x, y) = h.rt.find("diff-c-far-head").expect("card head");
+    h.rt.pointer_move(x, y);
+    h.rt.pointer_down(x, y);
+    h.rt.frame(1.0 / 60.0);
+    h.rt.pointer_up(x, y);
     h.settle_frames();
     assert!(h.rt.state.diff_ui.closed.contains("c-far"));
     assert!(h.rt.find("diff-c-far-body").is_none());
