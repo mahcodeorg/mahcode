@@ -2,7 +2,8 @@
 //! that was just sent is still sliding in.
 
 use mahcode_app::model::wire::Event;
-use mahcode_app::ui::transcript::bubble_key;
+use mahcode_app::ui::transcript::{bubble_key, entrance};
+use rune::{Ime, Key, KeyEvent, Mods};
 
 use crate::message_entrance_path::{Harness, PHONE, WIDE};
 
@@ -207,6 +208,72 @@ fn working_has_no_gap_from_enter_to_the_running_status() {
             && let Some(event) = running.take()
         {
             h.live(event);
+        }
+    }
+}
+
+/// The bubble with its time line stays above the bottom edge of the chat in every frame of its
+/// slide, also when the box above which it appears shrinks in the same moment (MAILBOX #322).
+#[test]
+fn a_sent_message_is_never_below_the_edge_of_the_chat() {
+    for (size, at) in [(WIDE, "wide"), (PHONE, "phone")] {
+        for (lines, name) in [(1, "short"), (6, "long")] {
+            let title = format!("{at} {name}");
+            let mut h = Harness::new(&format!("edge_{at}_{name}"), size, 40);
+            h.type_text("Water the basil please.");
+            for _ in 1..lines {
+                h.rt.key(KeyEvent {
+                    key: Key::Enter,
+                    mods: Mods {
+                        shift: true,
+                        ..Mods::default()
+                    },
+                });
+                h.rt.ime(Ime::Commit("And the mint.".into()));
+            }
+            h.wait(0.5);
+            let edge = |h: &Harness| {
+                let chat = h.rect(CHAT).expect("chat").0;
+                chat[1] + chat[3]
+            };
+            let typed_edge = edge(&h);
+            let id = h.enter();
+            let key = bubble_key(&id);
+            let row = entrance::wrapper_key(&id);
+            let bottom = |h: &Harness, key: &str| h.rect(key).map(|r| r.0[1] + r.0[3]);
+            // How much of the row is under the bubble: its time line.
+            let under = bottom(&h, &row).expect("sliding") - bottom(&h, &key).expect("sent");
+            assert!(under > 5.0, "{title}: no time line, {under}");
+            let mut places = vec![top(&h, &key)];
+            let mut room = vec![edge(&h) - bottom(&h, &key).unwrap() - under];
+            for i in 1..=60 {
+                if i == 2 {
+                    h.live(added(&id));
+                }
+                if i == 6 {
+                    h.live(status("running"));
+                }
+                h.rt.frame(FRAME);
+                places.push(top(&h, &key));
+                room.push(edge(&h) - bottom(&h, &key).unwrap() - under);
+            }
+            let least = room.iter().copied().fold(f32::MAX, f32::min);
+            println!(
+                "EDGE {title}: least room under the row {least:.1} px, the chat grew by {:.1}",
+                edge(&h) - typed_edge
+            );
+            if lines > 1 {
+                assert!(
+                    edge(&h) - typed_edge > 40.0,
+                    "{title}: the box did not shrink"
+                );
+            }
+            assert!(
+                least >= -0.5,
+                "{title}: below the edge by {}: {room:?}",
+                -least
+            );
+            assert_continuous(&title, &places);
         }
     }
 }
