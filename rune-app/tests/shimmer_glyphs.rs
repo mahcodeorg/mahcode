@@ -88,9 +88,9 @@ fn hi_glyph_rects(rt: &Runtime<MeasureState>, hi_c: Color) -> Vec<[f32; 4]> {
     let mut rects = Vec::new();
     for inst in rt.instances() {
         let kind = inst.kind();
-        if kind == Some(Kind::Image) && inst.fill[3] > 0.05 {
-            rects.push(inst.rect);
-        } else if kind == Some(Kind::Glyph) && color_matches(inst.fill, hi_c, srgb) {
+        if (kind == Some(Kind::Image) && inst.fill[3] > 0.05)
+            || (kind == Some(Kind::Glyph) && color_matches(inst.fill, hi_c, srgb))
+        {
             rects.push(inst.rect);
         }
     }
