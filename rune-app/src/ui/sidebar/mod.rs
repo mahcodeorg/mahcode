@@ -3,7 +3,9 @@
 pub mod bot_sessions;
 pub mod drag;
 pub mod fork;
+mod form;
 pub mod menu;
+pub mod new_workspace;
 pub mod options;
 mod projects;
 pub mod resizer;
@@ -91,6 +93,8 @@ pub struct SidebarUi {
     pub session_dialog_opener: Option<String>,
     pub(super) rename_fallback: rune::TextEdit,
     collapsed_seeded: bool,
+    /// The open "New workspace" dialog.
+    pub workspace_dialog: Option<Box<new_workspace::WorkspaceDialog>>,
     commands: Option<Sender<Command>>,
 }
 

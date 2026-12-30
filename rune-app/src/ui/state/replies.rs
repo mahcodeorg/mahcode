@@ -150,6 +150,7 @@ impl State {
 
     pub fn apply(&mut self, reply: Reply) {
         match reply {
+            Reply::WorkspaceCreated { token, result } => self.workspace_created(token, result),
             Reply::SessionCreated { key, token, result } => {
                 self.session_created(key, token, result, None);
             }

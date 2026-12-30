@@ -93,6 +93,8 @@ mod new_session_draft;
 mod new_session_failures;
 #[path = "../new_session_files.rs"]
 mod new_session_files;
+#[path = "../new_workspace_dialog.rs"]
+mod new_workspace_dialog;
 #[path = "../onboarding_auth.rs"]
 mod onboarding_auth;
 #[path = "../onboarding_bot.rs"]

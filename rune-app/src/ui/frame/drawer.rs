@@ -205,6 +205,7 @@ impl State {
             || self.sidebar.options_open
             || self.sidebar.fork.is_some()
             || self.sidebar.session_dialog.is_some()
+            || self.sidebar.workspace_dialog.is_some()
             || self.overview.deleting.is_some()
     }
 

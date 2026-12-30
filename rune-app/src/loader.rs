@@ -48,6 +48,15 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             bot_id,
         },
         Request::Models => Reply::Models(source.models()),
+        Request::CreateWorkspace {
+            token,
+            project_id,
+            fields,
+        } => Reply::WorkspaceCreated {
+            result: crate::model::create::api::create_workspace(source, &project_id, &fields)
+                .map(Box::new),
+            token,
+        },
         Request::CreateSession {
             key,
             token,

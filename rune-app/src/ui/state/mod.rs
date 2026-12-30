@@ -169,6 +169,11 @@ pub enum Request {
         workspace_id: String,
         seq: u64,
     },
+    CreateWorkspace {
+        token: u64,
+        project_id: String,
+        fields: crate::model::create::api::WorkspaceFields,
+    },
     /// Makes a draft's session, or finishes the one an earlier try made.
     CreateSession {
         key: String,
@@ -296,6 +301,10 @@ pub enum Reply {
         workspace_id: String,
         seq: u64,
         result: Result<crate::model::layout::LayoutDocument, String>,
+    },
+    WorkspaceCreated {
+        token: u64,
+        result: Result<Box<crate::model::create::api::CreatedWorkspace>, String>,
     },
     SessionCreated {
         key: String,
