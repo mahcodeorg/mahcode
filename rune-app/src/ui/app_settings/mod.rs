@@ -3,6 +3,7 @@
 mod about;
 mod appearance;
 mod automations;
+mod devices;
 mod general;
 mod keyboard;
 mod mcp;
@@ -115,6 +116,7 @@ pub struct AppSettingsState {
     pub mcp_error: Option<String>,
     pub telegram: telegram::TelegramSettingsState,
     pub speech: speech::SpeechSettingsState,
+    pub devices: devices::DevicesSettingsState,
 }
 
 /// Renders a disabled compact button using 35%-contrast theme colours (no `.opacity()` layer).
@@ -539,6 +541,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         SettingsSection::Automations => automations::view(s, theme, phone),
         SettingsSection::Mcp => mcp::view(s, theme, phone),
         SettingsSection::Telegram => telegram::view(s, theme, phone),
+        SettingsSection::Devices => devices::view(s, theme, phone),
         SettingsSection::Quota => quota::view(s, theme, phone),
         SettingsSection::About => about::view(s, theme, phone),
         _ => placeholder(theme, meta, phone),
@@ -580,6 +583,8 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         layers.extend(telegram::overlays(s, theme));
     } else if active == SettingsSection::Speech {
         layers.extend(speech::overlays(s, theme));
+    } else if active == SettingsSection::Devices {
+        layers.extend(devices::overlays(s, theme));
     }
     layers
 }

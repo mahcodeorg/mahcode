@@ -119,6 +119,8 @@ mod session_chat;
 mod session_reopen;
 #[path = "../settings_automations.rs"]
 mod settings_automations;
+#[path = "../settings_devices.rs"]
+mod settings_devices;
 #[path = "../settings_general_appearance.rs"]
 mod settings_general_appearance;
 #[path = "../settings_general_appearance_fixes.rs"]

@@ -157,6 +157,9 @@ impl State {
                 crate::model::app_prefs::SettingsSection::Speech => {
                     self.load_speech_settings();
                 }
+                crate::model::app_prefs::SettingsSection::Devices => {
+                    self.load_devices_settings();
+                }
                 _ => {}
             }
         }

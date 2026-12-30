@@ -496,6 +496,48 @@ impl State {
                     }
                 }
             }
+            Reply::DevicesSettingsLoaded {
+                seq,
+                devices,
+                relay,
+            } => {
+                let dev = &mut self.app_settings.devices;
+                if seq != dev.seq || !self.app_settings.open {
+                    return;
+                }
+                dev.loading = false;
+                match devices {
+                    Ok(list) => {
+                        dev.devices = Some(list);
+                        dev.error = None;
+                    }
+                    Err(err) => {
+                        dev.error = Some(err.message);
+                    }
+                }
+                if let Ok(status) = relay {
+                    dev.relay = Some(status);
+                }
+            }
+            Reply::RelayDeviceRevoked { seq, id, result } => {
+                let dev = &mut self.app_settings.devices;
+                if seq != dev.seq {
+                    return;
+                }
+                dev.revoking = None;
+                dev.seq = dev.seq.wrapping_add(1);
+                match result {
+                    Ok(()) => {
+                        if let Some(list) = &mut dev.devices {
+                            list.retain(|d| d.id != id);
+                        }
+                        dev.error = None;
+                    }
+                    Err(err) => {
+                        dev.error = Some(err.message);
+                    }
+                }
+            }
             other @ (Reply::AutomationsLoaded(_)
             | Reply::ProjectsLoaded(_)
             | Reply::AutomationSaved { .. }
@@ -822,7 +864,9 @@ impl State {
                     | Reply::VoiceMessagesStateLoaded { .. }
                     | Reply::SpeechStatusLoaded { .. }
                     | Reply::SpeechActionFinished { .. }
-                    | Reply::SpeechTestFinished { .. } => unreachable!(),
+                    | Reply::SpeechTestFinished { .. }
+                    | Reply::DevicesSettingsLoaded { .. }
+                    | Reply::RelayDeviceRevoked { .. } => unreachable!(),
                 }
             }
         }

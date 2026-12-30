@@ -2,6 +2,7 @@
 //! schedule builder, and HTTP requests off the UI thread.
 
 pub mod api;
+pub mod devices;
 pub mod draft;
 pub mod mcp;
 pub mod memory;

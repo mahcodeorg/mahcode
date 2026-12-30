@@ -587,6 +587,13 @@ pub enum Command {
     RunSpeechTest {
         seq: u64,
     },
+    LoadDevicesSettings {
+        seq: u64,
+    },
+    RevokeRelayDevice {
+        seq: u64,
+        id: String,
+    },
 }
 
 /// A command tagged with the dialog opening generation that issued it.
@@ -780,5 +787,15 @@ pub enum Reply {
     SpeechTestFinished {
         seq: u64,
         result: Result<super::speech::SpeechTest, Refusal>,
+    },
+    DevicesSettingsLoaded {
+        seq: u64,
+        devices: Result<Vec<super::devices::RelayDevice>, Refusal>,
+        relay: Result<RelayStatus, Refusal>,
+    },
+    RelayDeviceRevoked {
+        seq: u64,
+        id: String,
+        result: Result<(), Refusal>,
     },
 }

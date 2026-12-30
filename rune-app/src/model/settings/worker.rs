@@ -282,6 +282,16 @@ pub fn execute(source: &Source, cmd: Command) -> Reply {
             seq,
             result: super::speech::run_test(source),
         },
+        Command::LoadDevicesSettings { seq } => Reply::DevicesSettingsLoaded {
+            seq,
+            devices: super::devices::list_devices(source),
+            relay: api::load_relay_status(source),
+        },
+        Command::RevokeRelayDevice { seq, id } => Reply::RelayDeviceRevoked {
+            seq,
+            result: super::devices::revoke_device(source, &id),
+            id,
+        },
     }
 }
 
