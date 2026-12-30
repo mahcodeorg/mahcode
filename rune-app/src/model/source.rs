@@ -160,6 +160,17 @@ impl Source {
         }
     }
 
+    pub fn pin_session(
+        &self,
+        session_id: &str,
+        pinned: bool,
+    ) -> Result<crate::model::overview::types::Session, String> {
+        match self {
+            Source::Daemon(client) => client.pin_session(session_id, pinned),
+            Source::Fixtures(_) => Err("Saved responses are read only".to_owned()),
+        }
+    }
+
     pub fn set_model(
         &self,
         session_id: &str,

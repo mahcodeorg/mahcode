@@ -4,7 +4,9 @@ pub mod bot_sessions;
 pub mod drag;
 pub mod fork;
 pub mod menu;
+pub mod options;
 mod projects;
+pub mod resizer;
 mod rows;
 pub mod tabs;
 
@@ -28,7 +30,7 @@ use crate::model::sidebar::time::now_ms;
 use crate::model::sidebar::worker::Command;
 use crate::model::types::Bot;
 
-pub const WIDTH: f32 = 340.0;
+pub const WIDTH: f32 = resizer::SIDEBAR_DEFAULT;
 
 /// Which list the left menu shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -67,6 +69,14 @@ pub struct SidebarUi {
     pub focused_bot: Option<String>,
     /// The bot whose `...` button led to an open dialog, until focus is back on its row.
     pub dialog_opener: Option<String>,
+    /// Whether the `SidebarOptionsMenu` popover is open.
+    pub options_open: bool,
+    /// Pinned chip currently hovered in the header strip.
+    pub hovered_pinned: Option<String>,
+    /// Active drag-to-resize gesture on the sidebar's right edge.
+    pub resize_drag: Option<resizer::ResizeDrag>,
+    /// Timestamp of the last click on the resize handle, for double-click reset.
+    pub resize_last_click_at: Option<f64>,
     collapsed_seeded: bool,
     commands: Option<Sender<Command>>,
 }
@@ -177,6 +187,38 @@ impl State {
         self.seed_running_processes();
     }
 
+    /// Pins or unpins a session, with optimistic UI update and late-reply sequence guard.
+    pub fn toggle_pin_session(&mut self, session_id: &str) {
+        let Some(prev_pinned_at) = self
+            .overview
+            .store
+            .sessions()
+            .data
+            .and_then(|list| list.iter().find(|s| s.id == session_id))
+            .map(|s| s.pinned_at.clone())
+        else {
+            return;
+        };
+        let next_pinned = prev_pinned_at.is_none();
+        let optimistic = if next_pinned {
+            Some(chrono::Utc::now().to_rfc3339())
+        } else {
+            None
+        };
+        self.overview
+            .store
+            .set_session_pinned_at(session_id, optimistic);
+        self.pin_seq = self.pin_seq.wrapping_add(1);
+        let seq = self.pin_seq;
+        self.pin_pending
+            .insert(session_id.to_owned(), (seq, prev_pinned_at));
+        self.ask(crate::ui::Request::PinSession {
+            session_id: session_id.to_owned(),
+            pinned: next_pinned,
+            seq,
+        });
+    }
+
     /// Opens what was pressed in the sidebar. A session the selected bot does not run has nothing
     /// to do with that bot's chat, so the bot is let go.
     pub fn open_listed(&mut self, session_id: &str) {
@@ -269,7 +311,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
         .px(space::S)
         .pt(space::S)
         .pb(space::M)
-        .gap(space::S);
+        .gap(space::M);
 
     let (list, is_empty, title, hint, loading) = match s.sidebar.tab {
         Tab::Projects => {
@@ -355,12 +397,13 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
         )
     };
 
-    let pane = pane.child(col().w_full().min_w(0.0).grow(1.0).min_h(0.0).child(body));
+    let pane = pane
+        .child(col().w_full().min_w(0.0).grow(1.0).min_h(0.0).child(body))
+        .child(super::frame::footer::view(s, theme, narrow));
     if narrow {
-        // The drawer's foot: the rail's tiles, which a phone has no room for.
-        pane.w_full().child(super::frame::footer::view(s, theme))
+        pane.w_full()
     } else {
-        pane.w(WIDTH)
+        pane.w_full()
             .border_sides([0.0, 1.0, 0.0, 0.0], theme.hairline)
     }
 }

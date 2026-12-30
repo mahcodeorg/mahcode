@@ -241,8 +241,8 @@ fn a_long_list_scrolls_and_the_row_stays_under_the_pointer() {
     let (x, y1) = h.middle(2);
     let grab = y1 - h.row(2)[1];
     h.press(x, y1);
-    // The status bar (24 px) now owns the bottom edge of the window; the list ends above it.
-    let low = SIZE.1 - 6.0 - 24.0;
+    // The status bar (24 px) and sidebar footer (41 px) sit at the bottom; the list ends above them.
+    let low = SIZE.1 - 6.0 - 24.0 - 41.0;
     h.move_from(x, y1, low);
     let mut scrolled = 0.0;
     for _ in 0..90 {

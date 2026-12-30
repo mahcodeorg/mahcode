@@ -152,6 +152,7 @@ impl State {
         self.drawer.reset();
         self.sidebar.menu = None;
         self.sidebar.fork = None;
+        self.sidebar.options_open = false;
     }
 
     /// Opens the drawer with a slide.
@@ -178,6 +179,7 @@ impl State {
         }
         self.sidebar.menu = None;
         self.sidebar.fork = None;
+        self.sidebar.options_open = false;
         let clock = tx.clock();
         let (window_width, reduced_motion) = self.drawer.window.get();
         let pw = swipe::panel_width(window_width);
@@ -198,6 +200,7 @@ impl State {
             || self.viewer.is_some()
             || self.process_log.is_some()
             || self.sidebar.menu.is_some()
+            || self.sidebar.options_open
             || self.sidebar.fork.is_some()
             || self.overview.deleting.is_some()
     }

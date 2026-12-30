@@ -144,9 +144,15 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
     let theme = cx.theme;
     let open = !s.sidebar.collapsed.contains(&group.key);
     let inline = inline_workspace(group);
-    let branch = inline
+    let git = inline
         .and_then(|node| node.workspace.git.as_ref())
-        .map(|g| g.branch.as_deref().unwrap_or("detached"));
+        .map(|g| kit::GitSummary {
+            branch: g.branch.as_deref().unwrap_or("detached"),
+            ahead: g.ahead,
+            behind: g.behind,
+            insertions: g.insertions,
+            deletions: g.deletions,
+        });
     let count: usize = group.workspaces.iter().map(|w| w.sessions.len()).sum();
     // A folded card still says that something inside wants a look.
     let mark = inline
@@ -215,7 +221,7 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
             key: &group.key,
             title: &group.label,
             count,
-            branch,
+            git,
             mark,
             open,
         },

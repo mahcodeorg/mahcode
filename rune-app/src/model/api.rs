@@ -587,6 +587,28 @@ impl Client {
         Ok(())
     }
 
+    /// Pins or unpins a session via `PATCH /api/sessions/{session_id}`.
+    pub fn pin_session(
+        &self,
+        session_id: &str,
+        pinned: bool,
+    ) -> Result<crate::model::overview::types::Session, String> {
+        let url = format!("{}/api/sessions/{session_id}", self.base);
+        let body = serde_json::json!({ "pinned": pinned });
+        let response = self
+            .agent
+            .patch(&url)
+            .header("content-type", "application/json")
+            .send(body.to_string())
+            .map_err(format_ureq_error)?;
+        let status = response.status().as_u16();
+        let text = response.into_body().read_to_string().unwrap_or_default();
+        if !(200..300).contains(&status) {
+            return Err(format!("The daemon answered {status}"));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("unexpected session response: {e}"))
+    }
+
     /// Makes `model` the chat's model, saying how to hand the history over if that was asked.
     pub fn set_model(
         &self,

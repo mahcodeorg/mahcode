@@ -60,6 +60,8 @@ pub struct AppPrefs {
     pub sidebar_open: bool,
     #[serde(default = "default_true")]
     pub right_panel_open: bool,
+    #[serde(default)]
+    pub sidebar_width: Option<u16>,
 }
 
 impl Default for AppPrefs {
@@ -70,6 +72,7 @@ impl Default for AppPrefs {
             send_on_enter: true,
             sidebar_open: true,
             right_panel_open: true,
+            sidebar_width: None,
         }
     }
 }

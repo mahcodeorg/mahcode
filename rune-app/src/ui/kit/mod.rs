@@ -81,7 +81,7 @@ pub use settings::{
     section_header, section_header_opt, setting_row, settings_group, settings_shell,
 };
 pub use sidebar_items::{
-    BotNotice, BotRowData, GaugeTone, ProjectCard, RingState, SessionRowData, bot_row,
+    BotNotice, BotRowData, GaugeTone, GitSummary, ProjectCard, RingState, SessionRowData, bot_row,
     context_gauge, empty_line, face_button, face_strip, fold_heading, indented, model_pill,
     more_row, project_card, section_heading, session_row, state_ring, worktree_row,
 };

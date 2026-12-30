@@ -234,7 +234,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let rail_w = if narrow { 0.0 } else { frame::rail::WIDTH };
     let show_sidebar = app_settings::panels::sidebar_visible(&s.app_prefs, true);
-    let place = overview::place_in_window(width, narrow, show_sidebar);
+    let sidebar_w = s.sidebar_width(width);
+    let place = overview::place_in_window_with_sidebar(width, narrow, show_sidebar, sidebar_w);
     // The status bar floats over the room [`status_bar::slot`] keeps at the bottom: nothing the
     // window lays out may reach into it.
     let status_h = if status_bar::slot(s, width).is_some() {
@@ -334,7 +335,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         // bar is only above the chat column, and clears the lights itself when nothing else
         // (the rail, the menu) is left of it to do so.
         let lights_room = if strip_h > 0.0 { bar_h } else { 0.0 };
-        let left_of_bar = frame::rail::WIDTH + if show_sidebar { sidebar::WIDTH } else { 0.0 };
+        let left_of_bar = frame::rail::WIDTH + if show_sidebar { sidebar_w } else { 0.0 };
         let header = frame::header_bar::view(
             s,
             &theme,
@@ -344,21 +345,27 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 sidebar_open: show_sidebar,
                 inset: (cx.titlebar_inset() - left_of_bar).max(0.0),
                 height: bar_h,
+                reduced_motion,
             },
         );
         let sidebar_view = show_sidebar.then(|| {
-            col()
-                .key("sidebar-column")
-                .w(sidebar::WIDTH)
+            el().key("sidebar-column")
+                .w(sidebar_w)
                 .h_full()
                 .shrink_by(0.0)
-                .fill(theme.panel)
-                .children(titlebar_room("sidebar-titlebar", lights_room, &theme))
                 .child(
-                    sidebar::view(s, &theme, false, cx.hover_none(), reduced_motion)
-                        .grow(1.0)
-                        .min_h(0.0),
+                    col()
+                        .w_full()
+                        .h_full()
+                        .fill(theme.panel)
+                        .children(titlebar_room("sidebar-titlebar", lights_room, &theme))
+                        .child(
+                            sidebar::view(s, &theme, false, cx.hover_none(), reduced_motion)
+                                .grow(1.0)
+                                .min_h(0.0),
+                        ),
                 )
+                .child(sidebar::resizer::view(s, &theme, sidebar_w, width))
         });
         let chat_column = col()
             .key("chat-column")
@@ -375,20 +382,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
-                    // Room for the rail and the menu, which are drawn after the chat (below):
-                    // the chat's own draws then come before the menu's scroll area, and what
-                    // follows that in paint order is the menu's footer and the status bar, so a
-                    // live change in the bar never dirties the top of the window.
-                    .child(el().w(left_of_bar).h_full().shrink_by(0.0))
-                    .child(chat_column)
+                    // Rail and menu come first in tree/Tab order, but paint after the chat
+                    // (`paint_order(1)`) so the menu's scroll area and footer stay in the lower
+                    // draw batches and a live change in the status bar never dirties the top.
                     .child(
                         row()
                             .key("frame-left")
                             .h_full()
-                            .pin(Some(0.0), Some(0.0), None, Some(0.0))
+                            .shrink_by(0.0)
+                            .paint_order(1)
                             .child(frame::rail::view(s, &theme, lights_room))
                             .children(sidebar_view),
-                    ),
+                    )
+                    .child(chat_column),
             )
             .children(status_bar::slot(s, width))
     };
@@ -407,6 +413,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     if let Some(menu) = sidebar::menu::overlay(s, &theme) {
         root = root.child(menu);
+    }
+    if let Some(opts) = sidebar::options::overlay(s, &theme, width, height) {
+        root = root.child(opts);
     }
     root = root.children(servers::overlays(
         s,
@@ -430,7 +439,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let mut chat_width = width;
         if !narrow {
             chat_width -=
-                rail_w + app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar::WIDTH);
+                rail_w + app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar_w);
             if s.bot().is_some() {
                 chat_width -= s.overview.inset(place);
             }

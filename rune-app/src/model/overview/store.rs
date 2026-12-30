@@ -62,6 +62,20 @@ impl Store {
         blocked(bot) -> Blocked: [Blocked] = Want::Blocked(bot.to_owned());
     }
 
+    pub fn set_session_pinned_at(&mut self, session_id: &str, pinned_at: Option<String>) -> bool {
+        let Some(entry) = self.entries.get_mut(&Want::Sessions) else {
+            return false;
+        };
+        let Some(Data::Sessions(list)) = &mut entry.data else {
+            return false;
+        };
+        if let Some(session) = list.iter_mut().find(|s| s.id == session_id) {
+            session.pinned_at = pinned_at;
+            return true;
+        }
+        false
+    }
+
     pub fn mcp(&self, session: &str) -> Section<'_, [McpServer]> {
         let entry = self.entries.get(&mcp_key(session));
         Section {

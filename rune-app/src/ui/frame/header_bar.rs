@@ -2,8 +2,9 @@
 //! menu and the title. The right side stays empty until the review panel exists (the web app's
 //! button there is not the bot overview). A button is there only when what it opens exists.
 
-use rune::{El, col, el, row, text};
+use rune::{El, col, row, text};
 
+use super::pinned_strip;
 use crate::ui::State;
 use crate::ui::kit::{self, Theme, icons, size};
 
@@ -18,9 +19,10 @@ pub struct Bar<'a> {
     /// Room to leave on the left for the window's own buttons, and the bar's height there.
     pub inset: f32,
     pub height: f32,
+    pub reduced_motion: bool,
 }
 
-pub fn view(_s: &State, theme: &Theme, bar: Bar<'_>) -> El {
+pub fn view(s: &State, theme: &Theme, bar: Bar<'_>) -> El {
     let fold = kit::icon_button(
         theme,
         "show-sidebar",
@@ -65,6 +67,6 @@ pub fn view(_s: &State, theme: &Theme, bar: Bar<'_>) -> El {
         .window_drag()
         .child(fold)
         .child(names)
-        .child(el().grow(1.0));
+        .children(pinned_strip::view(s, theme, bar.reduced_motion));
     col().w_full().shrink_by(0.0).child(line)
 }
