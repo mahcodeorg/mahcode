@@ -145,11 +145,30 @@ export function hasRunningReflection(runs: ReflectionRunRecord[]): boolean {
   return runs.some((r) => r.status === 'running');
 }
 
+export type ReflectionLoadPart<T> = { ok: true; value: T } | { ok: false; error: string };
+
+export interface ReflectionLoadResult {
+  settings: ReflectionLoadPart<ReflectionSettings>;
+  runs: ReflectionLoadPart<ReflectionRunRecord[]>;
+}
+
 export async function loadReflectionState(
   api: Pick<ApiClient, 'getMemorySettings' | 'listMemoryRuns'>,
-): Promise<{ settings: ReflectionSettings; runs: ReflectionRunRecord[] }> {
-  const [settings, runs] = await Promise.all([api.getMemorySettings(), api.listMemoryRuns(RUNS_FETCH_LIMIT)]);
-  return { settings, runs };
+): Promise<ReflectionLoadResult> {
+  const [settingsRes, runsRes] = await Promise.allSettled([
+    api.getMemorySettings(),
+    api.listMemoryRuns(RUNS_FETCH_LIMIT),
+  ]);
+  return {
+    settings:
+      settingsRes.status === 'fulfilled'
+        ? { ok: true, value: settingsRes.value }
+        : { ok: false, error: memoryErrorMessage(settingsRes.reason) },
+    runs:
+      runsRes.status === 'fulfilled'
+        ? { ok: true, value: runsRes.value }
+        : { ok: false, error: memoryErrorMessage(runsRes.reason) },
+  };
 }
 
 export async function saveReflectionSettings(
