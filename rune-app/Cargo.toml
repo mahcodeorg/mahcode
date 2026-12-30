@@ -2,12 +2,29 @@
 # release files do not know about it.
 [package]
 name = "mahcode-app"
-version = "0.1.0"
+version = "1.11.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
 publish = false
 autotests = false
+
+# What `rune bundle` and `rune android build` read. Name and id are the preview values of
+# `src/model/app_id.rs` (a test compares them); `scripts/rune-app-build.sh` passes the final
+# ones for `--final`. Version, build number and icon are passed by that script too.
+[package.metadata.rune.bundle]
+bin = "mahcode-app"
+name = "mahcode Native"
+id = "dev.mahcode.native"
+category = "public.app-category.developer-tools"
+min_macos = "13.0"
+
+[package.metadata.rune.bundle.usage]
+NSLocalNetworkUsageDescription = "mahcode connects to mahcode daemons you add on your local network."
+
+[package.metadata.rune.android]
+abis = ["arm64-v8a"]
+compile_sdk = 36
 
 [workspace]
 
