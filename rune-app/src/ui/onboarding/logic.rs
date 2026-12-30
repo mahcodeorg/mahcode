@@ -39,6 +39,10 @@ impl State {
             self.onboarding.asked = true;
             self.setup_send(Command::Progress);
         }
+        // A reconnect also reads again what an open guide could not.
+        if self.onboarding.open && self.onboarding.load_error {
+            self.retry_setup();
+        }
     }
 
     /// Opens the guide with the server's saved draft.

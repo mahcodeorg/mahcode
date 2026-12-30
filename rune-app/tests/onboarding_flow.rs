@@ -356,3 +356,18 @@ fn a_closed_guide_and_another_server_take_no_late_answers() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_reconnect_reads_again_what_the_guide_could_not() {
+    let broken = Facts {
+        setup: json!("not a setup"),
+        ..facts()
+    };
+    let (_, shared, mut h) = open("flow_reconnect", broken);
+    assert!(h.shows("Couldn’t reach mahcode."), "{}", h.text());
+    shared.lock().unwrap().setup = facts().setup;
+    h.rt.update(|state, _| state.retry());
+    h.serve();
+    assert!(!h.shows("Couldn’t reach mahcode."), "{}", h.text());
+    assert!(h.rt.presented("setup-choice-claude-code").is_some());
+}
