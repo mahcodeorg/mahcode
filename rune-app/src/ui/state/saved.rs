@@ -5,6 +5,8 @@ use super::*;
 impl State {
     pub fn restore(&mut self, saved: Saved) {
         self.drafts = saved.drafts.into_iter().collect();
+        self.new_sessions.restore_texts(&mut self.drafts);
+        self.last_model = saved.last_model;
         self.outbox.items = saved.outbox;
         self.app_prefs = saved.prefs;
         self.dark = self.app_prefs.theme.as_dark();
@@ -16,10 +18,12 @@ impl State {
             drafts: self.drafts.clone().into_iter().collect(),
             outbox: self.outbox.items.clone(),
             prefs: self.app_prefs.clone(),
+            last_model: self.last_model.clone(),
         };
         if let Some(session_id) = self.chat_id() {
             saved.drafts.insert(session_id, self.draft.text.clone());
         }
+        saved.drafts.extend(self.new_sessions.saved_texts());
         saved.drafts.retain(|_, text| !text.is_empty());
         saved
     }

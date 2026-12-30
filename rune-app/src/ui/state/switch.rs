@@ -131,7 +131,10 @@ impl State {
             let _ = store::save(path, &snapshot);
         }
         let (mut attachments, mut reopen, mut reopen_managed) = (HashMap::new(), None, None);
+        let mut drafts_kept = None;
         if stay {
+            let shown = self.active_page == ActivePage::NewSession;
+            drafts_kept = Some((std::mem::take(&mut self.new_sessions), shown));
             attachments = std::mem::take(&mut self.attachments);
             for item in attachments.values_mut().flat_map(|a| &mut a.items) {
                 if item.phase == UploadPhase::Uploading {
@@ -162,6 +165,12 @@ impl State {
         self.reopen_managed = reopen_managed;
         if stay {
             self.restore(snapshot);
+        }
+        if let Some((drafts, shown)) = drafts_kept {
+            self.new_sessions = drafts.carried_over();
+            if shown {
+                self.active_page = ActivePage::NewSession;
+            }
         }
 
         if let Some(updater) = self.updater.clone() {
@@ -247,6 +256,8 @@ impl State {
         self.composer_focused = false;
         self.drafts.clear();
         self.outbox = Outbox::default();
+        self.new_sessions.reset();
+        self.last_model = None;
         self.online = false;
         self.lost = false;
         self.auth = AuthState::Ok;

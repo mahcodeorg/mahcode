@@ -13,6 +13,7 @@ use crate::model::composer_attachments::{
     build_message_content, is_accepted_image_ext, too_many_reason,
 };
 use crate::model::composer_prepare::{PrepareCommand, PrepareEvent};
+use crate::model::create::DRAFT_KEY_PREFIX;
 use crate::model::uploads::{UploadBytes, UploadCommand, UploadEvent};
 
 /// Pending send waiting for all attachments in a chat to finish uploading.
@@ -45,6 +46,9 @@ impl State {
     }
 
     pub fn can_attach(&self) -> bool {
+        if let Some(target) = self.new_session_target() {
+            return !self.lost && !self.new_sessions.pending.contains_key(&target.key());
+        }
         self.chat_id()
             .is_some_and(|id| !self.session_private(&id) && !self.input_blocked(&id))
     }
@@ -67,7 +71,7 @@ impl State {
 
     pub fn attach_paths(&mut self, paths: &[PathBuf]) {
         self.composer_dragging = false;
-        let Some(session_id) = self.chat_id() else {
+        let Some(session_id) = self.attach_key() else {
             return;
         };
         if !self.can_attach() || paths.is_empty() {
@@ -117,7 +121,7 @@ impl State {
     /// Attaches platform-neutral [`rune::FileHandle`]s (desktop paths or Android SAF URIs).
     pub fn attach_handles(&mut self, handles: &[rune::FileHandle]) {
         self.composer_dragging = false;
-        let Some(session_id) = self.chat_id() else {
+        let Some(session_id) = self.attach_key() else {
             return;
         };
         if !self.can_attach() || handles.is_empty() {
@@ -183,7 +187,7 @@ impl State {
 
     /// Shows an error in the active chat's composer attachment error banner.
     pub fn record_attachment_error(&mut self, error: String) {
-        let Some(session_id) = self.chat_id() else {
+        let Some(session_id) = self.attach_key() else {
             return;
         };
         let entry = self.attachments.entry(session_id).or_default();
@@ -193,7 +197,7 @@ impl State {
     }
 
     pub fn attach_pasted_image(&mut self, png_bytes: Vec<u8>, dims: [u32; 2]) {
-        let Some(session_id) = self.chat_id() else {
+        let Some(session_id) = self.attach_key() else {
             return;
         };
         if !self.can_attach() {
@@ -305,16 +309,21 @@ impl State {
     }
 
     pub fn remove_attachment(&mut self, id: &str) {
-        let Some(session_id) = self.chat_id() else {
+        let Some(session_id) = self.attach_key() else {
             return;
         };
+        if self.new_sessions.pending.contains_key(&session_id) {
+            return;
+        }
         let Some(entry) = self.attachments.get_mut(&session_id) else {
             return;
         };
         if let Some(pos) = entry.items.iter().position(|a| a.id == id) {
             let removed = entry.items.remove(pos);
             self.composer_thumbs.evict(&removed.id);
-            if let Some(tx) = &self.upload_tx {
+            // A draft's files were never sent anywhere.
+            let draft = session_id.starts_with(DRAFT_KEY_PREFIX);
+            if let Some(tx) = self.upload_tx.as_ref().filter(|_| !draft) {
                 let _ = tx.send(UploadCommand::Cancel {
                     session_id: session_id.clone(),
                     attachment_id: removed.id,
@@ -364,7 +373,7 @@ impl State {
     }
 
     pub fn dismiss_attachment_errors(&mut self) {
-        if let Some(session_id) = self.chat_id()
+        if let Some(session_id) = self.attach_key()
             && let Some(entry) = self.attachments.get_mut(&session_id)
         {
             entry.errors.clear();

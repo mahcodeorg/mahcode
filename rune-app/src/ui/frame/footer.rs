@@ -108,6 +108,21 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
     bar = bar.child(el().grow(1.0)).child(nav_button(
         theme,
         NavBtn {
+            key: "footer-add-project",
+            icon: &icons::FOLDER_PLUS,
+            label: "Add project",
+            word: false,
+            active: false,
+            h: btn_h,
+            on_press: |st: &mut State| {
+                st.reset_drawer();
+                st.open_new_project(true);
+            },
+        },
+    ));
+    bar = bar.child(nav_button(
+        theme,
+        NavBtn {
             key: OPTIONS_KEY,
             icon: &icons::LIST_FILTER,
             label: "Sidebar options",

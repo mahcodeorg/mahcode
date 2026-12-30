@@ -200,7 +200,7 @@ fn footer_entries_wide_vs_drawer_and_options_menu() {
         vec![sample_bot()],
         vec![sess],
     );
-    // Wide window: footer has Sidebar options button, no rail tiles, no dead Add project / + button.
+    // Wide window: footer has Add project and Sidebar options, no rail tiles.
     let mut rt = Runtime::new(state, ui::view, (1440.0, 900.0), Env::new(true, 1.0));
     rt.frame(1.0 / 60.0);
     assert!(rt.find("sidebar-footer").is_some());
@@ -208,7 +208,7 @@ fn footer_entries_wide_vs_drawer_and_options_menu() {
     assert!(rt.find("footer-automations").is_none());
     assert!(rt.find("footer-memories").is_none());
     assert!(rt.find("footer-settings").is_none());
-    assert!(!dump_text(&rt).contains("Add project"));
+    assert!(rt.find("footer-add-project").is_some());
 
     // Open SidebarOptionsMenu and change group_by / filter / show_models.
     rt.click(OPTIONS_BTN_KEY);

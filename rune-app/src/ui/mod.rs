@@ -7,6 +7,7 @@ mod chat;
 mod composer;
 pub mod composer_attachments;
 mod copy;
+pub mod draft;
 pub mod frame;
 pub mod gallery;
 pub mod kit;
@@ -348,7 +349,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let content_h = height - top_h - status_h;
     s.drawer.observe(width, reduced_motion);
     let body = if narrow {
-        let inner = if s.active_page == ActivePage::Automations {
+        let inner = if s.new_session_target().is_some() {
+            draft::view(s, &theme, true)
+        } else if s.active_page == ActivePage::Automations {
             frame::drawer::swipe_zone(automations::view(s, &theme, width, true))
         } else if s.active_page == ActivePage::Memories {
             frame::drawer::swipe_zone(memories::view(s, &theme, true, reduced_motion))
@@ -417,7 +420,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }))
     } else {
         let bot = s.bot();
-        let main = if s.active_page == ActivePage::Automations {
+        let main = if s.new_session_target().is_some() {
+            draft::view(s, &theme, false)
+        } else if s.active_page == ActivePage::Automations {
             automations::view(s, &theme, width, false)
         } else if s.active_page == ActivePage::Memories {
             memories::view(s, &theme, false, reduced_motion)
@@ -429,7 +434,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         } else if bot.is_some() || s.managed_session_id().is_some() {
             main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
-            empty_note(s, &theme)
+            draft::empty::view(s, &theme)
         };
         let mut centre = row().key("main").grow(1.0).min_w(0.0).min_h(0.0).child(
             col()
@@ -566,6 +571,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(dialog) = sidebar::session_dialogs::dialog(s, &theme, narrow) {
         root = root.child(dialog);
     }
+    root = root
+        .children(sidebar::new_workspace::dialog(s, &theme, reduced_motion))
+        .children(sidebar::new_workspace::menu(s, &theme))
+        .children(sidebar::new_project::dialog(
+            s,
+            &theme,
+            reduced_motion,
+            narrow,
+        ));
     if let Some(menu) = sidebar::menu::overlay(s, &theme) {
         root = root.child(menu);
     }
@@ -576,6 +590,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(tab_menu);
     }
     root = root.children(sidebar::empty::project_menu(s, &theme));
+    root = root.children(draft::tab::menu(s, &theme));
     if let Some(opts) = sidebar::options::overlay(s, &theme, width, height) {
         root = root.child(opts);
     }
@@ -592,17 +607,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             st.dismiss_toast();
         }));
     }
+    // What the picker chooses for: the shown draft, else the open chat.
+    let picked = if s.new_session_target().is_some() {
+        Some(s.draft_model())
+    } else {
+        s.chat_id()
+            .filter(|id| !s.session_private(id) && !s.input_blocked(id))
+            .map(|id| s.session_model(&id))
+    };
     if s.picker.open
-        && let Some(chat_id) = s.chat_id()
-        && !s.session_private(&chat_id)
-        && !s.input_blocked(&chat_id)
+        && let Some(value) = picked
     {
         // The picker is as wide as the message box it hangs from.
         let mut chat_width = (width - theme.insets.left - theme.insets.right).max(0.0);
         if !narrow {
             chat_width -=
                 rail_w + app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar_w);
-            if s.bot().is_some() {
+            if s.bot().is_some() && s.active_page == ActivePage::Chat {
                 chat_width -= s.overview.inset(place);
             }
         }
@@ -614,7 +635,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(kit::picker::view(
             &theme,
             &s.picker,
-            models::picker_data(s, s.session_model_ref(&chat_id)),
+            models::picker_data(s, value.as_deref()),
             models::picker_host(),
             kit::picker::Frame {
                 anchor: composer::BOX,
@@ -640,24 +661,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root
 }
 
-/// What the main area says before anything is open.
-fn empty_note(s: &State, theme: &Theme) -> El {
-    kit::centered_note(
-        theme,
-        if s.bots.is_empty() {
-            "No bots yet"
-        } else {
-            "Pick a bot"
-        },
-        if s.bots.is_empty() {
-            "Create one in the mahcode web app and it shows up here."
-        } else {
-            "Its chat opens here."
-        },
-    )
-}
-
-/// A phone with nothing open: the menu button and the same words.
+/// A phone with nothing open: the menu button over the empty pane.
 fn phone_empty(s: &State, theme: &Rc<Theme>) -> El {
     col()
         .w_full()
@@ -665,7 +669,7 @@ fn phone_empty(s: &State, theme: &Rc<Theme>) -> El {
         .child(frame::chat_bar::empty(theme, "mahcode"))
         .child(
             frame::drawer::swipe_zone(col().w_full().grow(1.0).min_h(0.0))
-                .child(empty_note(s, theme)),
+                .child(draft::empty::view(s, theme)),
         )
 }
 
@@ -674,6 +678,7 @@ fn window_title(s: &State) -> (String, Option<String>) {
     match s.active_page {
         ActivePage::Automations => return ("Automations".to_owned(), None),
         ActivePage::Memories => return ("Memories".to_owned(), None),
+        ActivePage::NewSession => return ("New session".to_owned(), None),
         ActivePage::Chat => {}
     }
     let branch = |id: &str| s.chats.get(id).and_then(|c| c.branch.clone());
