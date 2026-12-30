@@ -71,6 +71,19 @@ impl Harness {
         h
     }
 
+    /// The turn is over: the daemon now holds `messages` and says the bot rests.
+    pub fn finish(&mut self, messages: Value) {
+        let Source::Fixtures(dir) = &self.source else {
+            unreachable!("made from fixtures");
+        };
+        let bots = json!([{"id": "b1", "session_id": "s1", "name": "Gardener",
+                           "icon": "avatar:201", "status": "idle"}]);
+        std::fs::write(dir.join("bots.json"), bots.to_string()).unwrap();
+        std::fs::write(dir.join("m_s1.json"), messages.to_string()).unwrap();
+        self.send(status("idle"));
+        self.serve();
+    }
+
     pub fn serve(&mut self) {
         let asked: Vec<Request> = self.requests.try_iter().collect();
         for req in asked {
@@ -190,6 +203,8 @@ impl Harness {
         self.rt
             .update(|s, _| s.live(Incoming::Messages(vec![message])));
         self.serve();
+        // A new row's one-off entrance is over.
+        self.wait(0.6);
     }
 
     /// The keys of the rows as they are now.
@@ -199,5 +214,20 @@ impl Harness {
             .iter()
             .map(|r| r.key.clone())
             .collect()
+    }
+}
+
+pub fn thinking(id: &str, delta: &str) -> Event {
+    Event::ThinkingDelta {
+        session_id: "s1".into(),
+        message_id: id.into(),
+        delta: delta.into(),
+    }
+}
+
+pub fn status(status: &str) -> Event {
+    Event::SessionStatusChanged {
+        session_id: "s1".into(),
+        status: status.into(),
     }
 }

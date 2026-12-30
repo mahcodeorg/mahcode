@@ -1,8 +1,8 @@
 //! "Copy code", "Copy command" and "Copy output".
 
-mod copy_support;
+mod chat_support;
 
-use copy_support::{Harness, PHONE, WIDE, agent, user};
+use chat_support::{Harness, PHONE, WIDE, agent, user};
 use serde_json::{Value, json};
 
 const CODE: &str = "```sh\nwater --plant basil\nwater --plant thyme\n```";

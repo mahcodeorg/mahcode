@@ -1,8 +1,8 @@
 //! "Copy" under a message.
 
-mod copy_support;
+mod chat_support;
 
-use copy_support::{Harness, PHONE, WIDE, agent, user};
+use chat_support::{Harness, PHONE, WIDE, agent, user};
 use rune::Key;
 use serde_json::json;
 

@@ -217,6 +217,10 @@ mod tall_mail_card;
 mod telemetry;
 #[path = "../text_selection.rs"]
 mod text_selection;
+#[path = "../thinking_block.rs"]
+mod thinking_block;
+#[path = "../thinking_motion.rs"]
+mod thinking_motion;
 #[path = "../tool_groups.rs"]
 mod tool_groups;
 #[path = "../waiting_banner.rs"]

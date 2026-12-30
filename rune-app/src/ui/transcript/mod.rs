@@ -7,6 +7,7 @@ pub mod entrance;
 pub mod pictures;
 mod process_chip;
 pub mod rail;
+mod thinking;
 mod tool;
 mod tool_group;
 
@@ -16,8 +17,6 @@ use rune::{El, Tx, col, row, text};
 use super::kit::{self, Prose, Theme, Tone, radius, size, space};
 use super::{State, chat, copy, time};
 use crate::model::rows::{Delivery, Gap, Row, RowKind, TurnStatus};
-
-use tool::fold;
 
 fn above(gap: Gap) -> f32 {
     match gap {
@@ -111,8 +110,33 @@ pub fn view(
         ),
         RowKind::Access(request) => cards::access(s, theme, request),
         RowKind::Quota(limit) => cards::quota(theme, key, limit, open),
-        RowKind::Reply { text } => reply(s, theme, key, text, narrow, reduced_motion),
-        RowKind::Thinking { text } => thinking(theme, key, text, open),
+        RowKind::Reply {
+            text,
+            streaming,
+            duration_ms,
+        } => reply(
+            s,
+            theme,
+            key,
+            text,
+            (*streaming, *duration_ms),
+            narrow,
+            reduced_motion,
+        ),
+        RowKind::Thinking {
+            text,
+            active,
+            duration_ms,
+        } => thinking::view(
+            s,
+            theme,
+            key,
+            text,
+            (*active, *duration_ms),
+            open,
+            narrow,
+            reduced_motion,
+        ),
         RowKind::Tool { call, running } => {
             tool::view(s, theme, key, call, *running, open, narrow, reduced_motion)
         }
@@ -403,27 +427,36 @@ fn reply(
     theme: &Theme,
     key: &str,
     source: &str,
+    (streaming, duration_ms): (bool, Option<i64>),
     narrow: bool,
     reduced_motion: bool,
 ) -> El {
     let max_w = if narrow { 340.0 } else { chat::COLUMN - 48.0 };
     let body = pictures::reply_markdown(s, theme, key, source, narrow, max_w, reduced_motion);
-    let id = key.to_owned();
-    let copy = copy::button(
-        s,
-        theme,
-        &format!("copy-msg-{key}"),
-        "Copy message",
-        narrow,
-        // The source as it is stored, not as it is drawn.
-        move |s: &State| s.message_text(&id),
-    );
+    // The line under the words holds its height while they arrive, so that nothing moves when
+    // the button comes.
+    let mut foot = row().w_full().min_h(20.0).gap(space::S).center_y();
+    if !streaming {
+        if let Some(ms) = duration_ms.filter(|ms| *ms > 0) {
+            foot = foot.child(kit::stamp(theme, &kit::format_duration(ms)));
+        }
+        let id = key.to_owned();
+        foot = foot.child(copy::button(
+            s,
+            theme,
+            &format!("copy-msg-{key}"),
+            "Copy message",
+            narrow,
+            // The source as it is stored, not as it is drawn.
+            move |s: &State| s.message_text(&id),
+        ));
+    }
     col()
         .w_full()
         .gap(space::XS)
         .hover_group()
         .child(body)
-        .child(row().w_full().child(copy))
+        .child(foot)
 }
 
 /// The line a turn's steps fold into.
@@ -453,54 +486,6 @@ fn turn(
         }
     });
     kit::fold_line(theme, &element, label, color, open, press)
-}
-
-fn thinking(theme: &Theme, key: &str, body: &str, open: bool) -> El {
-    let element = format!("think-{key}");
-    let row_key = key.to_owned();
-    let held = element.clone();
-    let press = move |s: &mut State, tx: &mut Tx| {
-        tx.keep_on_screen(held.clone());
-        s.toggle(&row_key);
-    };
-    let chevron = if open {
-        &kit::icons::CHEVRON_DOWN
-    } else {
-        &kit::icons::CHEVRON_RIGHT
-    };
-    let head = kit::focusable(row(), theme)
-        .key(element)
-        .self_start()
-        .min_h(36.0)
-        .py(space::XS)
-        .pr(space::S)
-        .gap(6.0)
-        .radius(radius::S)
-        .center_y()
-        .role("button")
-        .label("Thought")
-        .hover_fill(theme.raised.alpha(0.6))
-        .on_press(press)
-        .child(kit::icons::view(&kit::icons::BRAIN, 14.0, theme.muted))
-        .child(
-            text("Thought")
-                .font(theme.text(size::SMALL, 500.0))
-                .color(theme.muted),
-        )
-        .child(kit::icons::view(chevron, 14.0, theme.muted));
-    if !open {
-        return head;
-    }
-    let (shown, _) = fold(body, 40, 4000);
-    col().w_full().child(head).child(kit::detail_rail(
-        theme,
-        text(shown)
-            .font(theme.text(size::UI, 400.0))
-            .color(theme.muted)
-            .wrap()
-            .selectable(true)
-            .selection_color(theme.selection),
-    ))
 }
 
 fn compaction(s: &State, theme: &Theme, key: &str, summary: &str, narrow: bool, open: bool) -> El {
