@@ -71,6 +71,27 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
                 .and_then(|()| source.models());
             Reply::ModelsRefreshed(res)
         }
+        Request::MentionCatalog { session_id, token } => Reply::MentionCatalog {
+            result: crate::model::mentions::fetch_mention_catalog(source, &session_id),
+            session_id,
+            token,
+        },
+        Request::MentionFiles {
+            session_id,
+            workspace_id,
+            query,
+            limit,
+            token,
+        } => Reply::MentionFiles {
+            result: crate::model::mentions::search_workspace_files(
+                source,
+                &workspace_id,
+                &query,
+                limit,
+            ),
+            session_id,
+            token,
+        },
         Request::CreateProject { token, path, name } => Reply::ProjectCreated {
             result: crate::model::create::api::create_project(source, &path, &name).map(Box::new),
             token,

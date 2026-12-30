@@ -71,6 +71,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.poll_onboarding(clock, tx);
     dirty |= s.poll_layout_sync(clock, tx);
     dirty |= s.poll_pinned_sync(clock, tx);
+    dirty |= composer_menu::poll(s, clock, tx);
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= s.poll_drawer(clock, tx);

@@ -2,11 +2,13 @@
 //! plus prompt history navigation with Up/Down arrows.
 
 pub mod commands;
+pub mod mentions;
 pub mod view;
 
+pub use mentions::poll;
 pub use view::view;
 
-use rune::{Key, KeyEvent, Tx};
+use rune::{KeyEvent, Tx};
 
 use crate::model::commands::SlashSelection;
 
@@ -20,6 +22,7 @@ pub struct ComposerMenuState {
     pub slash_selection: SlashSelection,
     pub slash_dismissed: bool,
     pub slash_last_query: Option<String>,
+    pub mentions: mentions::MentionState,
 }
 
 impl ComposerMenuState {
@@ -28,6 +31,7 @@ impl ComposerMenuState {
         self.slash_selection = SlashSelection::default();
         self.slash_dismissed = false;
         self.slash_last_query = None;
+        self.mentions.reset();
     }
 
     pub fn on_draft_changed(&mut self, text: &str) {
@@ -39,6 +43,12 @@ impl ComposerMenuState {
     }
 }
 
+/// Syncs menu state (e.g. mention catalog/file search) after a draft edit.
+pub fn sync_after_edit(s: &mut super::State, tx: &mut Tx) {
+    s.composer_menu.on_draft_changed(&s.draft.text);
+    mentions::sync(s, Some(tx));
+}
+
 /// Handles `ArrowUp`, `ArrowDown`, `Tab`, `Enter`, and `Escape` on the chat composer.
 /// Returns `true` when the key was consumed and must not reach `TextEdit` or `on_submit`.
 pub fn on_composer_key(s: &mut super::State, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -48,6 +58,8 @@ pub fn on_composer_key(s: &mut super::State, ev: &KeyEvent, tx: &mut Tx) -> bool
     if commands::on_slash_key(s, ev, tx) {
         return true;
     }
-    let _ = Key::Escape;
+    if mentions::on_mention_key(s, ev, tx) {
+        return true;
+    }
     false
 }

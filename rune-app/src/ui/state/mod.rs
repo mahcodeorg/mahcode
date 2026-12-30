@@ -92,6 +92,17 @@ pub enum Request {
     },
     Models,
     RefreshModels,
+    MentionCatalog {
+        session_id: String,
+        token: u64,
+    },
+    MentionFiles {
+        session_id: String,
+        workspace_id: String,
+        query: String,
+        limit: usize,
+        token: u64,
+    },
     Favorites,
     Engines,
     SetFavorites {
@@ -209,6 +220,16 @@ pub enum Reply {
     Bots(Result<Vec<Bot>, String>),
     BotsFetched(std::time::Instant, Result<Vec<Bot>, String>),
     ModelsRefreshed(Result<Vec<Model>, String>),
+    MentionCatalog {
+        session_id: String,
+        token: u64,
+        result: Result<Vec<crate::model::mentions::MentionItem>, String>,
+    },
+    MentionFiles {
+        session_id: String,
+        token: u64,
+        result: Result<Vec<crate::model::mentions::FileMatch>, String>,
+    },
     Health(Result<Option<HealthInfo>, String>),
     UtilityModels(Result<UtilityModels, String>),
     UtilityModelsSaved {

@@ -76,8 +76,8 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
             placeholder: &placeholder,
             edit: |s: &mut State| &mut s.draft,
             submit: |s: &mut State, tx| s.send_and_follow(tx),
-            changed: |s: &mut State, _| {
-                s.composer_menu.on_draft_changed(&s.draft.text);
+            changed: |s: &mut State, tx| {
+                composer_menu::sync_after_edit(s, tx);
                 s.save();
             },
         },
