@@ -439,6 +439,26 @@ pub enum Command {
         seq: u64,
         schedule: Value,
     },
+    LoadMemoryReflection,
+    LoadMemoryRuns {
+        limit: u32,
+    },
+    SaveMemorySettings(super::memory::ReflectionSettings),
+    TriggerMemoryReflection,
+    LoadMemories {
+        seq: u64,
+        query: super::memory::ListMemoriesQuery,
+    },
+    CreateMemory {
+        input: super::memory::CreateMemoryInput,
+    },
+    UpdateMemory {
+        id: String,
+        patch: super::memory::UpdateMemoryInput,
+    },
+    DeleteMemory {
+        id: String,
+    },
 }
 
 /// A command tagged with the dialog opening generation that issued it.
@@ -555,5 +575,25 @@ pub enum Reply {
     AutomationSchedulePreviewed {
         seq: u64,
         result: Result<SchedulePreview, Refusal>,
+    },
+    MemoryReflectionLoaded {
+        settings: Result<super::memory::ReflectionSettings, Refusal>,
+        runs: Result<Vec<super::memory::ReflectionRunRecord>, Refusal>,
+    },
+    MemoryRunsLoaded(Result<Vec<super::memory::ReflectionRunRecord>, Refusal>),
+    MemorySettingsSaved(Result<super::memory::ReflectionSettings, Refusal>),
+    MemoryReflectionTriggered(Result<bool, Refusal>),
+    MemoriesLoaded {
+        seq: u64,
+        result: Result<Vec<super::memory::MemoryRecord>, Refusal>,
+    },
+    MemoryCreated(Result<super::memory::MemoryRecord, Refusal>),
+    MemoryUpdated {
+        id: String,
+        result: Result<super::memory::MemoryRecord, Refusal>,
+    },
+    MemoryDeleted {
+        id: String,
+        result: Result<(), Refusal>,
     },
 }

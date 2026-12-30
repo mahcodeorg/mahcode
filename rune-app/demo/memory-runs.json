@@ -1,0 +1,29 @@
+{
+  "runs": [
+    {
+      "id": "run-1",
+      "trigger": "schedule",
+      "model": "anthropic/claude-sonnet-4-6",
+      "started_at": "2026-12-29T03:00:00Z",
+      "finished_at": "2026-12-29T03:00:42Z",
+      "status": "succeeded",
+      "sessions_seen": 6,
+      "added": 2,
+      "updated": 1,
+      "superseded": 0
+    },
+    {
+      "id": "run-2",
+      "trigger": "manual",
+      "model": "anthropic/claude-sonnet-4-6",
+      "started_at": "2026-12-28T16:15:00Z",
+      "finished_at": "2026-12-28T16:15:18Z",
+      "status": "failed",
+      "sessions_seen": 1,
+      "added": 0,
+      "updated": 0,
+      "superseded": 0,
+      "error": "rate limited by provider"
+    }
+  ]
+}

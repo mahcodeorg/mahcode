@@ -121,7 +121,10 @@ fn automations_button_opens_automations_page_even_without_selected_bot() {
     h.rt.click("app-settings-automations-open");
     h.serve();
     assert!(!h.rt.state.app_settings.open);
-    assert!(h.rt.state.automations.open);
+    assert_eq!(
+        h.rt.state.active_page,
+        mahcode_app::ui::ActivePage::Automations
+    );
     assert!(h.rt.state.preferences.session.is_none());
 }
 
@@ -133,6 +136,6 @@ fn automations_button_opens_automations_page_for_selected_bot() {
     h.serve();
     let st = &h.rt.state;
     assert!(!st.app_settings.open);
-    assert!(st.automations.open);
+    assert_eq!(st.active_page, mahcode_app::ui::ActivePage::Automations);
     assert!(st.preferences.session.is_none());
 }

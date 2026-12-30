@@ -4,6 +4,8 @@
 pub mod api;
 pub mod draft;
 pub mod mcp;
+pub mod memory;
+pub mod memory_api;
 pub mod quota;
 pub mod schedule;
 pub mod types;
@@ -14,6 +16,8 @@ pub mod zoned;
 mod api_tests;
 #[cfg(test)]
 mod draft_tests;
+#[cfg(test)]
+mod memory_tests;
 #[cfg(test)]
 mod schedule_tests;
 

@@ -145,6 +145,7 @@ impl State {
             self.overview_shown(&bot_id);
         }
         self.automations_changed();
+        self.memories_changed();
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
     }
 
@@ -706,6 +707,14 @@ impl State {
                 after.bots = true;
                 after.schedules = self.watching_bot();
                 after.automations = true;
+            }
+            Event::ReflectionStarted {} => {
+                self.reflection_started();
+                after.changed = true;
+            }
+            Event::ReflectionFinished {} => {
+                self.reflection_finished();
+                after.changed = true;
             }
             Event::MailboxChanged {} => {
                 if let Some(bot_id) = self.watching_bot()

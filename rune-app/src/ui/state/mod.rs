@@ -10,6 +10,7 @@ use rune::TextEdit;
 
 mod chat;
 mod order;
+mod page;
 mod pairing;
 mod rebuild;
 mod replies;
@@ -30,7 +31,9 @@ pub use switch::SwitchOutcome;
 
 use super::composer_attachments::{ComposerThumbStore, PendingSend};
 use super::kit::picker::PickerState;
-use super::{app_settings, automations, overview, preferences, servers as servers_ui, sidebar};
+use super::{
+    app_settings, automations, memories, overview, preferences, servers as servers_ui, sidebar,
+};
 use crate::model::api::UtilityModelsPatch;
 use crate::model::app_prefs::{AppPrefs, HealthInfo, SettingsSection, ThemePref};
 use crate::model::auth::AuthState;
@@ -48,6 +51,7 @@ use crate::model::uploads::UploadCommand;
 use crate::model::wire::Command;
 pub use chat::Chat;
 use chat::is_running;
+pub use page::ActivePage;
 
 /// Something to read or keep, off the UI thread.
 #[derive(Clone, Debug, PartialEq)]
@@ -268,6 +272,8 @@ pub struct State {
     pub app_prefs: AppPrefs,
     pub app_settings: app_settings::AppSettingsState,
     pub automations: automations::AutomationsPageState,
+    pub active_page: ActivePage,
+    pub memories: memories::MemoriesPageState,
     pub health: Option<HealthInfo>,
     pub sidebar: sidebar::SidebarUi,
     /// Server bar, menu, and dialog state (persists across `reset_for_server`).
@@ -389,6 +395,8 @@ impl State {
             app_prefs: AppPrefs::default(),
             app_settings: app_settings::AppSettingsState::default(),
             automations: automations::AutomationsPageState::default(),
+            active_page: ActivePage::default(),
+            memories: memories::MemoriesPageState::default(),
             health: None,
             sidebar: sidebar::SidebarUi::default(),
             servers_ui: servers_ui::ServersUi::default(),

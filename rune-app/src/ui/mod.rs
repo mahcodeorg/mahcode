@@ -9,6 +9,7 @@ pub mod composer_attachments;
 pub mod gallery;
 pub mod kit;
 mod live;
+pub mod memories;
 mod models;
 pub mod overview;
 pub mod preferences;
@@ -31,9 +32,9 @@ use crate::model::types::Bot;
 
 pub use kit::Theme;
 pub use state::{
-    AddServerOutcome, Attention, Chat, PairStep, PairingFlow, RELAY_NOT_REMEMBERED, Reply, Request,
-    State, Switch, SwitchOutcome, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit,
-    UpdateServerOutcome, default_device_name, pairing_platform, token_read_error,
+    ActivePage, AddServerOutcome, Attention, Chat, PairStep, PairingFlow, RELAY_NOT_REMEMBERED,
+    Reply, Request, State, Switch, SwitchOutcome, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED,
+    TokenEdit, UpdateServerOutcome, default_device_name, pairing_platform, token_read_error,
 };
 
 /// Below this window width the list and the chat take turns.
@@ -50,6 +51,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.expire_toast(clock, tx);
     dirty |= s.diff_ui.poll(clock);
     dirty |= s.poll_compaction_live(clock, tx);
+    dirty |= s.poll_memories_search(clock, tx);
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= transcript::rail::poll(s, clock, tx);
@@ -211,8 +213,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let place = overview::place(width, narrow);
     let content_h = height - strip_h;
     let body = if narrow {
-        let inner = if s.automations.open {
+        let inner = if s.active_page == ActivePage::Automations {
             automations::view(s, &theme, width, true)
+        } else if s.active_page == ActivePage::Memories {
+            memories::view(s, &theme, true, reduced_motion)
         } else {
             match s.bot() {
                 Some(bot) if s.overview.open_in(place) => {
@@ -232,8 +236,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(col().w_full().grow(1.0).min_h(0.0).child(inner))
     } else {
         let bot = s.bot();
-        let main = if s.automations.open {
+        let main = if s.active_page == ActivePage::Automations {
             automations::view(s, &theme, width, false)
+        } else if s.active_page == ActivePage::Memories {
+            memories::view(s, &theme, false, reduced_motion)
         } else if bot.is_some() || s.managed.is_some() {
             main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
@@ -259,7 +265,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .h_full()
                 .child(main),
         );
-        if !s.automations.open
+        if s.active_page == ActivePage::Chat
             && let Some(bot) = s.bot()
             && s.overview.open_in(place)
         {
@@ -305,7 +311,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(preferences::view(s, &theme, width, height))
         .children(preferences::overlays(s, &theme, width, height))
         .children(automations::overlays(s, &theme, width, height, narrow))
-        .children(app_settings::view(s, &theme, width, height));
+        .children(app_settings::view(s, &theme, width, height))
+        .children(memories::overlays(s, &theme, width, height, narrow));
     if let Some(dialog) = sidebar::fork::dialog(s, &theme) {
         root = root.child(dialog);
         root = root.children(sidebar::fork::picker(s, &theme, width, height, narrow));

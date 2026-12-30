@@ -12,7 +12,7 @@ use crate::model::servers::{self, Server};
 use crate::model::source::Source;
 use crate::model::store;
 use crate::ui::kit::picker::PickerState;
-use crate::ui::{app_settings, automations, overview, preferences, sidebar};
+use crate::ui::{ActivePage, app_settings, automations, memories, overview, preferences, sidebar};
 
 /// Result of attempting to switch to another server.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,6 +191,8 @@ impl State {
         self.app_settings = app_settings::AppSettingsState::default();
         // Its ids belong to the old server, an open editor's too.
         self.automations = automations::AutomationsPageState::default();
+        self.active_page = ActivePage::default();
+        self.memories = memories::MemoriesPageState::default();
         self.health = None;
         self.sidebar = sidebar::SidebarUi::default();
         self.chats.clear();
