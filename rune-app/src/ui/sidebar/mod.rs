@@ -75,6 +75,8 @@ pub struct SidebarUi {
     pub resize_drag: Option<resizer::ResizeDrag>,
     /// Whether the resize handle currently holds keyboard focus.
     pub resizer_focused: bool,
+    /// Multi-selection state for session rows in the Projects tab.
+    pub session_selection: crate::model::sidebar::selection::SelectionState,
     collapsed_seeded: bool,
     commands: Option<Sender<Command>>,
 }

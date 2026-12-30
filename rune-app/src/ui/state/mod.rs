@@ -18,6 +18,7 @@ mod replies;
 mod saved;
 mod select;
 mod servers;
+pub mod session_actions;
 mod session_info;
 mod settings_actions;
 mod switch;
@@ -93,6 +94,34 @@ pub enum Request {
         session_id: String,
         pinned: bool,
         seq: u64,
+    },
+    RenameSession {
+        session_id: String,
+        title: String,
+        seq: u64,
+    },
+    ArchiveSession {
+        session_id: String,
+        archived: bool,
+        seq: u64,
+    },
+    MoveSession {
+        session_id: String,
+        workspace_id: String,
+        seq: u64,
+    },
+    SetSessionRead {
+        session_id: String,
+        unread: bool,
+        seq: u64,
+    },
+    ForkSession {
+        session_id: String,
+        seq: u64,
+    },
+    DeleteSession {
+        session_id: String,
+        bulk_id: Option<u64>,
     },
     SetModel {
         session_id: String,
@@ -184,6 +213,36 @@ pub enum Reply {
         session_id: String,
         seq: u64,
         result: Result<Box<crate::model::overview::types::Session>, String>,
+    },
+    SessionRenamed {
+        session_id: String,
+        seq: u64,
+        result: Result<Box<crate::model::overview::types::Session>, String>,
+    },
+    SessionArchived {
+        session_id: String,
+        archived: bool,
+        seq: u64,
+        result: Result<Box<crate::model::overview::types::Session>, String>,
+    },
+    SessionMoved {
+        session_id: String,
+        seq: u64,
+        result: Result<Box<crate::model::overview::types::Session>, String>,
+    },
+    SessionReadSet {
+        session_id: String,
+        seq: u64,
+        result: Result<(), String>,
+    },
+    SessionForked {
+        seq: u64,
+        result: Result<Box<crate::model::overview::types::Session>, String>,
+    },
+    SessionDeleted {
+        session_id: String,
+        bulk_id: Option<u64>,
+        result: Result<(), String>,
     },
     ModelSet {
         session_id: String,
@@ -346,6 +405,7 @@ pub struct State {
     pub pending_send: HashMap<String, PendingSend>,
     pub(super) pin_seq: u64,
     pub(super) pin_pending: HashMap<String, (u64, Option<String>)>,
+    pub(super) session_actions: session_actions::SessionActionState,
     pub(super) prepare_tx: Option<Sender<PrepareCommand>>,
     pub(super) upload_tx: Option<Sender<UploadCommand>>,
     /// The open chat's unsent text.
@@ -468,6 +528,7 @@ impl State {
             pending_send: HashMap::new(),
             pin_seq: 0,
             pin_pending: HashMap::new(),
+            session_actions: session_actions::SessionActionState::default(),
             prepare_tx: None,
             upload_tx: None,
             draft: TextEdit::default(),

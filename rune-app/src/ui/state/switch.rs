@@ -223,6 +223,7 @@ impl State {
         self.composer_dragging = false;
         self.pending_send.clear();
         self.pin_pending.clear();
+        self.session_actions.reset();
         self.reopen_managed = None;
         self.upload_tx = None;
         self.draft = TextEdit::default();

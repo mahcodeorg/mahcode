@@ -339,6 +339,33 @@ impl State {
                     }
                 }
             }
+            Reply::SessionRenamed {
+                session_id,
+                seq,
+                result,
+            } => self.on_session_renamed(session_id, seq, result),
+            Reply::SessionArchived {
+                session_id,
+                archived,
+                seq,
+                result,
+            } => self.on_session_archived(session_id, archived, seq, result),
+            Reply::SessionMoved {
+                session_id,
+                seq,
+                result,
+            } => self.on_session_moved(session_id, seq, result),
+            Reply::SessionReadSet {
+                session_id,
+                seq,
+                result,
+            } => self.on_session_read_set(session_id, seq, result),
+            Reply::SessionForked { seq, result } => self.on_session_forked(seq, result),
+            Reply::SessionDeleted {
+                session_id,
+                bulk_id,
+                result,
+            } => self.on_session_deleted_reply(session_id, bulk_id, result),
             Reply::ModelSet {
                 session_id,
                 model,

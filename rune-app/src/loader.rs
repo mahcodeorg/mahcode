@@ -60,6 +60,81 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             session_id,
             seq,
         },
+        Request::RenameSession {
+            session_id,
+            title,
+            seq,
+        } => Reply::SessionRenamed {
+            result: crate::model::session_actions::api::rename_session(
+                source,
+                &session_id,
+                &title,
+            )
+            .map(Box::new)
+            .map_err(|e| e.message),
+            session_id,
+            seq,
+        },
+        Request::ArchiveSession {
+            session_id,
+            archived,
+            seq,
+        } => Reply::SessionArchived {
+            result: crate::model::session_actions::api::archive_session(
+                source,
+                &session_id,
+                archived,
+            )
+            .map(Box::new)
+            .map_err(|e| e.message),
+            session_id,
+            archived,
+            seq,
+        },
+        Request::MoveSession {
+            session_id,
+            workspace_id,
+            seq,
+        } => Reply::SessionMoved {
+            result: crate::model::session_actions::api::move_session(
+                source,
+                &session_id,
+                &workspace_id,
+            )
+            .map(Box::new)
+            .map_err(|e| e.message),
+            session_id,
+            seq,
+        },
+        Request::SetSessionRead {
+            session_id,
+            unread,
+            seq,
+        } => Reply::SessionReadSet {
+            result: crate::model::session_actions::api::set_session_read(
+                source,
+                &session_id,
+                unread,
+            )
+            .map_err(|e| e.message),
+            session_id,
+            seq,
+        },
+        Request::ForkSession { session_id, seq } => Reply::SessionForked {
+            result: crate::model::session_actions::api::fork_session(source, &session_id)
+                .map(Box::new)
+                .map_err(|e| e.message),
+            seq,
+        },
+        Request::DeleteSession {
+            session_id,
+            bulk_id,
+        } => Reply::SessionDeleted {
+            result: crate::model::session_actions::api::delete_session(source, &session_id)
+                .map_err(|e| e.message),
+            session_id,
+            bulk_id,
+        },
         Request::SetModel {
             session_id,
             model,
