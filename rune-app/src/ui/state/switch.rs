@@ -200,6 +200,7 @@ impl State {
         self.order_error = None;
         self.toast = None;
         self.toast_due = None;
+        self.copied = None;
         self.models.clear();
         self.choices.clear();
         self.favorites = None;

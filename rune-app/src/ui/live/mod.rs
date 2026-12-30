@@ -107,7 +107,14 @@ impl State {
     }
 
     /// Tells the daemon which chats to stream.
-    pub(super) fn watch(&self) {
+    pub(super) fn watch(&mut self) {
+        // A chat left now misses the end of its step.
+        let watched = self.watched();
+        for (session_id, chat) in &mut self.chats {
+            if !watched.contains(session_id) {
+                chat.steps.lose();
+            }
+        }
         if let Some(link) = &self.link {
             link(Command::Watch {
                 session_ids: self.watched(),
@@ -179,6 +186,7 @@ impl State {
             chat.last_event_at_ms = None;
             chat.turn_started_at_ms = None;
             chat.streaming_message_id = None;
+            chat.steps.lose();
             chat.streaming_thinking_len = 0;
             chat.streaming_content_len = 0;
             chat.running_tools.clear();
@@ -447,6 +455,7 @@ impl State {
                             }
                         }
                     } else {
+                        chat.steps.finish(now_ms);
                         chat.phase = None;
                         chat.last_event_at_ms = None;
                         chat.turn_started_at_ms = None;
@@ -487,6 +496,8 @@ impl State {
                 }
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.clear_question();
+                    chat.steps.finish(chrono::Utc::now().timestamp_millis());
+                    after.rebuild.insert(session_id.clone());
                     chat.streaming_message_id = None;
                     chat.streaming_thinking_len = 0;
                     chat.streaming_content_len = 0;
@@ -501,6 +512,7 @@ impl State {
                 let err_msg = message.clone();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     chat.awaiting_status = None;
+                    chat.steps.finish(chrono::Utc::now().timestamp_millis());
                     chat.failure = Some(message);
                     chat.summary_progress = crate::model::compaction::SummaryProgress::default();
                     chat.summary_started_at_ms = None;
@@ -533,6 +545,13 @@ impl State {
                         chat.awaiting_status = None;
                     }
                     let is_new = !chat.transcript.contains(&message_id);
+                    // As in the web app: a stored copy of the open step ends it untimed; another
+                    // message ends it now.
+                    if chat.steps.open() == Some(message_id.as_str()) {
+                        chat.steps.lose();
+                    } else if is_new && role == "assistant" {
+                        chat.steps.finish(chrono::Utc::now().timestamp_millis());
+                    }
                     let step = chat.transcript.step_mut(&message_id, &now());
                     step.role = match role.as_str() {
                         "user" => Role::User,

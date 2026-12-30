@@ -154,6 +154,30 @@ pub fn diff_card<S, M, N, P>(
 where
     S: 'static,
 {
+    diff_card_with(
+        theme,
+        view,
+        None,
+        on_toggle,
+        on_toggle_raw,
+        on_show_more,
+        on_show_more_files,
+    )
+}
+
+/// [`diff_card`] with a button beside the label of the raw arguments.
+pub fn diff_card_with<S, M, N, P>(
+    theme: &Theme,
+    view: DiffCardView<'_>,
+    args_action: Option<El>,
+    on_toggle: impl IntoPressHandler<M>,
+    on_toggle_raw: impl IntoPressHandler<N>,
+    on_show_more: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
+    on_show_more_files: impl IntoPressHandler<P>,
+) -> El
+where
+    S: 'static,
+{
     let data = view.data;
     let is_error = data.status == DiffCardStatus::Failed;
     let multi = data.files.len() > 1;
@@ -446,12 +470,22 @@ where
         let label = text("Arguments")
             .font(theme.text(size::TINY, 600.0))
             .color(theme.faint);
+        let head = match args_action {
+            Some(action) => row()
+                .w_full()
+                .min_w(0.0)
+                .center_y()
+                .child(label.grow(1.0))
+                .child(action),
+            None => label,
+        };
         body = body.child(
             col()
                 .w_full()
                 .min_w(0.0)
                 .gap(space::XS)
-                .child(label)
+                .hover_group()
+                .child(head)
                 .child(args_box),
         );
     }

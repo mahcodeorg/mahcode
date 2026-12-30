@@ -95,14 +95,36 @@ impl Disclosure<'_> {
 
 /// A labelled block of machine text.
 pub fn code_block(theme: &Theme, label: &str, body: &str, color: Color) -> El {
+    code_block_with(theme, label, body, color, None)
+}
+
+/// [`code_block`] with something at the right of its label, such as a button that shows while the
+/// block is hovered.
+pub fn code_block_with(
+    theme: &Theme,
+    label: &str,
+    body: &str,
+    color: Color,
+    action: Option<El>,
+) -> El {
+    let title = text(label.to_owned())
+        .font(theme.text(size::TINY, 600.0))
+        .color(theme.faint);
+    let head = match action {
+        Some(action) => row()
+            .w_full()
+            .min_w(0.0)
+            .gap(space::S)
+            .center_y()
+            .child(title.min_w(0.0).grow(1.0))
+            .child(action),
+        None => title,
+    };
     col()
         .w_full()
         .gap(space::XS)
-        .child(
-            text(label.to_owned())
-                .font(theme.text(size::TINY, 600.0))
-                .color(theme.faint),
-        )
+        .hover_group()
+        .child(head)
         .child(
             text(body.to_owned())
                 .font(theme.mono(size::SMALL))

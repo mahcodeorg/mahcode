@@ -408,6 +408,8 @@ pub struct State {
     pub chats: HashMap<String, Chat>,
     /// Rows the person opened.
     pub expanded: HashSet<String>,
+    /// The copy button that says "Copied" now.
+    pub copied: Option<super::copy::Copied>,
     /// Diff card choices (closed, raw open, show all) and bounded prepared-diff cache.
     pub diff_ui: super::transcript::diff::DiffUiState,
     /// Position rail state for the chat currently on screen.
@@ -541,6 +543,7 @@ impl State {
             servers_ui: servers_ui::ServersUi::default(),
             chats: HashMap::new(),
             expanded: HashSet::new(),
+            copied: None,
             diff_ui: super::transcript::diff::DiffUiState::default(),
             rail: super::transcript::rail::RailState::default(),
             pictures: super::transcript::pictures::PictureStore::default(),

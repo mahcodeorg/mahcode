@@ -622,7 +622,7 @@ pub(super) fn body(
         content = content.child(row().w_full().pb(8.0).justify_center().child(older));
     }
     let bot = s.bots.iter().find(|b| b.session_id == target.session_id);
-    let activity = super::activity::view(chat, bot, &session, theme, narrow, reduced_motion);
+    let activity = super::activity::view(s, chat, bot, &session, theme, narrow, reduced_motion);
     let viewport = col()
         // Keyed by chat: switching bots mounts a new viewport, which opens at its bottom.
         .key(format!("chat-{session}"))
