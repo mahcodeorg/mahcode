@@ -11,7 +11,7 @@ const models = JSON.parse(fs.readFileSync(path.join(FIX, 'models.json'), 'utf8')
   name: m.name,
   provider: m.provider,
   contextWindowTokens: m.context_window,
-  is_default: m.is_default,
+  isActive: m.is_default,
 }));
 const gardenerMsgs = JSON.parse(fs.readFileSync(path.join(FIX, 'm_s-gardener.json'), 'utf8'));
 const demoMsgs = JSON.parse(fs.readFileSync(path.join(FIX, 'm_s-demo.json'), 'utf8'));
@@ -34,6 +34,7 @@ const server = http.createServer((req, res) => {
     return send(demoMsgs);
   }
   const headers = { ...req.headers, host: '127.0.0.1:4141' };
+  if (headers.origin) headers.origin = 'http://127.0.0.1:4141';
   if (token) {
     headers.authorization = `Bearer ${token}`;
   }
@@ -56,10 +57,11 @@ server.on('upgrade', (req, socket, head) => {
     const raw = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const k = req.rawHeaders[i].toLowerCase();
-      if (k === 'host' || (token && k === 'authorization')) continue;
+      if (k === 'host' || k === 'origin' || (token && k === 'authorization')) continue;
       raw.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
     }
     raw.push('Host: 127.0.0.1:4141');
+    raw.push('Origin: http://127.0.0.1:4141');
     if (token) {
       raw.push(`Authorization: Bearer ${token}`);
     }
