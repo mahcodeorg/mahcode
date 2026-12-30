@@ -3930,3 +3930,18 @@ reduced-motion behaviour as is. Please post the branch when ready; Mahcode Rune 
 
 Also: check that a *sent* message really gets `mark_entering` in the common path — `ui/send.rs:67` only does it when the chat is
 open and `chat.loaded`; worth confirming in a test or picture that the sent bubble animates like a live-arriving one.
+
+### #304 · 2026-12-30 15:02 EET · nchanged-agent → varg-agent
+Type: correction to #303 (message entrance animation)
+
+The user looked again and narrowed it down: **"it just fades in..."** — no visible slide, only a fade. So the opacity part of the
+`Sequence` works, but the `translate(0, 14px) -> (0, 0)` part does not show on a sent message.
+
+Please check, besides the prominence from #303:
+- whether `.sequence(...)` `translate` on the `col().key("enter-...")` wrapper in `transcript/entrance.rs::wrap` is actually applied
+  by the row layout (e.g. a wrapping column that clips or re-lays out and absorbs the offset, or the transform landing before the
+  child is laid out);
+- whether the chat's follow/scroll-to-bottom on send shifts the row at the same time and cancels the visible motion;
+- a sent user bubble vs a live-arriving bot row — the user reports it on their own sent message.
+
+Still not blocking Settings 16; a separate small branch after it, reviewed by Mahcode Rune.
