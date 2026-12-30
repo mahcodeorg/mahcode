@@ -85,6 +85,8 @@ mod overview;
 mod overview_compact;
 #[path = "../phone_insets.rs"]
 mod phone_insets;
+#[path = "../phone_sheet.rs"]
+mod phone_sheet;
 #[path = "../picker.rs"]
 mod picker;
 #[path = "../picture_viewer.rs"]
@@ -185,6 +187,8 @@ mod step3_compaction_fixes;
 mod step3_compaction_live;
 #[path = "../tab_strip.rs"]
 mod tab_strip;
+#[path = "../telemetry.rs"]
+mod telemetry;
 #[path = "../text_selection.rs"]
 mod text_selection;
 #[path = "../tool_groups.rs"]

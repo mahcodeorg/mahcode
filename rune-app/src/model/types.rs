@@ -94,6 +94,21 @@ pub struct ToolCall {
     pub duration_ms: Option<u64>,
 }
 
+/// Tokens of a model turn, as stored with a message and sent with `step_progress`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TokenUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    /// Prompt size of the latest model call, when the turn made several.
+    pub context_tokens: Option<u64>,
+    /// The window the engine reported, which wins over the catalog.
+    pub context_window: Option<u64>,
+}
+
 /// One entry of `GET /api/sessions/{id}/messages`.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -112,6 +127,7 @@ pub struct Message {
     pub origin_title: Option<String>,
     /// `telegram`, `mailbox` or `automation`; absent for mahcode's own clients.
     pub via: Option<String>,
+    pub token_usage: Option<TokenUsage>,
 }
 
 /// One page of a chat, oldest first.

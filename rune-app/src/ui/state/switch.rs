@@ -197,6 +197,7 @@ impl State {
         self.pruned_workspaces.clear();
         self.layout_seq = 0;
         self.overview = overview::Overview::default();
+        self.telemetry = Default::default();
         self.preferences = preferences::Preferences::default();
         self.app_settings = app_settings::AppSettingsState::default();
         // Its ids belong to the old server, an open editor's too.

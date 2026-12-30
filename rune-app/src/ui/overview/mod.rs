@@ -1,6 +1,7 @@
 //! The bot overview beside a chat: what of it the app holds, and where it stands in the window.
 
 mod actions;
+pub(crate) use actions::quota_want_for_model;
 pub mod compaction;
 pub mod compaction_card;
 pub mod compaction_live;
@@ -12,7 +13,7 @@ pub mod context_items;
 pub mod context_state;
 pub mod context_view;
 mod dialogs;
-mod lists;
+pub(crate) mod lists;
 mod panel;
 mod processes;
 mod sections;
@@ -107,8 +108,10 @@ pub struct Overview {
     commands: Option<Sender<Command>>,
     /// Whether the panel beside the chat is open.
     beside_open: bool,
-    /// Whether the panel over the chat, or as a page, is open.
+    /// Whether the panel over the chat is open.
     over_open: bool,
+    /// Phone bottom sheet state (`Place::Page`).
+    pub sheet: crate::ui::kit::sheet::SheetState,
     /// Folded sections; every section starts open.
     folded: HashSet<&'static str>,
     /// Every MCP server is listed, not only the first few.
@@ -162,6 +165,7 @@ impl Default for Overview {
             commands: None,
             beside_open: true,
             over_open: false,
+            sheet: crate::ui::kit::sheet::SheetState::new(0x7368_6565_7431_u64),
             folded: HashSet::from(["processes"]),
             mcp_all: false,
             processes_all: false,
@@ -248,7 +252,8 @@ impl Overview {
     pub fn open_in(&self, place: Place) -> bool {
         match place {
             Place::Beside => self.beside_open,
-            Place::Over | Place::Page => self.over_open,
+            Place::Over => self.over_open,
+            Place::Page => self.sheet.is_open(),
         }
     }
 
@@ -264,7 +269,8 @@ impl Overview {
     pub fn set_open(&mut self, place: Place, open: bool) {
         match place {
             Place::Beside => self.beside_open = open,
-            Place::Over | Place::Page => self.over_open = open,
+            Place::Over => self.over_open = open,
+            Place::Page => self.sheet.set_open(open),
         }
     }
 

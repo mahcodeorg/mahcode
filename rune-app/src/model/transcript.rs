@@ -16,6 +16,8 @@ pub struct Transcript {
     ids: HashSet<String>,
     /// Steps known only from the live stream so far.
     live: HashSet<String>,
+    /// Count of older messages prepended at the front (excluded from session token totals).
+    prepended_count: usize,
 }
 
 impl Transcript {
@@ -33,6 +35,11 @@ impl Transcript {
         self.messages.first().map(|m| m.id.as_str())
     }
 
+    /// Messages loaded from the latest window or live stream (excluding prepended older pages).
+    pub fn usage_messages(&self) -> &[Message] {
+        &self.messages[self.prepended_count.min(self.messages.len())..]
+    }
+
     /// Puts an older page in front; messages already held are skipped. Returns how many were new.
     pub fn prepend_older(&mut self, page: Page) -> usize {
         let mut fresh: Vec<Message> = page
@@ -43,6 +50,7 @@ impl Transcript {
         let added = fresh.len();
         // A page that brings nothing new must not be asked for again.
         self.has_more = page.has_more && added > 0;
+        self.prepended_count += added;
         fresh.append(&mut self.messages);
         self.messages = fresh;
         added
@@ -86,6 +94,7 @@ impl Transcript {
         if !reaches && page.has_more {
             // Nothing older can be joined to this page without a hole.
             self.messages.clear();
+            self.prepended_count = 0;
             self.ids = rest.iter().map(|m| m.id.clone()).collect();
             self.has_more = true;
         } else if self.messages.is_empty() && !reaches {

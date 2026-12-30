@@ -5,7 +5,7 @@ use rune::{El, col, row, text as words};
 
 use super::super::State;
 use super::super::kit::{self, Head, Look, Theme, Tone, icons, size, space};
-use super::actions::{quota_want, shows_mcp};
+use super::actions::{quota_want_for_model, shows_mcp};
 use super::panel::head_button;
 use super::sections::{loaded, section};
 use crate::model::overview::api::Want;
@@ -388,8 +388,8 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<
 }
 
 /// Only for a model whose provider has a meter.
-pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
-    let want = quota_want(bot, false)?;
+pub fn quota(s: &State, model: &str, theme: &Theme) -> Option<El> {
+    let want = quota_want_for_model(model, false)?;
     let Want::Quota { provider, .. } = &want else {
         return None;
     };
@@ -409,19 +409,28 @@ pub fn quota(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
         (format!("cached{}", age.unwrap_or_default()), warn)
     });
     let refresh = {
-        let want = quota_want(bot, true)?;
-        let mut button = kit::icon_button(
-            theme,
-            "quota-refresh",
-            &icons::REFRESH,
-            &format!("Refresh {}", provider.title()),
-            move |s: &mut State| s.request(want.clone()),
-        )
-        .size(24.0, 24.0);
+        let want = quota_want_for_model(model, true)?;
+        let title = format!("Refresh {}", provider.title());
         if data.loading {
-            button = button.disabled(true).opacity(0.4);
+            rune::row()
+                .key("quota-refresh")
+                .size(24.0, 24.0)
+                .shrink_by(0.0)
+                .center()
+                .role("button")
+                .label(title)
+                .disabled(true)
+                .child(icons::view(&icons::REFRESH, 16.0, theme.faint))
+        } else {
+            kit::icon_button(
+                theme,
+                "quota-refresh",
+                &icons::REFRESH,
+                &title,
+                move |s: &mut State| s.request(want.clone()),
+            )
+            .size(24.0, 24.0)
         }
-        button
     };
     let body = loaded(theme, "quota", &data, want.clone(), |figures| {
         if !figures.available || figures.groups.is_empty() {

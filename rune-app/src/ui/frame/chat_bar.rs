@@ -5,7 +5,7 @@ use rune::{El, el};
 use super::phone_header::{self, Bar, Identity, Lead, Phase};
 use crate::model::types::Bot;
 use crate::ui::kit::{Theme, avatar, icons};
-use crate::ui::{State, overview, sidebar};
+use crate::ui::{State, overview, sidebar, telemetry};
 
 fn elapsed(s: &State, session_id: &str, phase: Phase) -> Option<String> {
     let chat = s.chats.get(session_id)?;
@@ -81,12 +81,10 @@ pub fn bot(s: &State, bot: &Bot, theme: &Theme, place: overview::Place) -> El {
                 phase,
                 elapsed: elapsed(s, &bot.session_id, phase),
             }),
-            trailing: vec![overview_button(
-                s,
-                theme,
-                place,
-                bot.running() || compacting,
-            )],
+            trailing: vec![
+                overview_button(s, theme, place, bot.running() || compacting),
+                telemetry::chip(s, theme, &bot.session_id, true),
+            ],
         },
     )
 }
@@ -125,6 +123,7 @@ pub fn session(
             about.running || about.compacting,
         ));
     }
+    actions.push(telemetry::chip(s, theme, about.id, true));
     phone_header::view(
         theme,
         Bar {

@@ -1,0 +1,12 @@
+[
+  {
+    "id": "b-gardener",
+    "session_id": "s-gardener",
+    "name": "Gardener",
+    "project_id": "p-greenhouse",
+    "description": "Looks after plants",
+    "icon": "avatar:201",
+    "status": "idle",
+    "selected_model": "anthropic/claude-sonnet-4"
+  }
+]

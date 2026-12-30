@@ -369,7 +369,16 @@ fn switch_server_isolates_bots_drafts_socket_and_late_replies() {
     state.draft.text = "Draft strictly for A".into();
 
     // Switch to B.
+    // Telemetry said by the server being left does not follow to the next one.
+    state.live(mahcode_app::model::socket::Incoming::Messages(vec![
+        mahcode_app::model::wire::parse(
+            r#"{"kind":"event","type":"watchdog_status","session_id":"left","enabled":true}"#,
+        )
+        .unwrap(),
+    ]));
+    assert!(state.telemetry.knows("left"));
     assert_eq!(state.switch_server("b"), SwitchOutcome::Switched);
+    assert!(!state.telemetry.knows("left"));
     assert_eq!(state.generation, 1);
     assert_eq!(state.dark, Some(true));
     assert!(state.bots.is_empty());

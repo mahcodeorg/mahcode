@@ -498,6 +498,9 @@ impl State {
     fn page(&mut self, session_id: String, before: Option<String>, page: Result<Page, String>) {
         let running = self.running(&session_id);
         let own = self.bots.iter().any(|b| b.session_id == session_id);
+        if before.is_none() && page.is_ok() {
+            self.telemetry_page_read(&session_id);
+        }
         let Some(chat) = self.chats.get_mut(&session_id) else {
             return;
         };
