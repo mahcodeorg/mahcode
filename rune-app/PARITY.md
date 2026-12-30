@@ -33,9 +33,9 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [x] **9. Memories page:** self-reflection settings and runs; search, create, edit, pin, reject, delete. Web: `memories/*`, `settings/memory/*`. Reachable from the rail after L1 (until then only through `open_memories_page` and `--page memories`).
 - [ ] **10. Workspace and project menus:** Open, Rename, Edit note…, Pin, Copy path / branch, Archive, Delete…, Remove project. Web: `sidebar/SidebarMenus.tsx`, `RemoveProjectDialog.tsx`.
 - [x] **11. Menu options:** grouping, sorting, filtering, show archived / models / empty primary / external worktrees, stored in the same UI state as the web (`SidebarOptionsMenu.tsx`).
-- [ ] **12. Slash commands** (`/model`, `/sessions`, `/new`, `/rename`, `/delete`, `/compact`, `/handoff`, `/watchdog`, `/clear`, `/refresh-models`, `/help`) and skills in the same menu. Web: `lib/commands.ts`, `SlashMenu.tsx`, `useSlashCommands.ts`, `CommandDialogs.tsx`.
-- [ ] **13. @ mentions** of files and agents. Web: `lib/mentions.ts`, `MentionMenu.tsx`.
-- [ ] **14. Earlier messages with the arrow keys** in the message box. Web: `promptHistory.ts`.
+- [x] **12. Slash commands** (`/model`, `/new`, `/rename`, `/delete`, `/compact`, `/watchdog`, `/refresh-models`). Left out (no target yet, matching web/app): `/handoff` (item 21), `/sessions` (item 27), `/clear` (no local-clear transcript action), `/help` (no HelpSheet), `/exit` (no server-list screen); skills are in the `@` menu as in the web. Web: `lib/commands.ts`, `SlashMenu.tsx`, `useSlashCommands.ts`.
+- [x] **13. @ mentions** of skills, agents, files, and folders. Web: `lib/mentions.ts`, `MentionMenu.tsx`, `useMentionMenu.ts`.
+- [x] **14. Earlier messages with the arrow keys** in the message box. Web: `promptHistory.ts`.
 - [ ] **15. Permission mode** of a session in the message box. Web: `PermissionModePicker.tsx`.
 - [x] **16. Settings:** Telegram, Speech recognition, Devices & relay, Server.
 - [x] **17. Status bar** with its settings, usage strip and popover with history. Web: `layout/ShellStatusBar.tsx`, `shell/*`, `usage/*`.

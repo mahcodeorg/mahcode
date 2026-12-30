@@ -178,7 +178,10 @@ pub fn filter_mentions(items: &[MentionItem], query: &str) -> Vec<MentionItem> {
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.2.name.cmp(&b.2.name))
     });
-    ranked.into_iter().map(|(_, _, item)| item.clone()).collect()
+    ranked
+        .into_iter()
+        .map(|(_, _, item)| item.clone())
+        .collect()
 }
 
 /// Skills first, then agents; each section ranked independently.
@@ -271,7 +274,10 @@ fn encode_query(value: &str) -> String {
 }
 
 /// Fetches skills and agents for `session_id` from the daemon (or fixtures).
-pub fn fetch_mention_catalog(source: &Source, session_id: &str) -> Result<Vec<MentionItem>, String> {
+pub fn fetch_mention_catalog(
+    source: &Source,
+    session_id: &str,
+) -> Result<Vec<MentionItem>, String> {
     match source {
         Source::Daemon(client) => {
             let encoded = encode_query(session_id);

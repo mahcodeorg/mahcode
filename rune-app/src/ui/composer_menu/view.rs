@@ -39,14 +39,16 @@ pub fn view(
         return None;
     };
 
-    let avail = (window_height - theme.insets.top - theme.insets.bottom_or_keyboard() - 120.0)
-        .max(120.0);
+    let avail =
+        (window_height - theme.insets.top - theme.insets.bottom_or_keyboard() - 120.0).max(120.0);
     let max_h = MAX_HEIGHT.min(avail);
+    let footer_h = if footer_hint.is_some() { 28.0 } else { 0.0 };
+    let list_max_h = (max_h - footer_h - 2.0).max(60.0);
 
     let list = col()
         .key(LIST_KEY)
         .w_full()
-        .grow(1.0)
+        .max_h(list_max_h)
         .min_h(0.0)
         .padding(4.0)
         .gap(2.0)
@@ -117,11 +119,7 @@ fn slash_rows(theme: &Theme, matches: &[&'static CommandSuggestion], selected: u
                     .color(cmd_color),
             );
             if suggestion.prefill_on_enter {
-                cmd_row = cmd_row.child(
-                    text(" on|off")
-                        .font(theme.mono(13.0))
-                        .color(theme.faint),
-                );
+                cmd_row = cmd_row.child(text(" on|off").font(theme.mono(13.0)).color(theme.faint));
             }
             let mut line = row()
                 .key(commands::slash_row_key(suggestion.command))
@@ -140,7 +138,10 @@ fn slash_rows(theme: &Theme, matches: &[&'static CommandSuggestion], selected: u
                 })
                 .role("option")
                 .a11y_selected(is_selected)
-                .label(format!("{} — {}", suggestion.command, suggestion.description))
+                .label(format!(
+                    "{} — {}",
+                    suggestion.command, suggestion.description
+                ))
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     commands::accept_suggestion(s, suggestion, tx);
                 })
@@ -245,7 +246,11 @@ fn mention_rows(
             MentionKind::Dir => &icons::FOLDER,
             MentionKind::File => &icons::FILE_TEXT,
         };
-        let icon_color = if is_selected { theme.accent } else { theme.faint };
+        let icon_color = if is_selected {
+            theme.accent
+        } else {
+            theme.faint
+        };
         let bg = if is_selected {
             theme.accent.alpha(0.10)
         } else {
@@ -284,7 +289,8 @@ fn mention_rows(
             .child(icons::view(icon, 14.0, icon_color).shrink_by(0.0));
 
         if section == MentionSection::Files {
-            let (dir_part, base_name) = split_display_path(&item.name, item.kind == MentionKind::Dir);
+            let (dir_part, base_name) =
+                split_display_path(&item.name, item.kind == MentionKind::Dir);
             let mut path_row = row().grow(1.0).min_w(0.0).center_y();
             if !dir_part.is_empty() {
                 path_row = path_row.child(
@@ -320,9 +326,7 @@ fn mention_rows(
                         .grow(1.0)
                         .min_w(0.0),
                 );
-            if !narrow
-                && let Some(src) = item.source.and_then(|s| s.label())
-            {
+            if !narrow && let Some(src) = item.source.and_then(|s| s.label()) {
                 row_el = row_el.child(
                     text(src)
                         .font(theme.text(11.0, 400.0))

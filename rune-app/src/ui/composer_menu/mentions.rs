@@ -64,9 +64,7 @@ pub fn active_tokens(s: &State) -> Option<(Option<Mention>, Option<Mention>, Men
         return None;
     }
     let sid = s.chat_id()?;
-    if s.session_private(&sid)
-        || s.input_blocked(&sid)
-        || s.session_role(&sid) == Some(Role::Child)
+    if s.session_private(&sid) || s.input_blocked(&sid) || s.session_role(&sid) == Some(Role::Child)
     {
         return None;
     }
@@ -151,7 +149,10 @@ pub fn sync(s: &mut State, tx: Option<&mut Tx>) {
             s.composer_menu.mentions.catalog_seq =
                 s.composer_menu.mentions.catalog_seq.wrapping_add(1);
             let token = s.composer_menu.mentions.catalog_seq;
-            s.ask(Request::MentionCatalog { session_id: session_id.clone(), token });
+            s.ask(Request::MentionCatalog {
+                session_id: session_id.clone(),
+                token,
+            });
         }
     } else {
         s.composer_menu.mentions.catalog_loaded_for_open = false;
@@ -166,8 +167,7 @@ pub fn sync(s: &mut State, tx: Option<&mut Tx>) {
         let next_key = (ws_id, pm.query);
         if s.composer_menu.mentions.file_query_key.as_ref() != Some(&next_key) {
             s.composer_menu.mentions.file_query_key = Some(next_key);
-            s.composer_menu.mentions.file_seq =
-                s.composer_menu.mentions.file_seq.wrapping_add(1);
+            s.composer_menu.mentions.file_seq = s.composer_menu.mentions.file_seq.wrapping_add(1);
             let due = s.clock_now + FILE_SEARCH_DEBOUNCE_SECS;
             s.composer_menu.mentions.file_due_at = Some(due);
             if let Some(tx) = tx {

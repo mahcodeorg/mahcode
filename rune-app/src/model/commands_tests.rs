@@ -17,10 +17,16 @@ fn filter_returns_whole_catalog_in_order_for_empty_query() {
 
 #[test]
 fn filter_prefix_matches_commands_and_aliases_case_insensitively() {
-    assert_eq!(names(&filter_commands("RE")), vec!["/rename", "/refresh-models"]);
+    assert_eq!(
+        names(&filter_commands("RE")),
+        vec!["/rename", "/refresh-models"]
+    );
     assert_eq!(names(&filter_commands("models")), vec!["/model"]);
     assert_eq!(names(&filter_commands("delete-s")), vec!["/delete"]);
-    assert_eq!(names(&filter_commands("refresh-p")), vec!["/refresh-models"]);
+    assert_eq!(
+        names(&filter_commands("refresh-p")),
+        vec!["/refresh-models"]
+    );
 }
 
 #[test]

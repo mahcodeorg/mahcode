@@ -36,10 +36,20 @@ fn active_mention_allows_empty_and_excludes_emails_and_word_glue() {
     assert_eq!(active_mention("ä@x", "ä@x".len()), None);
     // Cyrillic and combining characters
     assert_eq!(active_mention("привет@x", "привет@x".len()), None);
-    assert_eq!(active_mention("привет @sk", "привет @sk".len()).unwrap().query, "sk");
+    assert_eq!(
+        active_mention("привет @sk", "привет @sk".len())
+            .unwrap()
+            .query,
+        "sk"
+    );
     // Precomposed vs combining accent before @
     assert_eq!(active_mention("é@x", "é@x".len()), None);
-    assert_eq!(active_mention("e\u{0301} @sk", "e\u{0301} @sk".len()).unwrap().query, "sk");
+    assert_eq!(
+        active_mention("e\u{0301} @sk", "e\u{0301} @sk".len())
+            .unwrap()
+            .query,
+        "sk"
+    );
 }
 
 #[test]
@@ -54,7 +64,10 @@ fn active_mention_works_after_newlines_brackets_and_emoji() {
     assert_eq!(active_mention("line\n@ski", 9).unwrap().query, "ski");
     assert_eq!(active_mention("(@ab", 4).unwrap().query, "ab");
     let emoji = "😀 @sk";
-    assert_eq!(active_mention(emoji, emoji.len()).unwrap().start, "😀 ".len());
+    assert_eq!(
+        active_mention(emoji, emoji.len()).unwrap().start,
+        "😀 ".len()
+    );
     // Out-of-bounds or mid-codepoint cursor safely returns None.
     assert_eq!(active_mention(emoji, 1), None);
     assert_eq!(active_mention(emoji, emoji.len() + 1), None);
@@ -62,10 +75,16 @@ fn active_mention_works_after_newlines_brackets_and_emoji() {
 
 #[test]
 fn filter_mentions_ranks_prefix_substring_subsequence() {
-    let items: Vec<MentionItem> = ["review", "code-review", "reviewer-x", "rust-verify", "other"]
-        .into_iter()
-        .map(|n| item(MentionKind::Skill, n))
-        .collect();
+    let items: Vec<MentionItem> = [
+        "review",
+        "code-review",
+        "reviewer-x",
+        "rust-verify",
+        "other",
+    ]
+    .into_iter()
+    .map(|n| item(MentionKind::Skill, n))
+    .collect();
     let rev: Vec<String> = filter_mentions(&items, "rev")
         .into_iter()
         .map(|i| i.name)
@@ -83,17 +102,29 @@ fn filter_mentions_ranks_prefix_substring_subsequence() {
 
 #[test]
 fn filter_mentions_returns_everything_sorted_for_empty_query() {
-    let items: Vec<MentionItem> = ["review", "code-review", "reviewer-x", "rust-verify", "other"]
-        .into_iter()
-        .map(|n| item(MentionKind::Skill, n))
-        .collect();
+    let items: Vec<MentionItem> = [
+        "review",
+        "code-review",
+        "reviewer-x",
+        "rust-verify",
+        "other",
+    ]
+    .into_iter()
+    .map(|n| item(MentionKind::Skill, n))
+    .collect();
     let sorted: Vec<String> = filter_mentions(&items, "")
         .into_iter()
         .map(|i| i.name)
         .collect();
     assert_eq!(
         sorted,
-        vec!["code-review", "other", "review", "reviewer-x", "rust-verify"]
+        vec![
+            "code-review",
+            "other",
+            "review",
+            "reviewer-x",
+            "rust-verify"
+        ]
     );
 }
 
@@ -141,7 +172,13 @@ fn apply_mention_inserts_tokens_and_spaces_like_web() {
 
     let mid = "@revxyz";
     assert_eq!(
-        apply_mention(mid, &active_mention(mid, 4).unwrap(), MentionKind::Skill, "review").0,
+        apply_mention(
+            mid,
+            &active_mention(mid, 4).unwrap(),
+            MentionKind::Skill,
+            "review"
+        )
+        .0,
         "@review "
     );
 
@@ -217,10 +254,6 @@ fn merge_catalog_keeps_skills_when_agents_fail_and_errors_when_both_fail() {
     assert_eq!(ok.len(), 1);
     assert_eq!(ok[0].name, "a");
 
-    let err = merge_catalog(
-        Err("404 Not Found".to_owned()),
-        Err("500".to_owned()),
-    )
-    .unwrap_err();
+    let err = merge_catalog(Err("404 Not Found".to_owned()), Err("500".to_owned())).unwrap_err();
     assert!(err.contains("404"));
 }

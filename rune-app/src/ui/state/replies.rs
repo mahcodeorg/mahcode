@@ -336,7 +336,7 @@ impl State {
                         crate::ui::kit::ToastTone::Error,
                     );
                 }
-            }
+            },
             Reply::MentionCatalog {
                 session_id,
                 token,

@@ -35,6 +35,8 @@ mod composer;
 mod composer_attachments;
 #[path = "../composer_attachments_fixes.rs"]
 mod composer_attachments_fixes;
+#[path = "../composer_menus.rs"]
+mod composer_menus;
 #[path = "../context_bar.rs"]
 mod context_bar;
 #[path = "../copy_message.rs"]

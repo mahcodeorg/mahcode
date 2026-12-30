@@ -27,9 +27,7 @@ pub fn is_open(s: &State) -> bool {
     let Some(sid) = s.chat_id() else {
         return false;
     };
-    if s.session_private(&sid)
-        || s.input_blocked(&sid)
-        || s.session_role(&sid) == Some(Role::Child)
+    if s.session_private(&sid) || s.input_blocked(&sid) || s.session_role(&sid) == Some(Role::Child)
     {
         return false;
     }
@@ -163,7 +161,10 @@ fn execute_command(s: &mut State, content: &str, tx: &mut Tx) -> bool {
         ParsedCommand::Command { name, arg, .. } => {
             if compacting && matches!(name, CommandName::Model | CommandName::Compact) {
                 s.show_toast(
-                    format!("/{} is available once the compaction finishes.", name.as_str()),
+                    format!(
+                        "/{} is available once the compaction finishes.",
+                        name.as_str()
+                    ),
                     ToastTone::Info,
                 );
                 return false;

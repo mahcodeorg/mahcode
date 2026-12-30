@@ -32,10 +32,7 @@ fn rewinds_on_up_saves_unsent_draft_and_restores_on_down_past_end() {
 
 #[test]
 fn returns_none_on_empty_history() {
-    assert_eq!(
-        step_history_up(&[], &HistoryNavState::default(), ""),
-        None
-    );
+    assert_eq!(step_history_up(&[], &HistoryNavState::default(), ""), None);
     assert_eq!(step_history_down(&[], &HistoryNavState::default()), None);
 }
 

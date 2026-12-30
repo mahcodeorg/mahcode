@@ -28,12 +28,7 @@ pub fn push_prompt_history(history: &mut Vec<String>, prompt: &str) {
 
 /// Whether ArrowUp should step into prompt history (empty buffer, caret at start, or already
 /// navigating history).
-pub fn can_step_history_up(
-    text: &str,
-    anchor: usize,
-    focus: usize,
-    nav: &HistoryNavState,
-) -> bool {
+pub fn can_step_history_up(text: &str, anchor: usize, focus: usize, nav: &HistoryNavState) -> bool {
     text.is_empty() || (anchor == 0 && focus == 0) || nav.index.is_some()
 }
 
