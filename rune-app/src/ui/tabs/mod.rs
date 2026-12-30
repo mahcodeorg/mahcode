@@ -4,6 +4,8 @@ pub mod menu;
 pub mod pinned;
 pub mod strip;
 
+pub use pinned::tab_tooltip;
+
 use crate::model::layout::ops::has_tab_shell;
 use crate::ui::{ActivePage, State};
 

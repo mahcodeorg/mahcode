@@ -327,7 +327,11 @@ impl LayoutSync {
         layout: Option<&WorkspaceLayout>,
     ) -> Option<(String, u64, PutLayoutRequest)> {
         let due = self.debounce_due?;
-        if clock < due || self.in_flight_put.is_some() || !self.dirty {
+        if !self.dirty {
+            self.debounce_due = None;
+            return None;
+        }
+        if clock < due || self.in_flight_put.is_some() {
             return None;
         }
         let Some(ws_id) = self.workspace_id.as_ref().cloned() else {
@@ -364,8 +368,8 @@ impl LayoutSync {
             return None;
         }
         // A save still on its way moves the server one revision on.
-        if self.in_flight_put.take().is_some() {
-            self.revision += 1;
+        if let Some((_, sent_rev)) = self.in_flight_put.take() {
+            self.revision = self.revision.max(sent_rev) + 1;
         }
         self.debounce_due = Some(0.0);
         self.poll_flush(0.0, layout)
@@ -413,6 +417,7 @@ impl LayoutSync {
                 // Current web behaviour (since bc9394d1): resave the local layout as-is on the
                 // server's newer revision instead of replaying ops onto the server doc.
                 self.retried_conflict = true;
+                self.revision = self.revision.max(server_doc.revision);
                 let rebased = self
                     .in_flight_layout
                     .clone()
@@ -429,7 +434,18 @@ impl LayoutSync {
                     rebased,
                 }
             }
-            Ok(Err(_)) | Err(_) => {
+            Ok(Err(server_doc)) => {
+                self.revision = self.revision.max(server_doc.revision);
+                self.in_flight_layout = None;
+                self.restore_failed_ops();
+                self.failures += 1;
+                if self.failures <= MAX_FLUSH_RETRIES {
+                    let backoff = SYNC_DEBOUNCE_SECS * (1u32 << self.failures) as f64;
+                    self.debounce_due = Some(clock + backoff);
+                }
+                PutOutcome::Failed
+            }
+            Err(_) => {
                 self.in_flight_layout = None;
                 self.restore_failed_ops();
                 self.failures += 1;

@@ -7,7 +7,7 @@ pub mod menu;
 pub mod options;
 mod projects;
 pub mod resizer;
-mod rows;
+pub(in crate::ui) mod rows;
 pub mod tabs;
 
 #[cfg(test)]

@@ -339,7 +339,7 @@ impl State {
         self.close_compaction_live();
         self.close_process_log();
         self.picker.open = false;
-        self.swap_draft(None);
+        let prev_sid = self.chat_id();
         if let Some(layout) = self.layout.take() {
             let next = crate::model::layout::ops::close_focused_op(layout);
             self.layout = Some(next);
@@ -348,6 +348,8 @@ impl State {
                 self.clock_now,
             );
         }
+        let next_sid = self.chat_id();
+        self.after_tab_focus_change(prev_sid, next_sid);
         self.composer_dragging = false;
         self.diff_ui.clear();
         self.rail.reset();

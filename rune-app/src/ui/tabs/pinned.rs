@@ -5,8 +5,10 @@ use rune::{Cursor, El, row, text};
 use super::{PinnedTabDragPayload, SessionDragPayload, TabDragPayload};
 use crate::model::layout::TabKind;
 use crate::model::layout::pinned::tab_kind_label;
+use crate::model::sidebar::status::session_ui_state;
 use crate::model::sidebar::types::PinnedTabItem;
-use crate::ui::kit::{MenuAnchor, Theme, icons, radius, size};
+use crate::ui::kit::{self, MenuAnchor, RingState, Theme, avatar, icons, radius, size};
+use crate::ui::sidebar::{self, rows};
 use crate::ui::{ActivePage, State};
 
 pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El {
@@ -34,16 +36,10 @@ pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El 
         _ => false,
     };
     let hovered = s.tab_ui.hovered_pinned.as_deref() == Some(item.id.as_str());
-    let is_bot = kind_str == "session" && s.bots.iter().any(|b| b.session_id == target);
-
     let subtitle = if kind_str == "session" {
         session_subtitle(s, target)
     } else {
         None
-    };
-    let tooltip = match subtitle {
-        Some(sub) => format!("{label} · {sub}"),
-        None => label.clone(),
     };
 
     let pin_id = item.id.clone();
@@ -62,17 +58,11 @@ pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El 
         "file" => TabKind::File,
         other => TabKind::Other(other.to_owned()),
     };
+    let tooltip = tab_tooltip(s, &kind_menu, target, &label, false);
     let item_click = item.clone();
     let key = format!("pinned-tab-{}", item.id);
     let menu_key = key.clone();
 
-    let lead_icon = match kind_str {
-        "session" if is_bot => &icons::BOT,
-        "session" => &icons::MESSAGE,
-        "memories" => &icons::SPARK,
-        "automations" => &icons::CALENDAR,
-        _ => &icons::FILE_TEXT,
-    };
     let mut tab = row()
         .key(key)
         .h(32.0)
@@ -88,17 +78,13 @@ pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El 
         .help(tooltip)
         .border(1.0, if active { theme.border } else { theme.hairline })
         .fill(if active {
-            theme.raised
+            theme.canvas
         } else if hovered {
             theme.hover
         } else {
             theme.panel
         })
-        .child(icons::view(
-            lead_icon,
-            13.0,
-            if active { theme.fg } else { theme.muted },
-        ))
+        .child(tab_kind_icon(s, theme, &kind_menu, target, active))
         .child(
             text(label.clone())
                 .font(theme.text(size::UI, 500.0))
@@ -106,6 +92,10 @@ pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El 
                 .truncate()
                 .min_w(0.0),
         );
+
+    if let Some(chip) = project_chip(s, theme, subtitle.as_deref()) {
+        tab = tab.child(chip);
+    }
 
     if hovered {
         tab = tab.child(
@@ -170,6 +160,28 @@ pub fn view(s: &State, theme: &Theme, item: &PinnedTabItem, index: usize) -> El 
     })
 }
 
+/// Tooltip string for an open or pinned tab (`label · project / workspace` + preview suffix).
+pub fn tab_tooltip(
+    s: &State,
+    kind: &TabKind,
+    ref_id: &str,
+    label: &str,
+    is_preview: bool,
+) -> String {
+    let subtitle = (*kind == TabKind::Session)
+        .then(|| session_subtitle(s, ref_id))
+        .flatten();
+    let base = match subtitle {
+        Some(sub) => format!("{label} · {sub}"),
+        None => label.to_owned(),
+    };
+    if is_preview {
+        format!("{base} (preview — drag or pin to keep)")
+    } else {
+        base
+    }
+}
+
 /// `project / workspace` of a session, as the web's tab tooltips add it.
 pub(super) fn session_subtitle(s: &State, session_id: &str) -> Option<String> {
     let session = s.overview.store.session(session_id)?;
@@ -198,4 +210,70 @@ pub(super) fn session_subtitle(s: &State, session_id: &str) -> Option<String> {
         (None, Some(w)) => Some(w.to_owned()),
         (None, None) => None,
     }
+}
+
+/// Leading icon for an open or pinned tab (`renderTabKindIcon` in `PinnedTabButton.tsx`).
+pub(super) fn tab_kind_icon(
+    s: &State,
+    theme: &Theme,
+    kind: &TabKind,
+    ref_id: &str,
+    active: bool,
+) -> El {
+    let color = if active { theme.fg } else { theme.muted };
+    match kind {
+        TabKind::Session => {
+            if let Some(bot) = s.bots.iter().find(|b| b.session_id == ref_id) {
+                return avatar::view(sidebar::face(bot), 16.0, theme);
+            }
+            if let Some(session) = s.overview.store.session(ref_id) {
+                let engine = session
+                    .selected_model
+                    .as_deref()
+                    .and_then(kit::engine_key)
+                    .or_else(|| kit::engine_key(&session.agent))
+                    .or_else(|| session.title.as_deref().and_then(kit::engine_key));
+                if let Some(icon) = engine.and_then(|e| kit::provider_icon(theme, e, 14.0)) {
+                    return icon;
+                }
+                let state = if session.summarizing || session.compacting {
+                    RingState::Working
+                } else {
+                    rows::ring_state(session_ui_state(session, false))
+                };
+                return kit::state_ring(theme, state);
+            }
+            kit::state_ring(theme, RingState::Idle)
+        }
+        TabKind::Terminal => icons::view(&icons::TERMINAL, 13.0, color),
+        TabKind::Diff => icons::view(&icons::FILE_DIFF, 13.0, color),
+        TabKind::File => icons::view(&icons::FILE_TEXT, 13.0, color),
+        TabKind::Memories => icons::view(&icons::BRAIN, 13.0, color),
+        TabKind::Automations => icons::view(&icons::CALENDAR, 13.0, color),
+        TabKind::Other(_) => icons::view(&icons::MESSAGE, 13.0, color),
+    }
+}
+
+/// Compact `project / workspace` chip shown only on `xl` (>= 1280 px) viewports.
+pub(super) fn project_chip(s: &State, theme: &Theme, subtitle: Option<&str>) -> Option<El> {
+    if s.drawer.window_width() < 1280.0 {
+        return None;
+    }
+    let sub = subtitle?;
+    Some(
+        row()
+            .key("tab-chip")
+            .max_w(72.0)
+            .shrink_by(0.0)
+            .px(4.0)
+            .radius(radius::S)
+            .fill(theme.fg.alpha(0.06))
+            .child(
+                text(sub.to_owned())
+                    .font(theme.text(10.0, 400.0))
+                    .color(theme.faint)
+                    .truncate()
+                    .min_w(0.0),
+            ),
+    )
 }

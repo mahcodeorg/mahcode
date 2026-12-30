@@ -59,8 +59,11 @@ impl State {
                 request,
             });
         }
-        if let Some(due) = self.layout_sync.debounce_due {
-            tx.wake_at_key(crate::ui::LAYOUT_SYNC_WAKE, due);
+        if self.layout_sync.in_flight_put.is_none()
+            && self.layout_sync.dirty
+            && let Some(due) = self.layout_sync.debounce_due
+        {
+            tx.wake_at_key(crate::ui::LAYOUT_SYNC_WAKE, due.max(clock));
         }
         false
     }
@@ -251,11 +254,21 @@ impl State {
                     }
                 }
             }
-            Reply::BotOrder(order) => {
-                if let Ok(doc) = order {
+            Reply::BotOrder(order) => match order {
+                Ok(doc) => {
                     self.apply_ui_state_doc(doc, false);
                 }
-            }
+                Err(_) if self.tab_ui.pinned_409_retry_pending => {
+                    self.tab_ui.pinned_409_retry_pending = false;
+                    self.tab_ui.pinned_409_retried = false;
+                    if self.tab_ui.pinned_sync_due.is_none()
+                        && let Some(confirmed) = self.tab_ui.confirmed_pinned_tabs.clone()
+                    {
+                        self.sidebar.store.ui_state.pinned_tabs = confirmed;
+                    }
+                }
+                Err(_) => {}
+            },
             Reply::BotOrderSaved { batch_len, result } => {
                 self.saving_order = false;
                 match result {

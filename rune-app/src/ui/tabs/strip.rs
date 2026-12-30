@@ -230,15 +230,6 @@ fn preview_tab_el(
         ref_id.to_owned()
     };
     let hovered = s.tab_ui.hovered_tab.as_deref() == Some(tab_id);
-    let is_bot = *kind == TabKind::Session && s.bots.iter().any(|b| b.session_id == ref_id);
-    let lead_icon = match kind {
-        TabKind::Session if is_bot => &icons::BOT,
-        TabKind::Session => &icons::MESSAGE,
-        TabKind::Diff => &icons::FILE_DIFF,
-        TabKind::File | TabKind::Terminal | TabKind::Other(_) => &icons::FILE_TEXT,
-        TabKind::Memories => &icons::SPARK,
-        TabKind::Automations => &icons::CALENDAR,
-    };
     let active = s
         .layout
         .as_ref()
@@ -248,15 +239,7 @@ fn preview_tab_el(
     let subtitle = (*kind == TabKind::Session)
         .then(|| pinned::session_subtitle(s, ref_id))
         .flatten();
-    let tooltip = match subtitle {
-        Some(sub) => format!("{label} · {sub}"),
-        None => label.clone(),
-    };
-    let tooltip = if is_preview {
-        format!("{tooltip} (preview — drag or pin to keep)")
-    } else {
-        tooltip
-    };
+    let tooltip = pinned::tab_tooltip(s, kind, ref_id, &label, is_preview);
 
     let tab_id_hover = tab_id.to_owned();
     let tab_id_click = tab_id.to_owned();
@@ -294,17 +277,13 @@ fn preview_tab_el(
         .label(label.clone())
         .help(tooltip)
         .fill(if active {
-            theme.raised
+            theme.canvas
         } else if hovered {
             theme.hover
         } else {
             theme.panel
         })
-        .child(icons::view(
-            lead_icon,
-            13.0,
-            if active { theme.fg } else { theme.muted },
-        ))
+        .child(pinned::tab_kind_icon(s, theme, kind, ref_id, active))
         .child(
             text(label.clone())
                 .font(label_font)
@@ -312,6 +291,10 @@ fn preview_tab_el(
                 .truncate()
                 .min_w(0.0),
         );
+
+    if let Some(chip) = pinned::project_chip(s, theme, subtitle.as_deref()) {
+        tab = tab.child(chip);
+    }
 
     if is_preview {
         tab = tab

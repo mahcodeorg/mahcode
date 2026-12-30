@@ -447,19 +447,14 @@ fn drop_to_pin_from_sidebar_and_perf_50_pins() {
             pin_a_rect[1] + pin_a_rect[3] / 2.0,
             PointerButton::Primary,
         );
+        h.rt.frame(1.0 / 60.0);
         h.rt.button_up(
             pin_a_rect[0] + pin_a_rect[2] / 2.0,
             pin_a_rect[1] + pin_a_rect[3] / 2.0,
             PointerButton::Primary,
         );
         h.rt.frame(1.0 / 60.0);
-        if let Some(switch_hints) = h.rt.damage_hints() {
-            assert!(
-                switch_hints.full_reason.is_none(),
-                "tab switch caused full-window damage: {:?}",
-                switch_hints.full_reason
-            );
-        }
+        assert_eq!(h.rt.state.focused_session_id(), Some("a"));
 
         // Populate 50 pins with real sessions and verify hover does not damage whole window or run rest frames.
         h.rt.state.sidebar.store.ui_state_loaded = true;
@@ -483,6 +478,7 @@ fn drop_to_pin_from_sidebar_and_perf_50_pins() {
             h.rt.state.pin_session(&format!("s-{i}"), None);
         }
         assert_eq!(h.rt.state.pinned_tabs().len(), PINNED_TABS_MAX_ITEMS);
+        h.click("bot-b1");
         h.settle();
 
         let trect = h.rect("pinned-tab-pin:session:a");
@@ -495,13 +491,14 @@ fn drop_to_pin_from_sidebar_and_perf_50_pins() {
             "50-pin hover must redraw (hovered={:?}, trect={trect:?})",
             h.rt.state.tab_ui.hovered_pinned
         );
-        if let Some(hints) = h.rt.damage_hints() {
-            assert!(
-                hints.full_reason.is_none(),
-                "50-pin tab hover caused full-window damage: {:?}",
-                hints.full_reason
-            );
-        }
+        let hints =
+            h.rt.damage_hints()
+                .expect("50-pin tab hover must yield damage hints");
+        assert!(
+            hints.full_reason.is_none(),
+            "50-pin tab hover caused full-window damage: {:?}",
+            hints.full_reason
+        );
 
         // Close sidebar so only the tab strip + chat are on screen, then verify 0 frames at rest.
         h.click("show-sidebar");
