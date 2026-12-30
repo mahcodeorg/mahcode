@@ -41,6 +41,8 @@ mod diff_perf;
 mod diff_transcript;
 #[path = "../diff_transcript_behavior.rs"]
 mod diff_transcript_behavior;
+#[path = "../follow_scroll.rs"]
+mod follow_scroll;
 #[path = "../frame_phone.rs"]
 mod frame_phone;
 #[path = "../frame_phone_more.rs"]

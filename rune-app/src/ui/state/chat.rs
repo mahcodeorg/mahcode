@@ -80,6 +80,8 @@ pub struct Chat {
     pub stopping: bool,
     /// The view shows the end of the chat.
     pub at_bottom: bool,
+    /// Where the view was scrolled to when it last said, to tell which way it went.
+    pub scrolled_to: f32,
     /// Something arrived while the view was scrolled up.
     pub unseen: bool,
     /// The daemon was working on the last turn when the rows were built.
@@ -135,6 +137,7 @@ impl Default for Chat {
             switch: None,
             stopping: false,
             at_bottom: true,
+            scrolled_to: 0.0,
             unseen: false,
             running: false,
             visible_rows: None,
