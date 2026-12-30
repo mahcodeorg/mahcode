@@ -78,17 +78,54 @@ pub fn view(s: &State, cx: &Cx<State>, theme: &Theme, bar: StripBar) -> El {
         );
     }
 
-    let visible_tabs: Vec<(String, String, bool)> = s
+    let visible_tabs: Vec<(String, TabKind, String, Option<String>, bool)> = s
         .layout
         .as_ref()
         .and_then(|layout| {
             let group = layout.groups.get(&layout.active_group_id)?;
-            let active_id = group.active_tab_id.as_deref()?;
-            let tab = layout.tabs.get(active_id)?;
-            if tab.kind != TabKind::Session || is_tab_pinned(pinned_tabs, "session", &tab.ref_id) {
-                return Some(Vec::new());
+            let active_id = group.active_tab_id.as_deref();
+            let mut out = Vec::new();
+            for tid in &group.tab_ids {
+                let Some(tab) = layout.tabs.get(tid) else {
+                    continue;
+                };
+                match &tab.kind {
+                    TabKind::Session => {
+                        if !is_tab_pinned(pinned_tabs, "session", &tab.ref_id)
+                            && active_id == Some(tid.as_str())
+                        {
+                            out.push((
+                                tab.id.clone(),
+                                tab.kind.clone(),
+                                tab.ref_id.clone(),
+                                tab.title.clone(),
+                                true,
+                            ));
+                        }
+                    }
+                    TabKind::Memories | TabKind::Automations => {
+                        if !is_tab_pinned(pinned_tabs, tab.kind.as_str(), &tab.ref_id) {
+                            out.push((
+                                tab.id.clone(),
+                                tab.kind.clone(),
+                                tab.ref_id.clone(),
+                                tab.title.clone(),
+                                false,
+                            ));
+                        }
+                    }
+                    _ => {
+                        out.push((
+                            tab.id.clone(),
+                            tab.kind.clone(),
+                            tab.ref_id.clone(),
+                            tab.title.clone(),
+                            false,
+                        ));
+                    }
+                }
             }
-            Some(vec![(tab.id.clone(), tab.ref_id.clone(), true)])
+            Some(out)
         })
         .unwrap_or_default();
 
@@ -109,13 +146,17 @@ pub fn view(s: &State, cx: &Cx<State>, theme: &Theme, bar: StripBar) -> El {
         .map(|l| l.active_group_id.clone())
         .unwrap_or_else(|| "group-1".to_owned());
 
-    for (index, (tab_id, session_id, is_preview)) in visible_tabs.into_iter().enumerate() {
+    for (index, (tab_id, kind, ref_id, title_override, is_preview)) in
+        visible_tabs.into_iter().enumerate()
+    {
         list = list.child(preview_tab_el(
             s,
             theme,
             &group_id,
             &tab_id,
-            &session_id,
+            &kind,
+            &ref_id,
+            title_override.as_deref(),
             is_preview,
             index,
         ));
@@ -140,19 +181,41 @@ pub fn view(s: &State, cx: &Cx<State>, theme: &Theme, bar: StripBar) -> El {
     col().w_full().shrink_by(0.0).child(line)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn preview_tab_el(
     s: &State,
     theme: &Theme,
     group_id: &str,
     tab_id: &str,
-    session_id: &str,
+    kind: &TabKind,
+    ref_id: &str,
+    title_override: Option<&str>,
     is_preview: bool,
     index: usize,
 ) -> El {
-    let label = s.session_tab_label(session_id);
+    let label = if let Some(t) = title_override.filter(|t| !t.trim().is_empty()) {
+        t.to_owned()
+    } else if *kind == TabKind::Session {
+        s.session_tab_label(ref_id)
+    } else {
+        kind.label().to_owned()
+    };
     let hovered = s.tab_ui.hovered_tab.as_deref() == Some(tab_id);
-    let is_bot = s.bots.iter().any(|b| b.session_id == session_id);
-    let lead_icon = if is_bot { &icons::BOT } else { &icons::MESSAGE };
+    let is_bot = *kind == TabKind::Session && s.bots.iter().any(|b| b.session_id == ref_id);
+    let lead_icon = match kind {
+        TabKind::Session if is_bot => &icons::BOT,
+        TabKind::Session => &icons::MESSAGE,
+        TabKind::Diff => &icons::FILE_DIFF,
+        TabKind::File | TabKind::Terminal | TabKind::Other(_) => &icons::FILE_TEXT,
+        TabKind::Memories => &icons::SPARK,
+        TabKind::Automations => &icons::CALENDAR,
+    };
+    let active = s
+        .layout
+        .as_ref()
+        .and_then(|l| l.groups.get(group_id))
+        .and_then(|g| g.active_tab_id.as_deref())
+        == Some(tab_id);
     let tooltip = if is_preview {
         format!("{label} (preview — drag or pin to keep)")
     } else {
@@ -167,9 +230,9 @@ fn preview_tab_el(
     let tab_id_menu = tab_id.to_owned();
     let gid_click = group_id.to_owned();
     let gid_drop = group_id.to_owned();
-    let sid_pin = session_id.to_owned();
-    let sid_drag = session_id.to_owned();
-    let sid_menu = session_id.to_owned();
+    let sid_pin = ref_id.to_owned();
+    let sid_drag = ref_id.to_owned();
+    let sid_menu = ref_id.to_owned();
     let key = format!("tab-{tab_id}");
     let menu_key = key.clone();
 
@@ -190,13 +253,17 @@ fn preview_tab_el(
         .cursor(Cursor::Pointer)
         .no_window_drag()
         .label(tooltip)
-        .border(1.0, theme.border)
-        .fill(theme.raised)
-        .child(icons::view(lead_icon, 13.0, theme.fg))
+        .border(1.0, if active { theme.border } else { theme.hairline })
+        .fill(if active { theme.raised } else { theme.panel })
+        .child(icons::view(
+            lead_icon,
+            13.0,
+            if active { theme.fg } else { theme.muted },
+        ))
         .child(
             text(label.clone())
                 .font(label_font)
-                .color(theme.fg)
+                .color(if active { theme.fg } else { theme.muted })
                 .truncate()
                 .min_w(0.0),
         );

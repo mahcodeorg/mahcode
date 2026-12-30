@@ -43,7 +43,7 @@ pub fn focused_tab_kind(layout: Option<&WorkspaceLayout>) -> Option<TabKind> {
     let layout = layout?;
     let group = layout.groups.get(&layout.active_group_id)?;
     let tab_id = group.active_tab_id.as_deref()?;
-    layout.tabs.get(tab_id).map(|t| t.kind)
+    layout.tabs.get(tab_id).map(|t| t.kind.clone())
 }
 
 pub fn tab_count(layout: Option<&WorkspaceLayout>) -> usize {
@@ -74,7 +74,7 @@ pub fn open_session_op(
     group_id: Option<&str>,
     now_ms: u64,
 ) -> WorkspaceLayout {
-    if find_tab_by_ref(&layout, TabKind::Session, session_id).is_some() {
+    if find_tab_by_ref(&layout, &TabKind::Session, session_id).is_some() {
         return open_tab(
             layout,
             OpenTabInput::session(ids.tab_id, session_id),
@@ -129,7 +129,7 @@ pub fn replace_preview_session_op(
     if split {
         return open_session_op(layout, session_id, ids, true, group_id, now_ms);
     }
-    if let Some((tab_id, gid)) = find_tab_by_ref(&layout, TabKind::Session, session_id) {
+    if let Some((tab_id, gid)) = find_tab_by_ref(&layout, &TabKind::Session, session_id) {
         let (tab_id, gid) = (tab_id.to_owned(), gid.to_owned());
         return activate_tab(layout, &gid, &tab_id);
     }
@@ -205,7 +205,7 @@ pub fn open_terminal_op(
     group_id: Option<&str>,
     now_ms: u64,
 ) -> WorkspaceLayout {
-    if find_tab_by_ref(&layout, TabKind::Terminal, terminal_id).is_some() {
+    if find_tab_by_ref(&layout, &TabKind::Terminal, terminal_id).is_some() {
         return open_tab(
             layout,
             OpenTabInput {
@@ -249,18 +249,18 @@ pub fn open_view_tab_op(
         TabKind::Automations => "automations",
         _ => return layout,
     };
-    if let Some((tab_id, gid)) = find_tab_by_ref(&layout, kind, ref_id) {
+    if let Some((tab_id, gid)) = find_tab_by_ref(&layout, &kind, ref_id) {
         let (tab_id, gid) = (tab_id.to_owned(), gid.to_owned());
         return activate_tab(layout, &gid, &tab_id);
     }
-    let default_title = title.unwrap_or_else(|| kind.label());
+    let default_title = title.unwrap_or_else(|| kind.label()).to_owned();
     open_tab(
         layout,
         OpenTabInput {
             id: ids.tab_id,
             kind,
             ref_id: ref_id.to_owned(),
-            title: Some(default_title.to_owned()),
+            title: Some(default_title),
             pinned: None,
             created_at: None,
         },

@@ -360,7 +360,10 @@ fn wide_bottom_and_side_insets_and_picker_width_in_landscape() {
     let bar = h.rect("status-bar");
     assert!((bar[1] + bar[3] - (430.0 - 21.0)).abs() < 0.5, "{bar:?}");
     let host = h.rect("status-bar-host");
-    assert!(host[0] >= 59.0, "status bar left content clears notch: {host:?}");
+    assert!(
+        host[0] >= 59.0,
+        "status bar left content clears notch: {host:?}"
+    );
     let comp = h.rect("composer-box");
     assert!(
         comp[1] + comp[3] <= bar[1] + 0.5,
@@ -382,7 +385,10 @@ fn wide_bottom_and_side_insets_and_picker_width_in_landscape() {
     ipad.tap("bot-b1");
     ipad.serve();
     let ipad_bar = ipad.rect("status-bar");
-    assert!((ipad_bar[1] + ipad_bar[3] - 748.0).abs() < 0.5, "{ipad_bar:?}");
+    assert!(
+        (ipad_bar[1] + ipad_bar[3] - 748.0).abs() < 0.5,
+        "{ipad_bar:?}"
+    );
     let ipad_comp = ipad.rect("composer-box");
     // Composer bottom should be ~12pt (space::M) above status bar top (724), not 20pt extra.
     assert!(
@@ -392,7 +398,10 @@ fn wide_bottom_and_side_insets_and_picker_width_in_landscape() {
     ipad.rt.update(|s, _| s.set_status_bar_visible(false));
     ipad.settle();
     let rail = ipad.rect("rail");
-    assert!((rail[1] + rail[3] - 748.0).abs() < 0.5, "rail clears bottom inset when bar hidden: {rail:?}");
+    assert!(
+        (rail[1] + rail[3] - 748.0).abs() < 0.5,
+        "rail clears bottom inset when bar hidden: {rail:?}"
+    );
 }
 
 #[test]

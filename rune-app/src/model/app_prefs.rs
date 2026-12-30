@@ -59,7 +59,8 @@ pub struct AppPrefs {
     #[serde(default = "default_true")]
     pub sidebar_open: bool,
     #[serde(default = "default_true")]
-    pub right_panel_open: bool,
+    #[serde(alias = "right_panel_open")]
+    pub overview_open: bool,
     #[serde(default)]
     pub sidebar_width: Option<u16>,
 }
@@ -71,7 +72,7 @@ impl Default for AppPrefs {
             font_size: FontSizePref::default(),
             send_on_enter: true,
             sidebar_open: true,
-            right_panel_open: true,
+            overview_open: true,
             sidebar_width: None,
         }
     }

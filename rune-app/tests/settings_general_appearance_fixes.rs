@@ -160,16 +160,19 @@ impl Harness {
 #[test]
 fn fresh_and_legacy_prefs_start_with_overview_open() {
     let fresh = AppPrefs::default();
-    assert!(fresh.right_panel_open);
+    assert!(fresh.overview_open);
 
     let legacy: Saved = serde_json::from_str(r#"{"prefs":{"theme":"dark"}}"#).unwrap();
-    assert!(legacy.prefs.right_panel_open);
+    assert!(legacy.prefs.overview_open);
+
+    let migrated_closed: AppPrefs = serde_json::from_str(r#"{"right_panel_open":false}"#).unwrap();
+    assert!(!migrated_closed.overview_open);
 
     let (send, _rx) = mpsc::channel();
     let mut state = State::new("fresh_test".to_string(), send);
     assert!(state.overview.open_in(Place::Beside));
     state.restore(legacy);
-    assert!(state.app_prefs.right_panel_open);
+    assert!(state.app_prefs.overview_open);
     assert!(state.overview.open_in(Place::Beside));
 }
 
@@ -196,19 +199,19 @@ fn closing_overview_via_header_and_collapse_survives_reconnect_and_shows_in_sett
     h.serve();
 
     // Overview starts open by default.
-    assert!(h.rt.state.app_prefs.right_panel_open);
+    assert!(h.rt.state.app_prefs.overview_open);
     assert!(h.rt.state.overview.open_in(Place::Beside));
     assert!(h.rt.presented("overview-collapse").is_some());
 
     // Close via header toggle.
     h.click("overview-toggle");
-    assert!(!h.rt.state.app_prefs.right_panel_open);
+    assert!(!h.rt.state.app_prefs.overview_open);
     assert!(!h.rt.state.overview.open_in(Place::Beside));
     assert!(h.rt.presented("overview-collapse").is_none());
 
     // Simulate reconnect (open_server(.., stay = true) -> restore).
     h.reconnect_and_reload();
-    assert!(!h.rt.state.app_prefs.right_panel_open);
+    assert!(!h.rt.state.app_prefs.overview_open);
     assert!(!h.rt.state.overview.open_in(Place::Beside));
 
     // Open Settings -> Appearance and verify the switch reflects closed, then turn it back on.
@@ -229,18 +232,18 @@ fn closing_overview_via_header_and_collapse_survives_reconnect_and_shows_in_sett
             .is_some()
     );
     h.click("app-settings-panels-right-panel-open");
-    assert!(h.rt.state.app_prefs.right_panel_open);
+    assert!(h.rt.state.app_prefs.overview_open);
     assert!(h.rt.state.overview.open_in(Place::Beside));
 
     // Close Settings, then close via the card's collapse button and verify reconnect keeps it closed.
     h.rt.update(|s, _| s.close_app_settings());
     h.serve();
     h.click("overview-collapse");
-    assert!(!h.rt.state.app_prefs.right_panel_open);
+    assert!(!h.rt.state.app_prefs.overview_open);
     assert!(!h.rt.state.overview.open_in(Place::Beside));
 
     h.reconnect_and_reload();
-    assert!(!h.rt.state.app_prefs.right_panel_open);
+    assert!(!h.rt.state.app_prefs.overview_open);
     assert!(!h.rt.state.overview.open_in(Place::Beside));
 }
 
@@ -273,7 +276,7 @@ fn switching_servers_keeps_window_wide_panel_choice() {
         &path_b,
         &Saved {
             prefs: AppPrefs {
-                right_panel_open: true,
+                overview_open: true,
                 ..AppPrefs::default()
             },
             ..Saved::default()
@@ -295,14 +298,14 @@ fn switching_servers_keeps_window_wide_panel_choice() {
     h.serve();
 
     h.click("overview-toggle");
-    assert!(!h.rt.state.app_prefs.right_panel_open);
+    assert!(!h.rt.state.app_prefs.overview_open);
     assert!(!h.rt.state.overview.open_in(Place::Beside));
 
     h.rt.update(|s, _| {
         s.connect_to("srv-b");
     });
     h.serve();
-    assert!(!h.rt.state.app_prefs.right_panel_open);
+    assert!(!h.rt.state.app_prefs.overview_open);
     assert!(!h.rt.state.overview.open_in(Place::Beside));
     let _ = std::fs::remove_dir_all(&dir);
 }

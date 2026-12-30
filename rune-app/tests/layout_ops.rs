@@ -213,7 +213,7 @@ fn layout_ops_focus_open_split_close_and_cycle() {
     ));
     assert_eq!(focused_session_id(Some(&split)), Some("s2"));
     assert_eq!(
-        find_tab_by_ref(&split, TabKind::Session, "s1").map(|(_, g)| g),
+        find_tab_by_ref(&split, &TabKind::Session, "s1").map(|(_, g)| g),
         Some("g1")
     );
 
@@ -284,15 +284,15 @@ fn replace_preview_session_replaces_in_place_and_never_overwrites_pinned() {
         replace_preview_session_op(with_term, "s2", next_ids(), false, None, None, 1_002);
     let gid = replaced.active_group_id.clone();
     assert_eq!(replaced.groups[&gid].tab_ids.len(), 2);
-    assert!(find_tab_by_ref(&replaced, TabKind::Terminal, "term-1").is_some());
-    assert!(find_tab_by_ref(&replaced, TabKind::Session, "s1").is_none());
+    assert!(find_tab_by_ref(&replaced, &TabKind::Terminal, "term-1").is_some());
+    assert!(find_tab_by_ref(&replaced, &TabKind::Session, "s1").is_none());
     assert_eq!(focused_session_id(Some(&replaced)), Some("s2"));
 
     let split = replace_preview_session_op(base(), "s2", next_ids(), true, None, None, 1_001);
     assert_eq!(list_leaf_groups(&split.root).len(), 2);
     assert_eq!(focused_session_id(Some(&split)), Some("s2"));
     assert_eq!(
-        find_tab_by_ref(&split, TabKind::Session, "s1").map(|(_, g)| g),
+        find_tab_by_ref(&split, &TabKind::Session, "s1").map(|(_, g)| g),
         Some("g1")
     );
 
@@ -308,7 +308,7 @@ fn replace_preview_session_replaces_in_place_and_never_overwrites_pinned() {
         1_001,
     );
     assert_eq!(with_child.groups["g1"].tab_ids.len(), 2);
-    assert!(find_tab_by_ref(&with_child, TabKind::Session, "manager").is_some());
+    assert!(find_tab_by_ref(&with_child, &TabKind::Session, "manager").is_some());
     assert_eq!(focused_session_id(Some(&with_child)), Some("child-1"));
 
     let with_child2 = replace_preview_session_op(
@@ -321,8 +321,8 @@ fn replace_preview_session_replaces_in_place_and_never_overwrites_pinned() {
         1_002,
     );
     assert_eq!(with_child2.groups["g1"].tab_ids.len(), 2);
-    assert!(find_tab_by_ref(&with_child2, TabKind::Session, "manager").is_some());
-    assert!(find_tab_by_ref(&with_child2, TabKind::Session, "child-1").is_none());
+    assert!(find_tab_by_ref(&with_child2, &TabKind::Session, "manager").is_some());
+    assert!(find_tab_by_ref(&with_child2, &TabKind::Session, "child-1").is_none());
     assert_eq!(focused_session_id(Some(&with_child2)), Some("child-2"));
 
     let after_close = close_focused_op(with_child2);
@@ -346,7 +346,7 @@ fn open_view_tab_and_open_terminal_reuse_existing() {
     let with_mem = open_view_tab_op(base(), TabKind::Memories, next_ids(), None, None, 1_001);
     assert_eq!(focused_tab_kind(Some(&with_mem)), Some(TabKind::Memories));
     assert_eq!(focused_session_id(Some(&with_mem)), None);
-    let mem_tid = find_tab_by_ref(&with_mem, TabKind::Memories, "memories")
+    let mem_tid = find_tab_by_ref(&with_mem, &TabKind::Memories, "memories")
         .map(|(tid, _)| tid.to_owned())
         .unwrap();
     assert_eq!(with_mem.tabs[&mem_tid].title.as_deref(), Some("Memories"));
@@ -373,7 +373,7 @@ fn open_view_tab_and_open_terminal_reuse_existing() {
     assert_eq!(back_to_mem.tabs.len(), 3);
 
     let term = open_terminal_op(base(), "term-1", next_ids(), Some("Terminal"), None, 1_001);
-    let (term_tid, _) = find_tab_by_ref(&term, TabKind::Terminal, "term-1").unwrap();
+    let (term_tid, _) = find_tab_by_ref(&term, &TabKind::Terminal, "term-1").unwrap();
     let term_tid = term_tid.to_owned();
     assert_eq!(term.tabs[&term_tid].title.as_deref(), Some("Terminal"));
     let gid = term.active_group_id.clone();

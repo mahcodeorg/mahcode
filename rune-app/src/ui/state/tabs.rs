@@ -73,7 +73,10 @@ impl State {
         if clock >= due {
             self.tab_ui.pinned_sync_due = None;
             let items = self.sidebar.store.ui_state.pinned_tabs.clone();
-            self.put_ui_state(serde_json::json!({ "pinned_tabs": items }));
+            self.put_ui_state_from(
+                serde_json::json!({ "pinned_tabs": items }),
+                crate::model::settings::types::UiStateSaveOrigin::Tabs,
+            );
             return false;
         }
         tx.wake_at_key(crate::ui::PINNED_SYNC_WAKE, due);

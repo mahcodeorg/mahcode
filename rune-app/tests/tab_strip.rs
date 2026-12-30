@@ -271,3 +271,58 @@ fn drop_to_pin_from_sidebar_and_perf_50_pins() {
         let _ = State::pin_session;
     });
 }
+
+#[test]
+fn unsupported_tabs_show_in_strip_can_close_and_preserve_non_session_pins() {
+    let mut h = Harness::new("ts_unsupported", WIDE);
+    let mut layout =
+        mahcode_app::model::layout::create_default_session_layout("s1", "t1", "g1", 1000);
+    layout = mahcode_app::model::layout::open_tab(
+        layout,
+        mahcode_app::model::layout::OpenTabInput {
+            id: "t-unk".into(),
+            kind: mahcode_app::model::layout::TabKind::Other("canvas".into()),
+            ref_id: "board-1".into(),
+            title: Some("Whiteboard".into()),
+            pinned: None,
+            created_at: None,
+        },
+        None,
+        1001,
+    );
+    h.rt.update(|s, _| {
+        s.layout = Some(layout);
+        s.sidebar
+            .store
+            .ui_state
+            .pinned_tabs
+            .push(PinnedTabItem {
+                id: "pin:memories:memories".into(),
+                kind: "memories".into(),
+                target: "memories".into(),
+                title: Some("Memories".into()),
+                workspace_id: None,
+                project_id: None,
+            });
+    });
+    h.settle();
+
+    assert!(h.shows("tab-t-unk"));
+    assert!(h.shows("unsupported-tab-pane"));
+    assert!(h.shows("pinned-tab-pin:memories:memories"));
+
+    // Pinning/unpinning/deleting a session preserves non-session pins.
+    h.rt.state.pin_session("s1", None);
+    assert_eq!(h.rt.state.pinned_tabs().len(), 2);
+    h.rt.state.apply_overview(OverviewMessage::Done(
+        Act::Delete("s1".into()),
+        Ok(Outcome::default()),
+    ));
+    assert_eq!(h.rt.state.pinned_tabs().len(), 1);
+    assert_eq!(h.rt.state.pinned_tabs()[0].kind, "memories");
+
+    // Closing the unsupported tab removes it cleanly.
+    h.rt.update(|s, _| s.close_layout_tab("t-unk"));
+    h.settle();
+    assert!(!h.shows("tab-t-unk"));
+}

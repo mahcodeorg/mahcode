@@ -460,7 +460,7 @@ impl State {
                         self.ask(super::Request::SaveWorkspaceLayout {
                             workspace_id,
                             seq,
-                            request,
+                            request: *request,
                         });
                     }
                     crate::model::layout::sync::PutOutcome::Failed => {}

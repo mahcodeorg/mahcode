@@ -216,6 +216,7 @@ pub struct LayoutSync {
     pub dirty: bool,
     pub pending_ops: Vec<LayoutSyncOp>,
     pub in_flight_ops: Vec<LayoutSyncOp>,
+    pub in_flight_layout: Option<WorkspaceLayout>,
     pub get_seq: u64,
     pub put_seq: u64,
     pub in_flight_put: Option<(u64, u64)>,
@@ -231,7 +232,7 @@ pub enum PutOutcome {
     RetryConflict {
         workspace_id: String,
         seq: u64,
-        request: PutLayoutRequest,
+        request: Box<PutLayoutRequest>,
         rebased: WorkspaceLayout,
     },
     Failed,
@@ -245,6 +246,7 @@ impl LayoutSync {
         self.dirty = false;
         self.pending_ops.clear();
         self.in_flight_ops.clear();
+        self.in_flight_layout = None;
         self.get_seq = self.get_seq.wrapping_add(1);
         self.put_seq = self.put_seq.wrapping_add(1);
         self.in_flight_put = None;
@@ -264,6 +266,7 @@ impl LayoutSync {
         self.dirty = false;
         self.pending_ops.clear();
         self.in_flight_ops.clear();
+        self.in_flight_layout = None;
         self.in_flight_put = None;
         self.retried_conflict = false;
         self.debounce_due = None;
@@ -332,6 +335,7 @@ impl LayoutSync {
         self.debounce_due = None;
         self.dirty = false;
         self.in_flight_ops = std::mem::take(&mut self.pending_ops);
+        self.in_flight_layout = Some(layout.clone());
         self.put_seq = self.put_seq.wrapping_add(1);
         self.retried_conflict = false;
         self.in_flight_put = Some((self.put_seq, self.revision));
@@ -370,8 +374,8 @@ impl LayoutSync {
                 }
                 self.failures = 0;
                 self.retried_conflict = false;
-                let in_flight_ops = std::mem::take(&mut self.in_flight_ops);
-                let _ = in_flight_ops;
+                self.in_flight_ops.clear();
+                self.in_flight_layout = None;
                 if !self.dirty {
                     PutOutcome::Saved(saved.layout)
                 } else {
@@ -384,21 +388,27 @@ impl LayoutSync {
                 }
             }
             Ok(Err(server_doc)) if !self.retried_conflict => {
+                // Current web behaviour (since bc9394d1): resave the local layout as-is on the
+                // server's newer revision instead of replaying ops onto the server doc.
                 self.retried_conflict = true;
-                let rebased = apply_sync_ops(server_doc.layout, &self.in_flight_ops);
+                let rebased = self
+                    .in_flight_layout
+                    .clone()
+                    .unwrap_or_else(|| apply_sync_ops(server_doc.layout, &self.in_flight_ops));
                 self.put_seq = self.put_seq.wrapping_add(1);
                 self.in_flight_put = Some((self.put_seq, server_doc.revision));
                 PutOutcome::RetryConflict {
                     workspace_id: workspace_id.to_owned(),
                     seq: self.put_seq,
-                    request: PutLayoutRequest {
+                    request: Box::new(PutLayoutRequest {
                         base_revision: server_doc.revision,
                         layout: rebased.clone(),
-                    },
+                    }),
                     rebased,
                 }
             }
             Ok(Err(_)) | Err(_) => {
+                self.in_flight_layout = None;
                 self.restore_failed_ops();
                 self.failures += 1;
                 if self.failures <= MAX_FLUSH_RETRIES {

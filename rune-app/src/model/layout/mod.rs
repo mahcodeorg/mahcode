@@ -15,8 +15,7 @@ pub const MAX_TABS: usize = 200;
 pub const MIN_RATIO: f64 = 0.1;
 pub const MAX_RATIO: f64 = 0.9;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TabKind {
     Session,
     Terminal,
@@ -24,10 +23,23 @@ pub enum TabKind {
     File,
     Memories,
     Automations,
+    Other(String),
 }
 
 impl TabKind {
-    pub fn label(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
+        match self {
+            TabKind::Session => "session",
+            TabKind::Terminal => "terminal",
+            TabKind::Diff => "diff",
+            TabKind::File => "file",
+            TabKind::Memories => "memories",
+            TabKind::Automations => "automations",
+            TabKind::Other(s) => s.as_str(),
+        }
+    }
+
+    pub fn label(&self) -> &str {
         match self {
             TabKind::Memories => "Memories",
             TabKind::Automations => "Automations",
@@ -35,11 +47,33 @@ impl TabKind {
             TabKind::Diff => "Diff",
             TabKind::File => "File",
             TabKind::Session => "Session",
+            TabKind::Other(s) => s.as_str(),
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+impl Serialize for TabKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for TabKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Ok(match s.as_str() {
+            "session" => TabKind::Session,
+            "terminal" => TabKind::Terminal,
+            "diff" => TabKind::Diff,
+            "file" => TabKind::File,
+            "memories" => TabKind::Memories,
+            "automations" => TabKind::Automations,
+            _ => TabKind::Other(s),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayoutTab {
     pub id: String,
     pub kind: TabKind,
@@ -50,14 +84,18 @@ pub struct LayoutTab {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<bool>,
     pub created_at: u64,
+    #[serde(default, flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TabGroup {
     pub id: String,
     pub tab_ids: Vec<String>,
     pub active_tab_id: Option<String>,
     pub mru: Vec<String>,
+    #[serde(default, flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +125,8 @@ pub struct WorkspaceLayout {
     pub groups: HashMap<String, TabGroup>,
     pub root: LayoutNode,
     pub active_group_id: String,
+    #[serde(default, flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -146,6 +186,7 @@ pub fn create_empty_layout(group_id: &str) -> WorkspaceLayout {
             tab_ids: Vec::new(),
             active_tab_id: None,
             mru: Vec::new(),
+            extra: serde_json::Map::new(),
         },
     );
     WorkspaceLayout {
@@ -155,6 +196,7 @@ pub fn create_empty_layout(group_id: &str) -> WorkspaceLayout {
             group_id: group_id.to_owned(),
         },
         active_group_id: group_id.to_owned(),
+        extra: serde_json::Map::new(),
     }
 }
 
@@ -202,13 +244,13 @@ pub fn find_tab_group<'a>(layout: &'a WorkspaceLayout, tab_id: &str) -> Option<&
 /// Returns `(tab_id, group_id)`.
 pub fn find_tab_by_ref<'a>(
     layout: &'a WorkspaceLayout,
-    kind: TabKind,
+    kind: &TabKind,
     ref_id: &str,
 ) -> Option<(&'a str, &'a str)> {
     for (group_id, group) in &layout.groups {
         for tab_id in &group.tab_ids {
             if let Some(tab) = layout.tabs.get(tab_id)
-                && tab.kind == kind
+                && &tab.kind == kind
                 && tab.ref_id == ref_id
             {
                 return Some((tab_id.as_str(), group_id.as_str()));
@@ -246,7 +288,7 @@ pub fn open_tab(
     target_group_id: Option<&str>,
     now_ms: u64,
 ) -> WorkspaceLayout {
-    if let Some((tab_id, group_id)) = find_tab_by_ref(&layout, input.kind, &input.ref_id) {
+    if let Some((tab_id, group_id)) = find_tab_by_ref(&layout, &input.kind, &input.ref_id) {
         let (tab_id, group_id) = (tab_id.to_owned(), group_id.to_owned());
         return activate_tab(layout, &group_id, &tab_id);
     }
@@ -267,6 +309,7 @@ pub fn open_tab(
         title: input.title,
         pinned: input.pinned,
         created_at: input.created_at.unwrap_or(now_ms),
+        extra: serde_json::Map::new(),
     };
     group.tab_ids.push(tab.id.clone());
     group.active_tab_id = Some(tab.id.clone());
@@ -546,6 +589,7 @@ pub fn split_group(
             tab_ids: Vec::new(),
             active_tab_id: None,
             mru: Vec::new(),
+            extra: serde_json::Map::new(),
         },
     );
     layout

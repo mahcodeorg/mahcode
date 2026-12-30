@@ -433,7 +433,10 @@ fn options_menu_disabled_before_ui_state_loaded_and_save_error_shows_toast() {
             },
         });
     });
-    assert!(rt.state.toast.is_none(), "usage save must not trigger sidebar toast");
+    assert!(
+        rt.state.toast.is_none(),
+        "usage save must not trigger sidebar toast"
+    );
     rt.update(|s: &mut State, _| {
         s.apply_preferences(mahcode_app::model::settings::types::StampedReply {
             generation: 0,

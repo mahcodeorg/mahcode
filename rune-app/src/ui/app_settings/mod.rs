@@ -285,7 +285,9 @@ impl State {
             .prefs
             .sidebar
             .show_external_worktrees = next;
-        self.put_sidebar_ui_state(json!({ "prefs": { "sidebar": { "show_external_worktrees": next } } }));
+        self.put_sidebar_ui_state(
+            json!({ "prefs": { "sidebar": { "show_external_worktrees": next } } }),
+        );
     }
 
     pub fn toggle_sidebar_show_empty_primary(&mut self) {
@@ -294,7 +296,9 @@ impl State {
         }
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_empty_primary;
         self.sidebar.store.ui_state.prefs.sidebar.show_empty_primary = next;
-        self.put_sidebar_ui_state(json!({ "prefs": { "sidebar": { "show_empty_primary": next } } }));
+        self.put_sidebar_ui_state(
+            json!({ "prefs": { "sidebar": { "show_empty_primary": next } } }),
+        );
     }
 
     pub fn toggle_sidebar_show_models(&mut self) {
@@ -312,11 +316,11 @@ impl State {
     }
 
     /// Sets whether the bot overview is open in `place`. For [`overview::Place::Beside`],
-    /// this is the single source of truth that updates both `overview` and `app_prefs.right_panel_open`
+    /// this is the single source of truth that updates both `overview` and `app_prefs.overview_open`
     /// and persists `AppPrefs`. `Over` and `Page` stay ephemeral.
     pub fn set_overview_open(&mut self, place: overview::Place, open: bool) {
         if place == overview::Place::Beside {
-            self.app_prefs.right_panel_open = open;
+            self.app_prefs.overview_open = open;
             panels::sync_right_panel(&self.app_prefs, &mut self.overview);
             self.save();
         } else {
@@ -324,8 +328,8 @@ impl State {
         }
     }
 
-    pub fn toggle_panel_right_panel_open(&mut self) {
-        self.set_overview_open(overview::Place::Beside, !self.app_prefs.right_panel_open);
+    pub fn toggle_panel_overview_open(&mut self) {
+        self.set_overview_open(overview::Place::Beside, !self.app_prefs.overview_open);
     }
 
     pub fn set_status_bar_visible(&mut self, visible: bool) {

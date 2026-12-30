@@ -21,9 +21,9 @@ pub fn sidebar_inset(prefs: &AppPrefs, wide: bool, sidebar_width: f32) -> f32 {
     }
 }
 
-/// Syncs `AppPrefs::right_panel_open` into the beside-chat overview state.
+/// Syncs `AppPrefs::overview_open` into the beside-chat overview state.
 pub fn sync_right_panel(prefs: &AppPrefs, overview: &mut Overview) {
-    overview.set_open(Place::Beside, prefs.right_panel_open);
+    overview.set_open(Place::Beside, prefs.overview_open);
 }
 
 /// Human-readable label for the toggle-sidebar shortcut (`⌘B` on macOS, `Ctrl+B` elsewhere).

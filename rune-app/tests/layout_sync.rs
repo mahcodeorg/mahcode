@@ -229,7 +229,7 @@ fn layout_sync_rebases_on_409_and_ignores_late_replies() {
         PutOutcome::Ignored
     );
 
-    // 409 conflict rebases local op onto server's newer layout (which has s-remote).
+    // 409 conflict follows current web behaviour (bc9394d1): resaves the local layout as-is on server's newer revision.
     let remote = LayoutSyncOp::OpenSession {
         session_id: "s-remote".into(),
         tab_id: "t-remote".into(),
@@ -259,8 +259,8 @@ fn layout_sync_rebases_on_409_and_ignores_late_replies() {
         panic!("expected RetryConflict");
     };
     assert_eq!(retry_req.base_revision, 5);
-    assert!(find_tab_by_ref(&rebased, TabKind::Session, "s-remote").is_some());
-    assert!(find_tab_by_ref(&rebased, TabKind::Session, "s-local").is_some());
+    assert!(find_tab_by_ref(&rebased, &TabKind::Session, "s-local").is_some());
+    assert!(find_tab_by_ref(&rebased, &TabKind::Session, "s-remote").is_none());
 
     let saved = sync.apply_put_reply(
         "ws-1",
@@ -340,4 +340,93 @@ fn anchor_workspace_and_ws_event_ignore_and_server_reset() {
     assert!(!state.layout_sync.ready);
     assert_eq!(state.layout_sync.workspace_id, None);
     let _ = Request::Bots;
+}
+
+#[test]
+fn round_trip_preserves_all_kinds_unknown_kind_and_unknown_fields() {
+    let raw = serde_json::json!({
+        "workspace_id": "ws-1",
+        "revision": 2,
+        "layout": {
+            "custom_root_field": true,
+            "tabs": {
+                "t-ses": { "id": "t-ses", "kind": "session", "ref": "s1", "created_at": 1000 },
+                "t-term": { "id": "t-term", "kind": "terminal", "ref": "term-1", "title": "Term", "created_at": 1001 },
+                "t-diff": { "id": "t-diff", "kind": "diff", "ref": "a.rs", "created_at": 1002 },
+                "t-file": { "id": "t-file", "kind": "file", "ref": "b.rs", "created_at": 1003 },
+                "t-mem": { "id": "t-mem", "kind": "memories", "ref": "memories", "created_at": 1004 },
+                "t-auto": { "id": "t-auto", "kind": "automations", "ref": "automations", "created_at": 1005 },
+                "t-unk": { "id": "t-unk", "kind": "canvas", "ref": "c1", "title": "Board", "created_at": 1006, "custom_tab_field": 42 }
+            },
+            "groups": {
+                "g1": {
+                    "id": "g1",
+                    "tab_ids": ["t-ses", "t-term", "t-diff", "t-file", "t-mem", "t-auto", "t-unk"],
+                    "active_tab_id": "t-ses",
+                    "mru": ["t-ses"],
+                    "custom_group_field": "keep"
+                }
+            },
+            "root": { "type": "leaf", "group_id": "g1" },
+            "active_group_id": "g1"
+        }
+    });
+    let doc: LayoutDocument = serde_json::from_value(raw).unwrap();
+    let edited = LayoutSyncOp::OpenSession {
+        session_id: "s2".into(),
+        tab_id: "t-s2".into(),
+        group_id: "g1".into(),
+        split: false,
+        target_group_id: None,
+        now_ms: 2000,
+    }
+    .apply(doc.layout.unwrap());
+    let serialized = serde_json::to_value(&edited).unwrap();
+    assert_eq!(serialized["custom_root_field"], true);
+    assert_eq!(serialized["groups"]["g1"]["custom_group_field"], "keep");
+    assert_eq!(serialized["tabs"]["t-unk"]["kind"], "canvas");
+    assert_eq!(serialized["tabs"]["t-unk"]["custom_tab_field"], 42);
+    assert_eq!(serialized["tabs"]["t-term"]["kind"], "terminal");
+    assert_eq!(serialized["tabs"]["t-diff"]["kind"], "diff");
+    assert_eq!(serialized["tabs"]["t-file"]["kind"], "file");
+    assert_eq!(serialized["tabs"]["t-mem"]["kind"], "memories");
+    assert_eq!(serialized["tabs"]["t-auto"]["kind"], "automations");
+    assert_eq!(serialized["tabs"]["t-s2"]["ref"], "s2");
+}
+
+#[test]
+fn no_put_after_failed_load_or_on_workspace_switch() {
+    let mut sync = LayoutSync::default();
+    let (ws, seq) = sync.ensure_workspace(Some("ws-1")).unwrap();
+    assert_eq!(ws, "ws-1");
+
+    // Failed GET leaves ready=false; subsequent edits do not trigger a PUT.
+    assert!(
+        sync.apply_get_reply("ws-1", seq, Err("500".into()), Some("s1"), 1000, 1.0)
+            .is_none()
+    );
+    assert!(!sync.ready);
+    sync.record_op(LayoutSyncOp::CloseFocused, 1.0);
+    let dummy = create_default_session_layout("s1", "t1", "g1", 1000);
+    assert!(sync.poll_flush(10.0, Some(&dummy)).is_none());
+
+    // Switching workspace and receiving an existing layout does NOT mark dirty / write anything.
+    let (_ws2, seq2) = sync.ensure_workspace(Some("ws-2")).unwrap();
+    let loaded = sync
+        .apply_get_reply(
+            "ws-2",
+            seq2,
+            Ok(LayoutDocument {
+                workspace_id: "ws-2".into(),
+                revision: 4,
+                layout: Some(dummy.clone()),
+            }),
+            Some("s1"),
+            1000,
+            2.0,
+        )
+        .unwrap();
+    assert!(sync.ready);
+    assert!(!sync.dirty);
+    assert!(sync.poll_flush(10.0, Some(&loaded)).is_none());
 }

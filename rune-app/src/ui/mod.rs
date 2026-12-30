@@ -353,6 +353,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             automations::view(s, &theme, width, false)
         } else if s.active_page == ActivePage::Memories {
             memories::view(s, &theme, false, reduced_motion)
+        } else if s
+            .focused_tab_kind()
+            .is_some_and(|k| k != crate::model::layout::TabKind::Session)
+        {
+            kit::centered_note(
+                &theme,
+                "Unsupported tab",
+                "This tab type cannot be displayed in the app yet.",
+            )
+            .key("unsupported-tab-pane")
         } else if bot.is_some() || s.managed_session_id().is_some() {
             main_pane(s, bot, &theme, false, place, reduced_motion)
         } else {
