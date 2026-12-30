@@ -7,6 +7,7 @@ edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
 publish = false
+autotests = false
 
 [workspace]
 
@@ -42,6 +43,22 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 rcgen = "0.13"
+
+[[test]]
+name = "all"
+path = "tests/all/main.rs"
+
+[[test]]
+name = "frame_perf"
+path = "tests/frame_perf.rs"
+
+[[test]]
+name = "relay_server"
+path = "tests/relay_server.rs"
+
+[[test]]
+name = "servers_switch"
+path = "tests/servers_switch.rs"
 
 # Workaround, not used by the app: at this revision `rune-host` calls a `rune-runtime` method on
 # Linux that only exists with `test-helpers` (Rune's own workspace always has it on).
