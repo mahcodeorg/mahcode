@@ -438,7 +438,7 @@ fn stop_cancels_and_a_question_is_shown() {
         ),
     ]);
     let chat = &app.state.chats["s1"];
-    assert!(!chat.stopping && chat.attention.is_some());
+    assert!(!chat.stopping && chat.question.is_some());
 }
 
 #[test]

@@ -7,8 +7,8 @@ use rune::{El, MaintainVisibleContentPosition, ScrollSpec, Tx, col, row, text};
 
 use super::kit::{self, Tone, avatar, icons, radius, size, space};
 use super::{
-    Attention, State, Theme, composer, frame, models, overview, sidebar, telemetry, time,
-    transcript, waiting_banner,
+    State, Theme, composer, frame, models, overview, prompts, sidebar, telemetry, time, transcript,
+    waiting_banner,
 };
 use crate::model::overview::quota::{self, Level as QuotaLevel};
 use crate::model::sidebar::model_info::format_tokens;
@@ -352,36 +352,19 @@ pub(super) fn session_notices(
         theme,
         reduced_motion,
     ));
-    let answer_elsewhere = "Answer it in the mahcode web app for now.";
-    match chat.and_then(|c| c.attention.as_ref()) {
-        Some(Attention::Question {
-            question, options, ..
-        }) => cards.push(kit::ask_card(
-            theme,
-            "Question",
-            question,
-            options,
-            answer_elsewhere,
-        )),
-        Some(Attention::Permission {
-            tool,
-            target: perm_target,
-            ..
-        }) => cards.push(kit::ask_card(
-            theme,
-            "Permission",
-            &format!("{tool} {perm_target}"),
-            &[],
-            answer_elsewhere,
-        )),
-        None if target.has_attention => cards.push(kit::ask_card(
+    cards.extend(prompts::cards(s, target.session_id, theme, narrow));
+    if chat.map_or(target.has_attention, |c| {
+        c.question.is_none()
+            && c.permissions.is_empty()
+            && c.fallback_attention(target.has_attention)
+    }) {
+        cards.push(kit::ask_card(
             theme,
             "Waiting for you",
             &format!("{} asked something.", target.name),
             &[],
-            answer_elsewhere,
-        )),
-        None => {}
+            "Waiting for the prompt details from the server.",
+        ));
     }
     if let Some(switch) = chat.and_then(|c| c.switch.as_ref()) {
         cards.push(models::switch_card(switch, theme));

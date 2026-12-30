@@ -225,6 +225,7 @@ impl State {
         self.health = None;
         self.sidebar = sidebar::SidebarUi::default();
         self.chats.clear();
+        self.stale_question_edit.clear();
         self.expanded.clear();
         self.diff_ui.clear();
         self.rail.reset();

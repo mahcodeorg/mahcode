@@ -250,6 +250,12 @@ impl State {
     pub fn apply_overview(&mut self, message: Message) {
         match message {
             Message::Fetched(want, result) => self.fetched(want, result),
+            Message::SessionsFetched(started, result) => {
+                if let Ok(Data::Sessions(sessions)) = &result {
+                    self.observe_session_attention(sessions, started);
+                }
+                self.fetched(Want::Sessions, result);
+            }
             Message::Done(act, result) => self.done(act, result),
         }
     }

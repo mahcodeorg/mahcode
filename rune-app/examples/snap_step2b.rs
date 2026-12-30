@@ -10,7 +10,7 @@ use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::wire::{Event, QuestionOption, ServerMessage};
 use mahcode_app::ui::overview::context_state::UpdatePhase;
-use mahcode_app::ui::{self, Attention, State, kit};
+use mahcode_app::ui::{self, PendingQuestion, State, kit};
 use rune::{App, AppSpec, Cx, col};
 use serde_json::json;
 
@@ -109,18 +109,33 @@ fn make_state(scene: &str) -> State {
             state.live(Incoming::Messages(vec![ServerMessage::Event(
                 Event::QuestionRequested {
                     session_id: "s1".into(),
+                    message_id: "m1".into(),
                     call_id: "q1".into(),
                     question: "Should I water the rosemary too?".into(),
                     options: vec![QuestionOption {
                         label: "Yes".into(),
+                        ..Default::default()
                     }],
+                    multi: false,
                 },
             )]));
             if let Some(c) = state.chats.get_mut("s1") {
-                c.attention = Some(Attention::Question {
+                c.question = Some(PendingQuestion {
+                    message_id: "m1".into(),
                     call_id: "q1".into(),
                     question: "Should I water the rosemary too?".into(),
-                    options: vec!["Yes".into(), "No".into()],
+                    options: vec![
+                        QuestionOption {
+                            label: "Yes".into(),
+                            ..Default::default()
+                        },
+                        QuestionOption {
+                            label: "No".into(),
+                            ..Default::default()
+                        },
+                    ],
+                    multi: false,
+                    offline_error: false,
                 });
             }
         }
