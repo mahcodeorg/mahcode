@@ -119,3 +119,94 @@ fn a_bot_that_is_already_working_says_so_at_once() {
     assert!(h.rect("activity-line").is_some());
     assert!((top(&h, &bubble_key("m38")) - before).abs() < 0.05);
 }
+
+fn added(id: &str) -> Event {
+    Event::UserMessageAdded {
+        session_id: "s1".into(),
+        message_id: id.into(),
+        content: "Water the basil please.".into(),
+        origin_session_id: None,
+        origin_title: None,
+        via: None,
+    }
+}
+
+fn working(h: &Harness) -> bool {
+    h.rect("activity-line").is_some()
+}
+
+/// Sends and lets the daemon store the message.
+fn stored(h: &mut Harness) -> String {
+    h.type_text("Water the basil please.");
+    let id = h.enter();
+    h.live(added(&id));
+    h.wait(0.5);
+    bubble_key(&id)
+}
+
+#[test]
+fn a_stored_message_that_is_not_answered_ends_working() {
+    let mut h = Harness::new("working_unanswered", WIDE, 40);
+    stored(&mut h);
+    assert!(working(&h), "not working while the status is on its way");
+    h.live(Event::ErrorOccurred {
+        session_id: Some("s1".into()),
+        message: "1 waiting message(s) not answered.".into(),
+    });
+    h.wait(0.5);
+    assert!(!working(&h), "still working");
+    assert!(!h.rt.state.bots[0].running(), "the bot was marked running");
+}
+
+/// Mail or a message put in through MCP, with no turn behind it.
+#[test]
+fn a_message_stored_by_someone_else_leaves_the_bot_idle() {
+    let mut h = Harness::new("working_foreign", WIDE, 40);
+    h.live(added("other"));
+    h.wait(0.5);
+    assert!(!working(&h), "working");
+    assert!(!h.rt.state.bots[0].running(), "the bot was marked running");
+}
+
+#[test]
+fn without_any_event_working_ends_after_the_limit_and_nothing_moves() {
+    for (size, at) in [(WIDE, "wide"), (PHONE, "phone")] {
+        let mut h = Harness::new(&format!("working_limit_{at}"), size, 40);
+        let key = stored(&mut h);
+        assert!(working(&h), "{at}");
+        assert!(!h.rt.state.bots[0].running(), "{at}: only the line says it");
+        let (place, scroll) = (top(&h, &key), h.rt.scroll_offset_f64(CHAT));
+        h.wait(4.0);
+        assert!(working(&h), "{at}: ended early");
+        h.wait(1.0);
+        assert!(!working(&h), "{at}: still working");
+        assert_eq!(h.rt.scroll_offset_f64(CHAT), scroll, "{at}");
+        assert!((top(&h, &key) - place).abs() < 0.05, "{at}");
+        h.wait(1.0);
+        assert!(!h.rt.animating(), "{at}: animates at rest");
+        assert!(h.rt.wake_deadline().is_none(), "{at}: asks for frames");
+    }
+}
+
+#[test]
+fn working_has_no_gap_from_enter_to_the_running_status() {
+    let mut h = Harness::new("working_gapless", WIDE, 40);
+    h.type_text("Water the basil please.");
+    let id = h.enter();
+    let mut confirm = Some(added(&id));
+    let mut running = Some(status("running"));
+    for i in 0..30 {
+        h.rt.frame(FRAME);
+        assert!(working(&h), "gone at frame {i}");
+        if i == 3
+            && let Some(event) = confirm.take()
+        {
+            h.live(event);
+        }
+        if i == 15
+            && let Some(event) = running.take()
+        {
+            h.live(event);
+        }
+    }
+}

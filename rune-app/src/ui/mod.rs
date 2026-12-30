@@ -76,6 +76,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= telemetry::poll(s, clock, tx);
     dirty |= transcript::rail::poll(s, clock, tx);
     dirty |= transcript::entrance::poll(s, clock, tx);
+    dirty |= activity::poll(s, clock, tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
     {

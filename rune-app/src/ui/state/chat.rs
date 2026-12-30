@@ -89,6 +89,10 @@ pub struct Chat {
     /// Row keys currently playing a one-shot entrance animation, mapped to their settle deadline
     /// (`None` until the first `poll` after insertion). Cleared after settling for zero overhead.
     pub entering: HashMap<String, Option<f64>>,
+    /// A message sent from here is confirmed and its turn's status has not arrived: the activity
+    /// line, and nothing else, keeps saying "Working". Holds the limit (`None` until the first
+    /// `poll`).
+    pub awaiting_status: Option<Option<f64>>,
 }
 
 impl Default for Chat {
@@ -135,6 +139,7 @@ impl Default for Chat {
             running: false,
             visible_rows: None,
             entering: HashMap::new(),
+            awaiting_status: None,
         }
     }
 }
