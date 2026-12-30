@@ -261,7 +261,8 @@ impl State {
                         if let Some(saved) = self.app_settings.ui_state_saved_usage.clone() {
                             self.sidebar.store.ui_state.prefs.usage = saved;
                         }
-                        self.app_settings.ui_state_error = Some(err.message);
+                        self.app_settings.ui_state_error = Some(err.message.clone());
+                        self.show_toast(err.message, crate::ui::kit::ToastTone::Error);
                     }
                 }
             }

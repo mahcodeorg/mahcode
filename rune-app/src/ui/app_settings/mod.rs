@@ -209,24 +209,36 @@ impl State {
     }
 
     pub fn set_sidebar_group_by(&mut self, group_by: &'static str) {
+        if !self.sidebar.store.ui_state_loaded {
+            return;
+        }
         self.ensure_confirmed_sidebar();
         self.sidebar.store.ui_state.prefs.sidebar.group_by = group_by.to_owned();
         self.put_ui_state(json!({ "prefs": { "sidebar": { "group_by": group_by } } }));
     }
 
     pub fn set_sidebar_sort(&mut self, sort: &'static str) {
+        if !self.sidebar.store.ui_state_loaded {
+            return;
+        }
         self.ensure_confirmed_sidebar();
         self.sidebar.store.ui_state.prefs.sidebar.sort = sort.to_owned();
         self.put_ui_state(json!({ "prefs": { "sidebar": { "sort": sort } } }));
     }
 
     pub fn set_sidebar_filter(&mut self, filter: &'static str) {
+        if !self.sidebar.store.ui_state_loaded {
+            return;
+        }
         self.ensure_confirmed_sidebar();
         self.sidebar.store.ui_state.prefs.sidebar.filter = filter.to_owned();
         self.put_ui_state(json!({ "prefs": { "sidebar": { "filter": filter } } }));
     }
 
     pub fn toggle_sidebar_show_archived(&mut self) {
+        if !self.sidebar.store.ui_state_loaded {
+            return;
+        }
         self.ensure_confirmed_sidebar();
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_archived;
         self.sidebar.store.ui_state.prefs.sidebar.show_archived = next;
@@ -234,6 +246,9 @@ impl State {
     }
 
     pub fn toggle_sidebar_show_external_worktrees(&mut self) {
+        if !self.sidebar.store.ui_state_loaded {
+            return;
+        }
         self.ensure_confirmed_sidebar();
         let next = !self
             .sidebar
@@ -252,6 +267,9 @@ impl State {
     }
 
     pub fn toggle_sidebar_show_empty_primary(&mut self) {
+        if !self.sidebar.store.ui_state_loaded {
+            return;
+        }
         self.ensure_confirmed_sidebar();
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_empty_primary;
         self.sidebar.store.ui_state.prefs.sidebar.show_empty_primary = next;
@@ -259,6 +277,9 @@ impl State {
     }
 
     pub fn toggle_sidebar_show_models(&mut self) {
+        if !self.sidebar.store.ui_state_loaded {
+            return;
+        }
         self.ensure_confirmed_sidebar();
         let next = !self.sidebar.store.ui_state.prefs.sidebar.show_models;
         self.sidebar.store.ui_state.prefs.sidebar.show_models = next;

@@ -77,6 +77,7 @@ fn option_row(
     key: String,
     label: &str,
     checked: bool,
+    disabled: bool,
     role: &'static str,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
@@ -91,18 +92,24 @@ fn option_row(
         .role(role)
         .checked(checked)
         .label(label.to_owned())
-        .hover_fill(theme.hover)
-        .on_press(on_press)
+        .disabled(disabled)
         .child(
             text(label.to_owned())
                 .font(theme.text(size::SMALL, if checked { 500.0 } else { 400.0 }))
-                .color(theme.fg)
+                .color(if disabled { theme.faint } else { theme.fg })
                 .truncate()
                 .grow(1.0)
                 .min_w(0.0),
         );
+    if !disabled {
+        item = item.hover_fill(theme.hover).on_press(on_press);
+    }
     if checked {
-        item = item.child(icons::view(&icons::TICK, 13.0, theme.fg));
+        item = item.child(icons::view(
+            &icons::TICK,
+            13.0,
+            if disabled { theme.faint } else { theme.fg },
+        ));
     }
     item
 }
@@ -112,6 +119,8 @@ pub fn overlay(s: &State, theme: &Theme, _width: f32, height: f32) -> Option<El>
     if !s.sidebar.options_open {
         return None;
     }
+    let loaded = s.sidebar.store.ui_state_loaded;
+    let disabled = !loaded;
     let prefs = &s.sidebar.store.ui_state.prefs.sidebar;
 
     let header = row()
@@ -147,6 +156,7 @@ pub fn overlay(s: &State, theme: &Theme, _width: f32, height: f32) -> Option<El>
             format!("opt-group-{val}"),
             label,
             checked,
+            disabled,
             "menuitemradio",
             move |st: &mut State| st.set_sidebar_group_by(val),
         ));
@@ -167,6 +177,7 @@ pub fn overlay(s: &State, theme: &Theme, _width: f32, height: f32) -> Option<El>
             format!("opt-sort-{val}"),
             label,
             checked,
+            disabled,
             "menuitemradio",
             move |st: &mut State| st.set_sidebar_sort(val),
         ));
@@ -187,6 +198,7 @@ pub fn overlay(s: &State, theme: &Theme, _width: f32, height: f32) -> Option<El>
             format!("opt-filter-{val}"),
             label,
             checked,
+            disabled,
             "menuitemradio",
             move |st: &mut State| st.set_sidebar_filter(val),
         ));
@@ -213,6 +225,7 @@ pub fn overlay(s: &State, theme: &Theme, _width: f32, height: f32) -> Option<El>
             key.to_owned(),
             label,
             checked,
+            disabled,
             "menuitemcheckbox",
             move |st: &mut State| match kind {
                 ToggleKind::Archived => st.toggle_sidebar_show_archived(),
@@ -223,6 +236,15 @@ pub fn overlay(s: &State, theme: &Theme, _width: f32, height: f32) -> Option<El>
         ));
     }
 
+    let notice = (!loaded).then(|| {
+        row().w_full().px(space::S).pt(space::S).child(kit::notice(
+            theme,
+            "opt-ui-state-notice",
+            kit::Tone::Neutral,
+            "Sidebar and panel layout options appear once connected.",
+        ))
+    });
+
     let body = theme.kit.scroll_bar(
         col()
             .w_full()
@@ -231,6 +253,7 @@ pub fn overlay(s: &State, theme: &Theme, _width: f32, height: f32) -> Option<El>
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
+            .children(notice)
             .child(group_sec)
             .child(sort_sec)
             .child(filter_sec)

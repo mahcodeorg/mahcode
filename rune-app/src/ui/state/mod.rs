@@ -530,4 +530,10 @@ impl State {
         self.ask(Request::BotOrder);
         self.ask(Request::Models);
     }
+
+    pub fn retry_sidebar(&mut self) {
+        self.retry();
+        self.sidebar
+            .ask(crate::model::sidebar::worker::Command::RefreshAll);
+    }
 }

@@ -67,6 +67,7 @@ fn fixture_state(
         state.apply_sidebar(&Want::Workspaces(p.id.clone()), Ok(Data::Workspaces(ws)));
     }
     state.apply_sidebar(&Want::Sessions, Ok(Data::Sessions(sessions)));
+    state.sidebar.store.ui_state_loaded = true;
     state
 }
 
@@ -687,4 +688,162 @@ fn drawer_resize_narrow_to_wide_to_narrow_and_width_follows_92_percent_max_480()
     }
     assert!(!rt.state.drawer.is_open());
     assert!(rt.find("drawer").is_none());
+}
+
+#[test]
+fn footer_retry_sends_sidebar_refresh_all() {
+    let mut state = fixture_state(
+        vec![sample_project()],
+        vec![sample_workspace()],
+        vec![sample_bot()],
+        vec![],
+    );
+    let (sb_tx, sb_rx) = mpsc::channel();
+    state.sidebar.connect(sb_tx);
+    state.apply_sidebar(&Want::Projects, Err("projects failed".to_owned()));
+
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 900.0), Env::new(true, 1.0));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find("footer-retry").is_some());
+
+    rt.click("footer-retry");
+    let cmd = sb_rx
+        .recv_timeout(Duration::from_millis(500))
+        .expect("footer-retry must send sidebar RefreshAll");
+    assert!(matches!(
+        cmd,
+        mahcode_app::model::sidebar::worker::Command::RefreshAll
+    ));
+}
+
+#[test]
+fn options_menu_disabled_before_ui_state_loaded_and_save_error_shows_toast() {
+    let mut state = fixture_state(
+        vec![sample_project()],
+        vec![sample_workspace()],
+        vec![sample_bot()],
+        vec![],
+    );
+    state.sidebar.store.ui_state_loaded = false;
+    let (pref_tx, pref_rx) = mpsc::channel();
+    state.preferences.connect(pref_tx);
+
+    let mut rt = Runtime::new(state, ui::view, (1200.0, 900.0), Env::new(true, 1.0));
+    rt.frame(1.0 / 60.0);
+    rt.click(OPTIONS_BTN_KEY);
+    rt.frame(1.0 / 60.0);
+
+    assert!(rt.find("opt-ui-state-notice").is_some());
+    rt.click("opt-group-status");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        rt.state.sidebar.store.ui_state.prefs.sidebar.group_by,
+        "project"
+    );
+    assert!(
+        pref_rx.try_recv().is_err(),
+        "must not save before ui_state_loaded"
+    );
+
+    // Once ui_state_loaded is true, changing an option sends PutUiState, and a failed save
+    // rolls back and shows an error toast.
+    rt.update(|s: &mut State, _| {
+        s.sidebar.store.ui_state_loaded = true;
+    });
+    rt.frame(1.0 / 60.0);
+    rt.click("opt-group-status");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        rt.state.sidebar.store.ui_state.prefs.sidebar.group_by,
+        "status"
+    );
+    assert!(pref_rx.try_recv().is_ok());
+
+    rt.update(|s: &mut State, _| {
+        s.apply_preferences(mahcode_app::model::settings::types::StampedReply {
+            generation: 0,
+            reply: mahcode_app::model::settings::types::Reply::UiStateSaved(Err(
+                mahcode_app::model::settings::types::Refusal {
+                    status: 500,
+                    code: None,
+                    message: "save failed".to_owned(),
+                },
+            )),
+        });
+    });
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        rt.state.sidebar.store.ui_state.prefs.sidebar.group_by,
+        "project"
+    );
+    let toast = rt
+        .state
+        .toast
+        .as_ref()
+        .expect("error toast on save failure");
+    assert_eq!(toast.message, "save failed");
+    assert_eq!(toast.tone, mahcode_app::ui::kit::ToastTone::Error);
+}
+
+#[test]
+fn two_quick_failing_pin_toggles_roll_back_to_confirmed_value() {
+    let (req_tx, req_rx) = mpsc::channel();
+    let mut state = State::new("local".into(), req_tx);
+    state.bots = vec![sample_bot()];
+    state.bots_loaded = true;
+    state.apply_sidebar(&Want::Projects, Ok(Data::Projects(vec![sample_project()])));
+    state.apply_sidebar(
+        &Want::Workspaces("p1".into()),
+        Ok(Data::Workspaces(vec![sample_workspace()])),
+    );
+    let ses = Session {
+        id: "ses-pin".to_owned(),
+        workspace_id: Some("w1".to_owned()),
+        status: "idle".to_owned(),
+        ..Default::default()
+    };
+    state.apply_sidebar(&Want::Sessions, Ok(Data::Sessions(vec![ses])));
+
+    // Two quick toggles before any reply arrives: confirmed value is None (unpinned).
+    state.toggle_pin_session("ses-pin");
+    state.toggle_pin_session("ses-pin");
+
+    let reqs: Vec<_> = req_rx.try_iter().collect();
+    assert_eq!(reqs.len(), 2);
+    let seq1 = match &reqs[0] {
+        mahcode_app::ui::Request::PinSession { seq, pinned, .. } => {
+            assert!(*pinned);
+            *seq
+        }
+        other => panic!("unexpected request: {other:?}"),
+    };
+    let seq2 = match &reqs[1] {
+        mahcode_app::ui::Request::PinSession { seq, pinned, .. } => {
+            assert!(!*pinned);
+            *seq
+        }
+        other => panic!("unexpected request: {other:?}"),
+    };
+
+    // Both fail (first is stale, second is latest): session must roll back to None (confirmed).
+    state.apply(Reply::SessionPinned {
+        session_id: "ses-pin".to_owned(),
+        seq: seq1,
+        result: Err("first failed".to_owned()),
+    });
+    state.apply(Reply::SessionPinned {
+        session_id: "ses-pin".to_owned(),
+        seq: seq2,
+        result: Err("second failed".to_owned()),
+    });
+    assert!(
+        state
+            .overview
+            .store
+            .session("ses-pin")
+            .expect("session")
+            .pinned_at
+            .is_none(),
+        "must roll back to last confirmed value (unpinned)"
+    );
 }

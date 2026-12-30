@@ -155,7 +155,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
                 .hover_fill(theme.danger.alpha(0.16))
                 .role("button")
                 .label(format!("{err} — retry"))
-                .on_press(State::retry)
+                .on_press(State::retry_sidebar)
                 .child(icons::view(&icons::REFRESH_CW, 11.0, theme.danger))
                 .child(
                     text(format!("{err} — retry"))
