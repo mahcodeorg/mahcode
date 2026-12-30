@@ -149,6 +149,7 @@ impl State {
         self.sidebar.ask(sidebar_worker::Command::RefreshAll);
         self.load_status_bar_data();
         self.reset_process_counts();
+        self.refresh_open_app_settings();
     }
 
     fn disconnected(&mut self) {

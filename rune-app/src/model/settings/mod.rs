@@ -2,12 +2,15 @@
 //! schedule builder, and HTTP requests off the UI thread.
 
 pub mod api;
+pub mod devices;
 pub mod draft;
 pub mod mcp;
 pub mod memory;
 pub mod memory_api;
 pub mod quota;
 pub mod schedule;
+pub mod speech;
+pub mod telegram;
 pub mod types;
 pub mod worker;
 pub mod zoned;

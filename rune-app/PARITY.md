@@ -36,7 +36,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [ ] **13. @ mentions** of files and agents. Web: `lib/mentions.ts`, `MentionMenu.tsx`.
 - [ ] **14. Earlier messages with the arrow keys** in the message box. Web: `promptHistory.ts`.
 - [ ] **15. Permission mode** of a session in the message box. Web: `PermissionModePicker.tsx`.
-- [ ] **16. Settings:** Telegram, Speech recognition, Devices & relay, Server.
+- [x] **16. Settings:** Telegram, Speech recognition, Devices & relay, Server.
 - [x] **17. Status bar** with its settings, usage strip and popover with history. Web: `layout/ShellStatusBar.tsx`, `shell/*`, `usage/*`.
 
 ## P3: sessions in depth

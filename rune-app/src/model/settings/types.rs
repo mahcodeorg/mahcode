@@ -7,7 +7,7 @@ use crate::model::overview::types::{Automation, MailboxInfo, McpServer, ProjectR
 use crate::model::sidebar::types::UiState;
 use crate::model::types::Bot;
 
-fn nullable<'de, D, T>(de: D) -> Result<T, D::Error>
+pub(super) fn nullable<'de, D, T>(de: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Default + Deserialize<'de>,
@@ -242,10 +242,12 @@ pub struct PersonalTelegramBot {
     pub invite: Option<InviteInfo>,
 }
 
-/// Optional error inside `PersonalTelegramStatus`.
+/// Optional error inside `TelegramStatus` / `PersonalTelegramStatus`.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct TelegramError {
+    #[serde(deserialize_with = "nullable")]
+    pub code: String,
     #[serde(deserialize_with = "nullable")]
     pub message: String,
 }
@@ -258,6 +260,12 @@ pub struct PersonalTelegramStatus {
     pub state: String,
     #[serde(deserialize_with = "nullable")]
     pub enabled: bool,
+    #[serde(deserialize_with = "nullable")]
+    pub can_manage: bool,
+    pub bot: Option<super::telegram::TelegramBotInfo>,
+    #[serde(deserialize_with = "nullable")]
+    pub accounts: Vec<super::telegram::TelegramAccount>,
+    pub link: Option<InviteInfo>,
     pub error: Option<TelegramError>,
     #[serde(deserialize_with = "nullable")]
     pub bots: Vec<PersonalTelegramBot>,
@@ -561,6 +569,40 @@ pub enum Command {
     DeleteMemory {
         id: String,
     },
+    LoadTelegramSystem {
+        seq: u64,
+    },
+    RunTelegramSystem {
+        seq: u64,
+        action: super::telegram::TelegramSystemAction,
+    },
+    LoadTelegramPersonalGlobal {
+        seq: u64,
+    },
+    RunTelegramPersonalGlobal {
+        seq: u64,
+        action: super::telegram::TelegramPersonalAction,
+    },
+    LoadVoiceMessagesState {
+        seq: u64,
+    },
+    LoadSpeechStatus {
+        seq: u64,
+    },
+    RunSpeechAction {
+        seq: u64,
+        action: super::speech::SpeechAction,
+    },
+    RunSpeechTest {
+        seq: u64,
+    },
+    LoadDevicesSettings {
+        seq: u64,
+    },
+    RevokeRelayDevice {
+        seq: u64,
+        id: String,
+    },
 }
 
 /// A command tagged with the dialog opening generation that issued it.
@@ -722,6 +764,51 @@ pub enum Reply {
         result: Result<super::memory::MemoryRecord, Refusal>,
     },
     MemoryDeleted {
+        id: String,
+        result: Result<(), Refusal>,
+    },
+    TelegramSystemLoaded {
+        seq: u64,
+        result: Result<super::telegram::TelegramStatus, Refusal>,
+    },
+    TelegramSystemActed {
+        seq: u64,
+        is_test: bool,
+        is_connect: bool,
+        result: Result<super::telegram::TelegramStatus, Refusal>,
+    },
+    TelegramPersonalGlobalLoaded {
+        seq: u64,
+        result: Result<Option<PersonalTelegramStatus>, Refusal>,
+    },
+    TelegramPersonalGlobalActed {
+        seq: u64,
+        is_connect: bool,
+        result: Result<Option<PersonalTelegramStatus>, Refusal>,
+    },
+    VoiceMessagesStateLoaded {
+        seq: u64,
+        result: Result<Option<String>, Refusal>,
+    },
+    SpeechStatusLoaded {
+        seq: u64,
+        result: Result<super::speech::SpeechStatus, Refusal>,
+    },
+    SpeechActionFinished {
+        seq: u64,
+        result: Result<super::speech::SpeechStatus, Refusal>,
+    },
+    SpeechTestFinished {
+        seq: u64,
+        result: Result<super::speech::SpeechTest, Refusal>,
+    },
+    DevicesSettingsLoaded {
+        seq: u64,
+        devices: Result<Vec<super::devices::RelayDevice>, Refusal>,
+        relay: Result<RelayStatus, Refusal>,
+    },
+    RelayDeviceRevoked {
+        seq: u64,
         id: String,
         result: Result<(), Refusal>,
     },

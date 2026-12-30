@@ -131,6 +131,8 @@ mod session_chat;
 mod session_reopen;
 #[path = "../settings_automations.rs"]
 mod settings_automations;
+#[path = "../settings_devices.rs"]
+mod settings_devices;
 #[path = "../settings_general_appearance.rs"]
 mod settings_general_appearance;
 #[path = "../settings_general_appearance_fixes.rs"]
@@ -143,6 +145,14 @@ mod settings_models;
 mod settings_permissions;
 #[path = "../settings_quota.rs"]
 mod settings_quota;
+#[path = "../settings_server.rs"]
+mod settings_server;
+#[path = "../settings_speech.rs"]
+mod settings_speech;
+#[path = "../settings_telegram.rs"]
+mod settings_telegram;
+#[path = "../settings_telegram_polling.rs"]
+mod settings_telegram_polling;
 #[path = "../settings_window.rs"]
 mod settings_window;
 #[path = "../shimmer_places.rs"]

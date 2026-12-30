@@ -1,0 +1,19 @@
+{
+  "state": "linked",
+  "enabled": true,
+  "can_manage": true,
+  "bot": {
+    "name": "Demo Mahcode Bot",
+    "username": "demo_mahcode_bot"
+  },
+  "accounts": [
+    {
+      "user_id": "42",
+      "name": "Ada Lovelace",
+      "username": "ada",
+      "linked_at": 1700000000
+    }
+  ],
+  "link": null,
+  "error": null
+}

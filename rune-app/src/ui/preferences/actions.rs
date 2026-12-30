@@ -382,6 +382,18 @@ impl State {
                     }
                 }
             }
+            reply @ (Reply::TelegramSystemLoaded { .. }
+            | Reply::TelegramSystemActed { .. }
+            | Reply::TelegramPersonalGlobalLoaded { .. }
+            | Reply::TelegramPersonalGlobalActed { .. }
+            | Reply::VoiceMessagesStateLoaded { .. }
+            | Reply::SpeechStatusLoaded { .. }
+            | Reply::SpeechActionFinished { .. }
+            | Reply::SpeechTestFinished { .. }
+            | Reply::DevicesSettingsLoaded { .. }
+            | Reply::RelayDeviceRevoked { .. }) => {
+                let _ = self.apply_settings_page_reply(reply);
+            }
             other @ (Reply::AutomationsLoaded(_)
             | Reply::ProjectsLoaded(_)
             | Reply::AutomationSaved { .. }
@@ -700,7 +712,17 @@ impl State {
                     | Reply::MemoriesLoaded { .. }
                     | Reply::MemoryCreated(_)
                     | Reply::MemoryUpdated { .. }
-                    | Reply::MemoryDeleted { .. } => unreachable!(),
+                    | Reply::MemoryDeleted { .. }
+                    | Reply::TelegramSystemLoaded { .. }
+                    | Reply::TelegramSystemActed { .. }
+                    | Reply::TelegramPersonalGlobalLoaded { .. }
+                    | Reply::TelegramPersonalGlobalActed { .. }
+                    | Reply::VoiceMessagesStateLoaded { .. }
+                    | Reply::SpeechStatusLoaded { .. }
+                    | Reply::SpeechActionFinished { .. }
+                    | Reply::SpeechTestFinished { .. }
+                    | Reply::DevicesSettingsLoaded { .. }
+                    | Reply::RelayDeviceRevoked { .. } => unreachable!(),
                 }
             }
         }

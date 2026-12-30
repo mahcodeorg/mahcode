@@ -1,0 +1,6 @@
+{
+  "state": "online",
+  "relay_url": "https://relay.example.com",
+  "machine_name": "demo-studio",
+  "last_error": null
+}

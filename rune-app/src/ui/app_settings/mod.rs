@@ -3,6 +3,7 @@
 mod about;
 mod appearance;
 mod automations;
+mod devices;
 mod general;
 mod keyboard;
 mod mcp;
@@ -10,6 +11,10 @@ mod models;
 pub mod panels;
 mod permissions;
 pub(in crate::ui) mod quota;
+mod server;
+mod speech;
+mod telegram;
+mod telegram_personal;
 mod utility;
 
 use std::cell::RefCell;
@@ -21,7 +26,7 @@ use serde_json::{Value, json};
 use super::kit::picker::PickerState;
 use super::kit::{self, NavGroup, NavItem, Search, SettingsShell, Theme, Tone, icons, size, space};
 use super::{State, overview};
-use crate::model::app_prefs::{self, FontSizePref, SectionMeta, SettingsSection};
+use crate::model::app_prefs::{self, FontSizePref, SettingsSection};
 use crate::model::overview::types::{McpServer, UtilityModels};
 use crate::model::settings::quota::{
     move_provider, normalize_model_value, set_mode, toggle_hidden,
@@ -110,6 +115,9 @@ pub struct AppSettingsState {
     pub mcp_loaded: bool,
     pub mcp_loading: bool,
     pub mcp_error: Option<String>,
+    pub telegram: telegram::TelegramSettingsState,
+    pub speech: speech::SpeechSettingsState,
+    pub devices: devices::DevicesSettingsState,
 }
 
 /// Renders a disabled compact button using 35%-contrast theme colours (no `.opacity()` layer).
@@ -457,22 +465,47 @@ impl State {
         }
         self.load_mcp_servers(true);
     }
+
+    pub fn refresh_open_app_settings(&mut self) {
+        if !self.app_settings.open {
+            return;
+        }
+        match self.app_settings.section {
+            SettingsSection::Telegram => self.load_telegram_settings(),
+            SettingsSection::Speech => self.load_speech_settings(),
+            SettingsSection::Devices => self.load_devices_settings(),
+            _ => {}
+        }
+    }
+
+    pub fn poll_app_settings(&mut self, clock: f64, tx: &mut rune::Tx) -> bool {
+        self.poll_telegram_settings(clock, tx) | self.poll_speech_settings(clock, tx)
+    }
+
+    pub(in crate::ui) fn apply_settings_page_reply(
+        &mut self,
+        reply: crate::model::settings::types::Reply,
+    ) -> Option<crate::model::settings::types::Reply> {
+        let reply = telegram_personal::apply_reply(self, reply)?;
+        let reply = speech::apply_reply(self, reply)?;
+        devices::apply_reply(self, reply)
+    }
 }
 
 fn nav_visual(id: SettingsSection) -> (&'static rune::Icon, Tone) {
     match id {
-        SettingsSection::General => (&icons::SETTINGS, Tone::Accent),
+        SettingsSection::General => (&icons::SLIDERS_HORIZONTAL, Tone::Accent),
         SettingsSection::Appearance => (&icons::PALETTE, Tone::Accent),
-        SettingsSection::Keyboard => (&icons::BRACES, Tone::Warn),
+        SettingsSection::Keyboard => (&icons::KEYBOARD, Tone::Warn),
         SettingsSection::Models => (&icons::SPARK, Tone::Accent),
-        SettingsSection::Utility => (&icons::CHIP, Tone::Success),
-        SettingsSection::Speech => (&icons::MESSAGE, Tone::Warn),
+        SettingsSection::Utility => (&icons::WRENCH, Tone::Success),
+        SettingsSection::Speech => (&icons::MIC, Tone::Attention),
         SettingsSection::Permissions => (&icons::SHIELD, Tone::Success),
         SettingsSection::Automations => (&icons::CALENDAR, Tone::Unread),
         SettingsSection::Mcp => (&icons::PLUG, Tone::Accent),
         SettingsSection::Telegram => (&icons::PLANE, Tone::Unread),
-        SettingsSection::Server => (&icons::EXTERNAL, Tone::Unread),
-        SettingsSection::Devices => (&icons::USER, Tone::Success),
+        SettingsSection::Server => (&icons::SERVER, Tone::Unread),
+        SettingsSection::Devices => (&icons::SMARTPHONE, Tone::Success),
         SettingsSection::Quota => (&icons::GAUGE, Tone::Danger),
         SettingsSection::About => (&icons::REASONING, Tone::Neutral),
     }
@@ -547,19 +580,21 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
     };
 
     let active = s.app_settings.section;
-    let meta = app_prefs::section_meta(active);
     let page = match active {
         SettingsSection::General => general::view(s, theme, phone),
         SettingsSection::Appearance => appearance::view(s, theme, phone),
         SettingsSection::Keyboard => keyboard::view(s, theme, phone),
         SettingsSection::Models => models::view(s, theme, phone),
         SettingsSection::Utility => utility::view(s, theme, phone),
+        SettingsSection::Speech => speech::view(s, theme, phone),
         SettingsSection::Permissions => permissions::view(s, theme, phone),
         SettingsSection::Automations => automations::view(s, theme, phone),
         SettingsSection::Mcp => mcp::view(s, theme, phone),
+        SettingsSection::Telegram => telegram::view(s, theme, phone),
+        SettingsSection::Server => server::view(s, theme, phone),
+        SettingsSection::Devices => devices::view(s, theme, phone),
         SettingsSection::Quota => quota::view(s, theme, phone),
         SettingsSection::About => about::view(s, theme, phone),
-        _ => placeholder(theme, meta, phone),
     };
 
     let content = col()
@@ -594,19 +629,12 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         layers.extend(utility::overlays(s, theme, width, height, phone));
     } else if active == SettingsSection::Quota {
         layers.extend(quota::overlays(s, theme, width, height, phone));
+    } else if active == SettingsSection::Telegram {
+        layers.extend(telegram::overlays(s, theme));
+    } else if active == SettingsSection::Speech {
+        layers.extend(speech::overlays(s, theme));
+    } else if active == SettingsSection::Devices {
+        layers.extend(devices::overlays(s, theme));
     }
     layers
-}
-
-fn placeholder(theme: &Theme, meta: SectionMeta, phone: bool) -> El {
-    col()
-        .w_full()
-        .gap(kit::space::XL)
-        .child(kit::section_header_opt(theme, meta.label, None, !phone))
-        .child(kit::notice(
-            theme,
-            "app-settings-placeholder",
-            Tone::Neutral,
-            format!("{} is not yet in this app.", meta.label),
-        ))
 }
