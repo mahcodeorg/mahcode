@@ -19,6 +19,8 @@ pub struct SessionRowData<'a> {
     pub ago: &'a str,
     pub pinned: bool,
     pub selected: bool,
+    pub multi_selected: bool,
+    pub menu_room: bool,
     pub reduced_motion: bool,
 }
 
@@ -63,6 +65,9 @@ pub fn session_row<M>(
     }
     if data.pinned {
         first = first.child(icons::view(&icons::PIN, 10.0, theme.faint));
+    }
+    if data.menu_room {
+        first = first.child(el().w(20.0).shrink_by(0.0));
     }
     let gauge_color = if data.gauge == "—" {
         theme.faint
@@ -141,11 +146,15 @@ pub fn session_row<M>(
             .child(el().grow(0.2).w_full())
             .child(bar)
             .child(el().grow(0.2).w_full());
-        if data.selected {
+        if data.multi_selected {
+            row_el.fill(theme.unread.alpha(0.20)).child(rail)
+        } else if data.selected {
             row_el.fill(theme.selected_wash).child(rail)
         } else {
             row_el.hover_fill(theme.hover).child(rail)
         }
+    } else if data.multi_selected {
+        row_el.fill(theme.unread.alpha(0.20))
     } else if data.selected {
         row_el
             .fill(theme.selected_wash)

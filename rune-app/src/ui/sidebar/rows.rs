@@ -37,6 +37,8 @@ pub struct Ctx<'a> {
     /// The flat Bots tab: each row names its project in the chip.
     pub flat: bool,
     pub reduced_motion: bool,
+    /// Session ids in display order, for Shift+click range selection.
+    pub ordered_ids: &'a [String],
 }
 
 pub fn ring_state(state: SessionUiState) -> RingState {
@@ -494,6 +496,7 @@ fn last_at(session: &Session) -> &str {
 }
 
 pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
+    let theme = cx.theme;
     let title = session.label();
     let model_id = session.selected_model.as_deref();
     let model = pill(s, model_id);
@@ -516,11 +519,22 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
     } else {
         ring_state(session_ui_state(session, false))
     };
+    let show_menu_btn = cx.touch
+        || s.sidebar.hovered_session.as_deref() == Some(session.id.as_str())
+        || s.sidebar.focused_session.as_deref() == Some(session.id.as_str())
+        || s.sidebar.session_dialog_opener.as_deref() == Some(session.id.as_str())
+        || s.sidebar
+            .session_menu
+            .as_ref()
+            .is_some_and(|m| m.session_id == session.id);
+
     let session_id = session.id.clone();
     let drag_sid = session.id.clone();
-    kit::session_row(
-        cx.theme,
-        &format!("sess-{}", session.id),
+    let ordered_ids = cx.ordered_ids.to_vec();
+    let row_key = format!("sess-{}", session.id);
+    let mut inner = kit::session_row(
+        theme,
+        &row_key,
         SessionRowData {
             title: &title,
             state,
@@ -531,14 +545,100 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
             ago: &ago,
             pinned: session.pinned_at.is_some(),
             selected: s.managed_session_id() == Some(session.id.as_str()),
+            multi_selected: s.sidebar.session_selection.selected.contains(&session.id),
+            menu_room: show_menu_btn,
             reduced_motion: cx.reduced_motion,
         },
-        move |st: &mut State| st.open_listed(&session_id),
-    )
-    .drag_payload(crate::ui::tabs::SessionDragPayload {
-        session_id: drag_sid,
-    })
-    .drag_preview_opacity(0.8)
+        move |st: &mut State, tx: &mut Tx| {
+            let mods = tx.mods();
+            st.click_session_row(
+                &session_id,
+                &ordered_ids,
+                crate::model::sidebar::selection::ClickModifiers {
+                    shift: mods.shift,
+                    meta: mods.cmd,
+                    ctrl: mods.ctrl,
+                },
+            );
+        },
+    );
+    if !(cx.narrow && cx.touch) {
+        inner = inner
+            .drag_payload(crate::ui::tabs::SessionDragPayload {
+                session_id: drag_sid,
+            })
+            .drag_preview_opacity(0.8);
+    }
+
+    let menu_btn_key = format!("sess-menu-{}", session.id);
+    let btn_sid = session.id.clone();
+    let btn_anchor_key = menu_btn_key.clone();
+    let btn_return_key = menu_btn_key.clone();
+    let mut menu_btn = kit::focusable(row(), theme)
+        .key(menu_btn_key)
+        .pin(None, Some(5.0), Some(6.0), None)
+        .size(20.0, 20.0)
+        .center()
+        .radius(radius::S)
+        .role("button")
+        .label(format!("Actions for {title}"))
+        .cursor(Cursor::Pointer)
+        .hover_fill(theme.raised)
+        .opacity(if show_menu_btn { 1.0 } else { 0.0 })
+        .on_press(move |st: &mut State, _tx: &mut Tx| {
+            st.open_session_menu(
+                btn_sid.clone(),
+                MenuAnchor::Key(btn_anchor_key.clone()),
+                Some(btn_return_key.clone()),
+            );
+        })
+        .child(icons::view(&icons::MORE_HORIZONTAL, 13.0, theme.muted));
+    if !show_menu_btn {
+        menu_btn = menu_btn.inert();
+    }
+
+    let hover_id = session.id.clone();
+    let focus_id = session.id.clone();
+    let sec_id = session.id.clone();
+    let lp_id = session.id.clone();
+    let sec_focus_key = row_key.clone();
+    let lp_focus_key = row_key;
+
+    el().key(format!("sess-wrap-{}", session.id))
+        .w_full()
+        .min_w(0.0)
+        .on_hover_change(move |st: &mut State, hovered, _tx| {
+            if hovered {
+                st.sidebar.hovered_session = Some(hover_id.clone());
+            } else if st.sidebar.hovered_session.as_deref() == Some(hover_id.as_str()) {
+                st.sidebar.hovered_session = None;
+            }
+        })
+        .on_focus_within_change(move |st: &mut State, focused, _tx| {
+            if focused {
+                st.sidebar.focused_session = Some(focus_id.clone());
+                st.sidebar.session_dialog_opener = None;
+            } else if st.sidebar.focused_session.as_deref() == Some(focus_id.as_str()) {
+                st.sidebar.focused_session = None;
+            }
+        })
+        .on_secondary_press(move |st: &mut State, p, tx| {
+            let ret = tx
+                .focused()
+                .map(str::to_owned)
+                .or_else(|| Some(sec_focus_key.clone()));
+            st.open_session_menu(sec_id.clone(), MenuAnchor::Point([p.x, p.y]), ret);
+        })
+        .long_press_pointer_kinds([PointerKind::Touch])
+        .on_long_press(move |st: &mut State, p, tx| {
+            let ret = tx
+                .focused()
+                .map(str::to_owned)
+                .or_else(|| Some(lp_focus_key.clone()));
+            st.open_session_menu(lp_id.clone(), MenuAnchor::Point([p.x, p.y]), ret);
+        })
+        .child(inner)
+        .child(menu_btn)
 }
 
 pub fn worktree_row_el(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {

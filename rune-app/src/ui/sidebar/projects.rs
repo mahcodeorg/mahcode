@@ -17,6 +17,21 @@ use crate::model::sidebar::tree::{
 use crate::model::sidebar::types::WorkspaceKind;
 use crate::model::types::Bot;
 
+pub fn ordered_session_ids(s: &State, groups: &[SidebarGroup]) -> Vec<String> {
+    let mut out = Vec::new();
+    for group in groups {
+        if s.sidebar.collapsed.contains(&group.key) {
+            continue;
+        }
+        for node in &group.workspaces {
+            for session in pinned_first(&node.sessions) {
+                out.push(session.id.clone());
+            }
+        }
+    }
+    out
+}
+
 pub fn build_view_groups(s: &State, maps: &SidebarMaps<'_>) -> Vec<SidebarGroup> {
     let store = &s.sidebar.store;
     let all_workspaces: Vec<_> = store

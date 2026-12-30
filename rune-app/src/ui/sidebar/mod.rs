@@ -8,6 +8,8 @@ pub mod options;
 mod projects;
 pub mod resizer;
 pub(in crate::ui) mod rows;
+pub mod session_dialogs;
+pub mod session_menu;
 pub mod tabs;
 
 #[cfg(test)]
@@ -77,6 +79,17 @@ pub struct SidebarUi {
     pub resizer_focused: bool,
     /// Multi-selection state for session rows in the Projects tab.
     pub session_selection: crate::model::sidebar::selection::SelectionState,
+    /// Currently open session context menu, if any.
+    pub session_menu: Option<session_menu::OpenSessionMenu>,
+    /// Currently open session dialog (Rename, Move, Delete, BulkDelete), if any.
+    pub session_dialog: Option<session_dialogs::SessionDialog>,
+    /// Session row currently hovered by the pointer.
+    pub hovered_session: Option<String>,
+    /// Session row that currently has keyboard focus within.
+    pub focused_session: Option<String>,
+    /// Session whose `...` button opened a dialog, for focus return on close.
+    pub session_dialog_opener: Option<String>,
+    pub(super) rename_fallback: rune::TextEdit,
     collapsed_seeded: bool,
     commands: Option<Sender<Command>>,
 }
@@ -158,14 +171,40 @@ impl State {
         self.sidebar.settle = None;
         self.sidebar.menu = None;
         self.sidebar.hovered_bot = None;
+        self.sidebar.session_menu = None;
+        self.sidebar.hovered_session = None;
+        self.sidebar.focused_session = None;
+        self.sidebar.session_selection = crate::model::sidebar::selection::SelectionState::default();
+    }
+
+    pub fn click_session_row(
+        &mut self,
+        session_id: &str,
+        ordered_ids: &[String],
+        modifiers: crate::model::sidebar::selection::ClickModifiers,
+    ) {
+        if let Some(next) = crate::model::sidebar::selection::apply_row_click_selection(
+            &self.sidebar.session_selection,
+            session_id,
+            ordered_ids,
+            modifiers,
+            self.managed_session_id(),
+        ) {
+            self.sidebar.session_selection = next;
+            return;
+        }
+        if !self.sidebar.session_selection.selected.is_empty() {
+            self.sidebar.session_selection =
+                crate::model::sidebar::selection::SelectionState::default();
+        }
+        self.open_listed(session_id);
     }
 
     pub fn toggle_sidebar_fold(&mut self, key: &str) {
         self.sidebar.toggle_collapsed(key);
     }
 
-    /// The one way the sidebar's fresh data gets in. The sessions go to the overview's store,
-    /// which holds the app's only list of them.
+    /// Applies fresh sidebar data; `Want::Sessions` goes to the overview store.
     pub fn apply_sidebar(&mut self, want: &Want, result: Result<Data, String>) {
         if *want == Want::UiState {
             if let Ok(Data::UiState(doc)) = result {
@@ -184,6 +223,7 @@ impl State {
             _ => overview_api::Data::Sessions(Vec::new()),
         });
         self.apply_overview(Message::Fetched(overview_api::Want::Sessions, result));
+        self.forget_gone_session_overlays();
         self.seed_running_processes();
     }
 
@@ -264,6 +304,7 @@ pub fn face(bot: &Bot) -> avatar::Face<'_> {
 pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion: bool) -> El {
     let maps = projects::build_maps(s);
     let groups = projects::build_view_groups(s, &maps);
+    let ordered_ids = projects::ordered_session_ids(s, &groups);
     let cx = rows::Ctx {
         maps: &maps,
         now_ms: now_ms(),
@@ -272,6 +313,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
         narrow,
         flat: s.sidebar.tab == Tab::Bots,
         reduced_motion,
+        ordered_ids: &ordered_ids,
     };
 
     let server_bar = servers::bar::view(s, theme, narrow, reduced_motion);
@@ -283,6 +325,58 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
         .fill(theme.panel)
         .child(server_bar)
         .child(header);
+    if s.sidebar.tab == Tab::Projects && !s.sidebar.session_selection.selected.is_empty() {
+        let count = s.sidebar.session_selection.selected.len();
+        pane = pane.child(
+            row()
+                .key("session-selection-toolbar")
+                .w_full()
+                .px(space::M)
+                .py(6.0)
+                .gap(space::S)
+                .center_y()
+                .fill(theme.unread.alpha(0.10))
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline)
+                .child(
+                    text(format!("{count} selected"))
+                        .font(theme.text(size::SMALL, 500.0))
+                        .color(theme.fg)
+                        .truncate()
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
+                .child(
+                    kit::focusable(row(), theme)
+                        .key("bulk-delete-toolbar-btn")
+                        .px(6.0)
+                        .py(3.0)
+                        .gap(4.0)
+                        .center_y()
+                        .radius(radius::S)
+                        .role("button")
+                        .label(format!("Delete {count} selected sessions"))
+                        .cursor(rune::Cursor::Pointer)
+                        .hover_fill(theme.danger.alpha(0.12))
+                        .on_press(|st: &mut State| st.open_bulk_delete_sessions_dialog())
+                        .child(kit::icons::view(&kit::icons::TRASH, 12.0, theme.danger))
+                        .child(
+                            text("Delete")
+                                .font(theme.text(size::SMALL, 550.0))
+                                .color(theme.danger),
+                        ),
+                )
+                .child(kit::icon_button(
+                    theme,
+                    "clear-session-selection",
+                    &kit::icons::CLOSE,
+                    "Clear selection",
+                    |st: &mut State| {
+                        st.sidebar.session_selection =
+                            crate::model::sidebar::selection::SelectionState::default();
+                    },
+                )),
+        );
+    }
     let sessions_failed = s.overview.store.sessions().error.is_some();
     if s.auth == AuthState::Ok
         && (s.lost
