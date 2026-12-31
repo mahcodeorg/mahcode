@@ -271,6 +271,7 @@ impl State {
         self.composer_focused = false;
         self.composer_menu.reset_for_server();
         self.permission_picker = super::super::permission_picker::PermissionPickerState::default();
+        self.composer_more = None;
         self.session_permissions.clear();
         self.permission_pending.clear();
         self.permission_seq = 0;

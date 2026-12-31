@@ -549,6 +549,8 @@ pub struct State {
     pub composer_focused: bool,
     pub composer_menu: super::composer_menu::ComposerMenuState,
     pub permission_picker: super::permission_picker::PermissionPickerState,
+    /// The session whose message box shows "More options".
+    pub composer_more: Option<String>,
     pub session_permissions: HashMap<String, crate::model::permissions::SessionPermissionInfo>,
     pub(super) permission_seq: u64,
     pub(super) permission_pending: HashMap<String, super::permission_picker::PendingPermission>,
@@ -686,6 +688,7 @@ impl State {
             composer_focused: false,
             composer_menu: super::composer_menu::ComposerMenuState::default(),
             permission_picker: super::permission_picker::PermissionPickerState::default(),
+            composer_more: None,
             session_permissions: HashMap::new(),
             permission_seq: 0,
             permission_pending: HashMap::new(),

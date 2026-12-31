@@ -221,7 +221,28 @@ pub fn model_label<M>(
             .label("Native model")
             .key("model-icon-native"),
     };
-    let mut chip = row()
+    let mut words = row().min_w(0.0).shrink().center_y().child(
+        text(name.to_owned())
+            .key("model-name")
+            .font(theme.text(size::UI, 500.0))
+            .color(theme.fg)
+            .truncate()
+            .min_w(0.0),
+    );
+    if let Some(effort) = effort {
+        // The gap is part of the words, so that it goes with them.
+        words = words.child(
+            text(format!("\u{a0}\u{a0}· {effort}"))
+                .key("model-effort")
+                .font(theme.text(size::UI, 400.0))
+                .color(theme.faint)
+                // In a narrow box the effort goes first, so that the name keeps the room.
+                .truncate()
+                .min_w(0.0)
+                .shrink_by(1000.0),
+        );
+    }
+    let chip = row()
         .key("model")
         .h(32.0)
         .min_w(0.0)
@@ -230,21 +251,7 @@ pub fn model_label<M>(
         .radius(radius::M)
         .center_y()
         .child(icon)
-        .child(
-            text(name.to_owned())
-                .font(theme.text(size::UI, 500.0))
-                .color(theme.fg)
-                .truncate()
-                .min_w(0.0),
-        );
-    if let Some(effort) = effort {
-        chip = chip.child(
-            text(format!("· {effort}"))
-                .font(theme.text(size::UI, 400.0))
-                .color(theme.faint)
-                .shrink_by(0.0),
-        );
-    }
+        .child(words);
     let Some(on_press) = on_press else {
         return chip;
     };
@@ -253,7 +260,11 @@ pub fn model_label<M>(
         .label(format!("Model: {name}"))
         .hover_fill(theme.raised)
         .on_press(on_press)
-        .child(icons::view(&icons::CHEVRON_DOWN, 13.0, theme.muted))
+        .child(
+            icons::view(&icons::CHEVRON_DOWN, 13.0, theme.muted)
+                .key("model-chevron")
+                .shrink_by(0.0),
+        )
 }
 
 /// The git branch the chat works on.
@@ -271,6 +282,7 @@ pub fn branch_label(theme: &Theme, name: &str) -> El {
             text(name.to_owned())
                 .font(theme.mono(size::SMALL))
                 .color(theme.muted)
-                .truncate(),
+                .truncate()
+                .min_w(0.0),
         )
 }

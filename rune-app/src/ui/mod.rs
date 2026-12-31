@@ -715,6 +715,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(perm_popover) = permission_picker::view(s, &theme, (width, height), width < 640.0) {
         root = root.child(perm_popover);
     }
+    root = root.children(composer::more_menu(s, &theme));
     if s.active_page == ActivePage::Chat
         && !s.overlay_open()
         && let Some(popover) = telemetry::popover(s, &theme, height, reduced_motion)
