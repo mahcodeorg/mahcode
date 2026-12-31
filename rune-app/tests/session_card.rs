@@ -484,3 +484,5 @@ mod overlays;
 mod automations_once;
 #[path = "session_card/diffs.rs"]
 mod diffs;
+#[path = "session_card/rows.rs"]
+mod rows;

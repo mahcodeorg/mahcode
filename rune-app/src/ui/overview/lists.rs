@@ -279,14 +279,13 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<
     shows_mcp(bot).then(|| mcp_of(s, &bot.session_id, "mcp", theme, reduced_motion))
 }
 
-/// The MCP servers of one session; `fold` names the section's open state.
-pub(crate) fn mcp_of(
+/// The MCP servers of one session as `(summary_note, optional_action, body)`.
+pub(crate) fn mcp_parts(
     s: &State,
     session_id: &str,
-    fold: &'static str,
     theme: &Theme,
     reduced_motion: bool,
-) -> El {
+) -> ((String, rune::Color), Option<El>, El) {
     let data = s.overview.store.mcp(session_id);
     let rows: Vec<Server<'_>> = data
         .data
@@ -385,6 +384,18 @@ pub(crate) fn mcp_of(
         }
         body
     });
+    (note, action, body)
+}
+
+/// The MCP servers of one session; `fold` names the section's open state.
+pub(crate) fn mcp_of(
+    s: &State,
+    session_id: &str,
+    fold: &'static str,
+    theme: &Theme,
+    reduced_motion: bool,
+) -> El {
+    let (note, action, body) = mcp_parts(s, session_id, theme, reduced_motion);
     section(
         s,
         theme,

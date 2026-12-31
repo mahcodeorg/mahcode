@@ -189,13 +189,9 @@ pub fn view(
     }
     content = content.children(processes::of_session(s, session_id, theme, reduced_motion));
     content = content.child(rule(theme));
-    content = content.child(parts::mcp_of(
-        s,
-        session_id,
-        "session-mcp",
-        theme,
-        reduced_motion,
-    ));
+    for item in lists::mcp(s, session_id, theme, reduced_motion) {
+        content = content.child(item);
+    }
     let model = s.session_model(session_id);
     if let Some(model) = &model {
         content = content.children(parts::quota(s, model, theme));

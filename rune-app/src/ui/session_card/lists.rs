@@ -321,3 +321,35 @@ pub(super) fn sessions(
     out.push(scrolled("session-card-owned", 224.0, rows));
     out
 }
+
+pub(super) fn mcp(
+    s: &State,
+    session_id: &str,
+    theme: &Theme,
+    reduced_motion: bool,
+) -> Vec<El> {
+    let ((note, color), action, body) =
+        super::super::overview::lists::mcp_parts(s, session_id, theme, reduced_motion);
+    let open = s.overview.is_open("session-mcp");
+    let head = line(
+        theme,
+        "session-card-mcp",
+        &icons::PLUG,
+        "MCP servers",
+        vec![meta(theme, note, color)],
+        Some(open),
+    );
+    let mut out = vec![pressable(
+        theme,
+        head,
+        "MCP servers".to_owned(),
+        |s: &mut State| s.overview.fold("session-mcp"),
+    )];
+    if open {
+        if let Some(action) = action {
+            out.push(row().w_full().pl(10.0).pr(space::S).child(action));
+        }
+        out.push(row().w_full().pl(10.0).pr(space::S).child(body));
+    }
+    out
+}
