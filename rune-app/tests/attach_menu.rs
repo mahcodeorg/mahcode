@@ -59,8 +59,11 @@ fn open(name: &str, size: (f32, f32), phone: bool) -> (Runtime<State>, PathBuf) 
     (rt, dir)
 }
 
+/// Long enough for a closing menu to leave the screen.
 fn settle(rt: &mut Runtime<State>) {
     rt.frame(1.0 / 60.0);
+    rt.frame(1.0);
+    rt.frame(1.0);
     rt.frame(1.0 / 60.0);
 }
 
@@ -82,8 +85,8 @@ fn menu_open(rt: &Runtime<State>) -> bool {
 }
 
 fn assert_closed(rt: &Runtime<State>) {
-    assert!(!menu_open(rt), "the menu is still on screen");
     assert!(rt.state.attach_menu.is_none(), "the menu is still asked for");
+    assert!(!menu_open(rt), "the menu is still on screen");
 }
 
 fn picture(dir: &std::path::Path, name: &str) -> PathBuf {
