@@ -345,3 +345,73 @@ describe('PushController', () => {
     expect(loadPushState(world.store).removals.map((r) => r.match?.tokenSuffix)).toEqual(['bbbbbb']);
   });
 });
+
+describe('one daemon added twice', () => {
+  /** `a` and `b` are two ways to the same daemon; each has its own choices. */
+  async function twice() {
+    const world = pushWorld();
+    const daemon = world.daemons.a!;
+    world.daemons.b = daemon;
+    const push = await start(world);
+    await push.enable('a');
+    await push.enable('b');
+    await push.configure('a', { kinds: ['needs_input'] });
+    await push.configure('b', { kinds: ['permission'], includeTitle: true });
+    expect(daemon.rows.size).toBe(1);
+    const row = () => [...daemon.rows.values()][0];
+    return { world, daemon, push, row };
+  }
+
+  it('posts once per change, not at every pass', async () => {
+    const { daemon, push } = await twice();
+    const posts = daemon.posts;
+    await push.sync();
+    await push.sync();
+    expect(daemon.posts).toBe(posts);
+    await push.configure('a', { includeTitle: true });
+    expect(daemon.posts).toBe(posts + 1);
+  });
+
+  it('keeps the row for the other entry when one is switched off', async () => {
+    const { daemon, push, row } = await twice();
+    await push.disable('b');
+    // The same row, never deleted.
+    expect([...daemon.rows.keys()]).toEqual(['device-1']);
+    expect(row()).toMatchObject({ kinds: ['needs_input'], include_title: false });
+    expect(push.snapshot('a').prefs.enabled).toBe(true);
+  });
+
+  it('keeps the row for the other entry when one is removed', async () => {
+    const { world, daemon, push, row } = await twice();
+    await push.forget(world.b);
+    expect([...daemon.rows.keys()]).toEqual(['device-1']);
+    expect(row()).toMatchObject({ kinds: ['needs_input'], include_title: false });
+    expect(loadPushState(world.store).removals).toEqual([]);
+    expect(await world.vault.getRelaySecrets('push.b')).toBeNull();
+  });
+
+  it('deletes the row with the last entry switched off', async () => {
+    const { world, daemon, push } = await twice();
+    await push.disable('a');
+    expect(daemon.rows.size).toBe(1);
+    await push.disable('b');
+    expect(daemon.rows.size).toBe(0);
+    expect(loadPushState(world.store).removals).toEqual([]);
+  });
+
+  it('leaves the shared row alone when it is what a lost answer’s search finds', async () => {
+    const world = pushWorld();
+    const daemon = world.daemons.a!;
+    world.daemons.b = daemon;
+    const push = await start(world);
+    await push.enable('a');
+    daemon.loseAnswer = true;
+    await push.enable('b');
+    daemon.loseAnswer = false;
+    // `b` never learned an id: only the search can tell what it leaves behind.
+    expect(push.snapshot('b').prefs.deviceId).toBeUndefined();
+    await push.disable('b');
+    expect([...daemon.rows.keys()]).toEqual(['device-1']);
+    expect(loadPushState(world.store).removals).toEqual([]);
+  });
+});

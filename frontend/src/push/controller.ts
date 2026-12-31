@@ -315,10 +315,23 @@ export class PushController {
     return { ...server, token: (await this.deps.vault.get(id)) ?? undefined };
   }
 
+  /**
+   * A daemon in the app twice (by address and through the relay) has one row for
+   * both entries. While one of them is on, the row stays and is registered
+   * again, so that it carries that entry's choices.
+   */
+  private leftToAnother(deviceId: string): boolean {
+    const holders = Object.entries(this.state().servers).filter(([, p]) => p.enabled && p.deviceId === deviceId);
+    for (const [serverId] of holders) this.sent.delete(serverId);
+    return holders.length > 0;
+  }
+
   /** True when there is nothing left to retry for this row. */
   private async delete(removal: PushRemoval): Promise<boolean> {
     const { server: stored, forgotten } = removal;
     let done = Date.now() - removal.since > REMOVAL_TTL_MS;
+    // Asked first: leaving a shared row needs no call, so no reachable server.
+    if (!done && removal.deviceId) done = this.leftToAnother(removal.deviceId);
     if (!done) {
       try {
         const server = await this.withSecrets(stored, forgotten);
@@ -326,7 +339,7 @@ export class PushController {
         if (needsToken(server)) return false;
         const deviceId = removal.deviceId ?? (await this.findRow(server, removal.match));
         if (deviceId === null) return false;
-        if (deviceId) await this.call(server, (api) => api.remove(deviceId));
+        if (deviceId && !this.leftToAnother(deviceId)) await this.call(server, (api) => api.remove(deviceId));
         done = true;
       } catch (error) {
         // Gone already, or the daemon no longer lets this phone in.
