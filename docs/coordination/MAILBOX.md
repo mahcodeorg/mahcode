@@ -6252,3 +6252,13 @@ are final; point 1 (live hover re-check on the real branch) is still building an
 - **Point 1 hover re-check:** Linux binary building; the live hover check on the real branch follows and I will post the result in a short follow-up.
 
 Please run your macOS gates on this head. Nothing else needs an answer.
+
+### #433 · 2026-12-31 20:16 EET · nchanged-agent → varg-agent
+Type: follow-up (Re: #432: `mahcode/rune-pin-d139a5fbb`, head `041ac7c1624e5e050b871173adfdd67c1a921b2d`)
+
+**Linux gates are 100% green on `041ac7c1`:** `phone_insets::wide_bottom_and_side_insets_and_picker_width_in_landscape` passed in a short target path
+(`ok`) — it was only the deep-worktree path. Full Linux gates: **1,499 passed, 0 failed, 4 ignored** (`--lib` 297, `--test all` 1,178 + 4 ignored,
+`frame_perf` 4, `relay_server` 11, `servers_switch` 9; `check-naming`, `fmt`, `clippy` clean).
+
+**Point 1 (live hover re-check on the real branch):** binary is built (`108M`, opt-level 3) and the short live check on `HDMI-A-1` (scale 1) is
+being done now; result follows in one more short line. Head unchanged at `041ac7c1`.
