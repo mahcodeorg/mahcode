@@ -10,12 +10,14 @@ use crate::model::activity::{
 };
 use crate::model::types::Bot;
 
-/// Above the line, inside the chat tail: close to the message above, and less on a phone when the
-/// line is a 32 px button, so that its text stands in the same place.
-const LINE_TOP: f32 = 10.0;
-const BUTTON_TOP: f32 = 6.0;
-/// Below the line, inside the chat tail: keeps it clear of the composer border and its focus glow.
-const LINE_BOTTOM: f32 = 14.0;
+/// Above the line, inside the chat tail: gives comfortable room below the message above (16 px),
+/// and less on a phone when the line is a 32 px button (10 px), so that its text stands in the
+/// same place.
+const LINE_TOP: f32 = 16.0;
+const BUTTON_TOP: f32 = 10.0;
+/// Below the line, inside the chat tail: keeps it clear of the composer border and its focus glow
+/// (20 px).
+const LINE_BOTTOM: f32 = 20.0;
 /// How long "Working" waits for a status that may never come.
 const AWAIT_SECS: f64 = 5.0;
 const AWAIT_WAKE: WakeKey = WakeKey::new(0x6177_6169_7473_u64);

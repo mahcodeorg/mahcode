@@ -348,14 +348,14 @@ fn point8_running_turn_row_takes_no_space_above_activity_line() {
     let (line_r, _) = h.rt.presented("activity-line").expect("activity-line");
     let gap = line_r[1] - (msg_r[1] + msg_r[3]);
     assert!(
-        (gap - 10.0).abs() < 2.0,
-        "expected 10 px gap between last message and activity line, got {gap}"
+        (gap - 16.0).abs() < 2.0,
+        "expected 16 px gap between last message and activity line, got {gap}"
     );
     // Balanced: the line stays clear of the composer.
     let (chat_r, _) = h.rt.presented("chat-s1").expect("chat");
     let below = chat_r[1] + chat_r[3] - (line_r[1] + line_r[3]);
     assert!(
-        below >= 12.0,
+        below >= 18.0,
         "the activity line must not hug the composer: {below} px below it"
     );
 }
