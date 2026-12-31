@@ -141,7 +141,7 @@ pub fn view(
             under = under.child(
                 composer::view(
                     s,
-                    composer::Target::from_session(id, session, &title),
+                    composer::Target::from_session(id, session),
                     theme,
                     narrow,
                 )

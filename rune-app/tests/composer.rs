@@ -38,6 +38,29 @@ fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
     rt.presented(key).expect(key).0
 }
 
+/// The placeholder a screen reader sees on the field `key`.
+fn placeholder(rt: &Runtime<State>, key: &str) -> Option<String> {
+    fn find(v: &serde_json::Value, key: &str) -> Option<String> {
+        match v {
+            serde_json::Value::Object(map) => {
+                if map.get("key").and_then(serde_json::Value::as_str) == Some(key) {
+                    return map
+                        .get("placeholder")
+                        .and_then(serde_json::Value::as_str)
+                        // `kit::placeholder` prefixes a thin space so the caret clears the hint.
+                        .map(|s| s.trim_start_matches('\u{2009}').to_owned());
+                }
+                map.values().find_map(|child| find(child, key))
+            }
+            serde_json::Value::Array(items) => items.iter().find_map(|child| find(child, key)),
+            _ => None,
+        }
+    }
+    let tree: serde_json::Value =
+        serde_json::from_str(&rt.accessibility_json().to_string()).expect("valid a11y json");
+    find(&tree, key)
+}
+
 #[test]
 fn composer_box_matches_web_heights_for_empty_3_and_30_lines() {
     let mut rt = open_chat("composer_heights");
@@ -179,4 +202,55 @@ fn long_unbroken_url_wraps_inside_composer_bounds() {
 
 fn rect_h_empty_min() -> f32 {
     48.0
+}
+
+#[test]
+fn draft_placeholder_follows_idle_running_offline_and_compaction_states() {
+    let mut rt = open_chat("composer_placeholder_states");
+    assert_eq!(placeholder(&rt, "draft").as_deref(), Some("Ask Mahcode"));
+
+    // Summarizing wins over compacting and running.
+    rt.update(|s, _| {
+        let bot = &mut s.bots[0];
+        bot.status = "running".into();
+        bot.compacting = true;
+        bot.summarizing = true;
+    });
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        placeholder(&rt, "draft").as_deref(),
+        Some("Message sends after the summary")
+    );
+
+    // Compacting next.
+    rt.update(|s, _| s.bots[0].summarizing = false);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        placeholder(&rt, "draft").as_deref(),
+        Some("Message sends after compaction")
+    );
+
+    // Running without compaction.
+    rt.update(|s, _| s.bots[0].compacting = false);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        placeholder(&rt, "draft").as_deref(),
+        Some("Steer current run")
+    );
+
+    // Lost connection wins over every live state.
+    rt.update(|s, _| s.lost = true);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(
+        placeholder(&rt, "draft").as_deref(),
+        Some("Waiting for connection…")
+    );
+
+    // Back online and idle again.
+    rt.update(|s, _| {
+        s.lost = false;
+        s.bots[0].status = "idle".into();
+    });
+    rt.frame(1.0 / 60.0);
+    assert_eq!(placeholder(&rt, "draft").as_deref(), Some("Ask Mahcode"));
 }
