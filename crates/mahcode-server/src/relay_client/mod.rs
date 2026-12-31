@@ -115,6 +115,7 @@ pub(crate) struct Inner {
     revoked: broadcast::Sender<String>,
     handshake_failures: Mutex<HashMap<String, Vec<Instant>>>,
     live: Mutex<Vec<(String, u32, tunnel::Link)>>,
+    push: crate::push::delivery::CapabilityCache,
 }
 
 /// Shared handle to the daemon relay client (cheap to clone).
@@ -140,6 +141,7 @@ impl Default for RelayHandle {
                 revoked: broadcast::channel(64).0,
                 handshake_failures: Mutex::new(HashMap::new()),
                 live: Mutex::new(Vec::new()),
+                push: Default::default(),
             }),
         }
     }
@@ -164,6 +166,10 @@ impl RelayHandle {
             db,
             loopback,
         });
+    }
+
+    pub(crate) fn push_cache(&self) -> &crate::push::delivery::CapabilityCache {
+        &self.inner.push
     }
 
     pub(crate) fn runtime(&self) -> Option<Runtime> {

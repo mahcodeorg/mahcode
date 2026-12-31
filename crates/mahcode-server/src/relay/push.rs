@@ -255,3 +255,7 @@ pub async fn push_handler(
     .await;
     Json(RelayPushResponse { results }).into_response()
 }
+
+#[cfg(test)]
+#[path = "push_tests.rs"]
+mod push_tests;

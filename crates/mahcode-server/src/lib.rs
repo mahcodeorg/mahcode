@@ -29,6 +29,7 @@ mod scoped_tokens_tests;
 pub mod relay;
 pub mod relay_client;
 pub mod relay_proto;
+mod push;
 pub mod push_types;
 mod auth_throttle;
 pub mod client_ip;

@@ -78,3 +78,10 @@ tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 tower = { workspace = true }
 tracing-subscriber = "0.3"
+# Push tests: invented keys and a local HTTP/2 server over TLS.
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "ring"] }
+rsa = { version = "0.9", features = ["getrandom"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+hyper = { version = "1", features = ["server", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
