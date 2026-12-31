@@ -248,7 +248,7 @@ fn closing_overview_via_header_and_collapse_survives_reconnect_and_shows_in_sett
     assert!(h.rt.presented("overview-collapse").is_some());
 
     // Close via header toggle.
-    h.click("overview-toggle");
+    h.click("overview-collapse");
     assert!(!h.rt.state.app_prefs.overview_open);
     assert!(!h.rt.state.overview.open_in(Place::Beside));
     assert!(h.rt.presented("overview-collapse").is_none());
@@ -341,7 +341,7 @@ fn switching_servers_keeps_window_wide_panel_choice() {
     });
     h.serve();
 
-    h.click("overview-toggle");
+    h.click("overview-collapse");
     assert!(!h.rt.state.app_prefs.overview_open);
     assert!(!h.rt.state.overview.open_in(Place::Beside));
 

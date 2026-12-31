@@ -197,10 +197,21 @@ fn progress_card(s: &State, theme: &Theme, props: CardProps<'_>) -> El {
 /// The animated overview card for a running compaction.
 pub fn card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
     let running = bot.compacting && !bot.summarizing;
-    let slot_key = format!("overview-compaction-slot-{}", bot.session_id);
+    card_of(s, &bot.session_id, running, theme, reduced_motion)
+}
+
+/// The same card for any session; `running` says whether it compacts now.
+pub(crate) fn card_of(
+    s: &State,
+    session_id: &str,
+    running: bool,
+    theme: &Theme,
+    reduced_motion: bool,
+) -> El {
+    let slot_key = format!("overview-compaction-slot-{session_id}");
     let now_ms = chrono::Utc::now().timestamp_millis();
     let (stage, elapsed_ms, note, detail) = if running {
-        let chat = s.chats.get(&bot.session_id);
+        let chat = s.chats.get(session_id);
         let progress = chat.map(|c| &c.summary_progress);
         let stage = progress.map_or(CondenseStage::Reading, |p| to_kit_stage(p.stage()));
         let elapsed_ms = chat
@@ -224,7 +235,7 @@ pub fn card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
             "Recent messages are kept as they are.".to_owned()
         };
         (stage, elapsed_ms, note, detail)
-    } else if let Some(last) = s.overview.compaction_last.get(&bot.session_id) {
+    } else if let Some(last) = s.overview.compaction_last.get(session_id) {
         (
             last.stage,
             last.elapsed_ms,
@@ -240,7 +251,7 @@ pub fn card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
         )
     };
 
-    let id = format!("overview-compaction-{}", bot.session_id);
+    let id = format!("overview-compaction-{session_id}");
     progress_card(
         s,
         theme,
@@ -254,7 +265,7 @@ pub fn card(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> El {
             detail,
             running,
             reduced_motion,
-            open_session: Some(bot.session_id.clone()),
+            open_session: Some(session_id.to_owned()),
         },
     )
 }

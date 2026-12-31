@@ -448,6 +448,11 @@ impl DiffCache {
         while self.rx.try_recv().is_ok() {}
     }
 
+    /// Whether no background diff jobs are currently in flight.
+    pub fn is_idle(&self) -> bool {
+        self.in_flight.is_empty()
+    }
+
     /// Moves finished background diffs into the cache. Returns `true` if any landed.
     pub fn drain(&mut self) -> bool {
         let mut changed = false;

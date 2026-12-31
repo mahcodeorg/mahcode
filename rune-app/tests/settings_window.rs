@@ -595,7 +595,7 @@ fn utility_picker_matches_composer_two_pane_width_at_1400x900() {
         s.select("b1");
     });
     h.serve();
-    h.click("overview-toggle");
+    h.click("overview-collapse");
     h.rt.update(|s, tx| s.open_picker(tx));
     h.rt.frame(1.0 / 60.0);
     let composer_w = h.rt.presented("picker").expect("composer picker").0[2];

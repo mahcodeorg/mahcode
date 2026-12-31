@@ -104,7 +104,17 @@ fn process_row(
 }
 
 pub fn view(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<El> {
-    let chat = s.chats.get(&bot.session_id)?;
+    of_session(s, &bot.session_id, theme, reduced_motion)
+}
+
+/// The background processes of one session.
+pub(crate) fn of_session(
+    s: &State,
+    session_id: &str,
+    theme: &Theme,
+    reduced_motion: bool,
+) -> Option<El> {
+    let chat = s.chats.get(session_id)?;
     let view = list_view(&chat.processes.list, s.overview.processes_all);
     if view.total == 0 {
         return None;
@@ -163,7 +173,7 @@ pub fn view(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option
         let tail = chat.processes.tails.get(&process.id).map(String::as_str);
         rows = rows.child(process_row(
             theme,
-            &bot.session_id,
+            session_id,
             process,
             tail,
             now_ms,

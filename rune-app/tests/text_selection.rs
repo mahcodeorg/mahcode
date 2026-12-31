@@ -113,6 +113,17 @@ impl Harness {
         self.mem.text().map(|t| t.to_string()).unwrap_or_default()
     }
 
+    fn wait_bg_diffs(&mut self) {
+        for _ in 0..200 {
+            self.rt.frame(1.0 / 60.0);
+            if self.rt.state.diff_ui.cache.borrow().is_idle() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("background diff did not finish in time");
+    }
+
     fn drag(&mut self, from: (f32, f32), to: (f32, f32)) {
         self.rt.pointer_move(from.0, from.1);
         self.rt.pointer_down(from.0, from.1);
@@ -614,6 +625,7 @@ fn drag_across_diff_card_copies_messages_and_code_without_gutter() {
     ]);
     let mut h = Harness::open("sel_cross_diff", msgs, (1200.0, 900.0));
     h.open_all_turns();
+    h.wait_bg_diffs();
     let r_above = h.rect("md-m1").expect("message above diff");
     let r_below = h.rect("md-m2").expect("message below diff");
     h.drag(

@@ -11,6 +11,7 @@ fn call(name: &str, args: serde_json::Value, result: Option<&str>, is_error: boo
         result: result.map(str::to_owned),
         is_error,
         duration_ms: None,
+        child_session_id: None,
     }
 }
 
