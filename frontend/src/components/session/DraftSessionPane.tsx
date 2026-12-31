@@ -1,11 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ApiClient } from '../../api/http';
-import type { PermissionMode } from '../../api/permissions';
+import { PERMISSION_MODE_LABELS, type PermissionMode } from '../../api/permissions';
 import type { ModelInfo, SessionRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
 import type { Attachment } from '../../lib/attachments';
 import { newId } from '../../lib/id';
-import { createDraftSession } from '../../session/createDraftSession';
+import { applyDraftChoices, createDraftSession, DraftPermissionModeError } from '../../session/createDraftSession';
 import { draftComposerKey, pickDefaultModel, type SessionDraft } from '../../session/draftSession';
 import { composeWithAttachments } from '../../session/sendAttachments';
 import { UploadCancelled } from '../../lib/uploadTracker';
@@ -59,8 +59,8 @@ export function DraftSessionPane({
   const [userPicked, setUserPicked] = useState(false);
   const [permissionMode, setPermissionMode] = useState<PermissionMode | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  // A failed delivery keeps the session it created so a retry does not create another.
-  const created = useRef<SessionRecord | null>(null);
+  // A failed send keeps the session it created so a retry does not create another.
+  const created = useRef<{ record: SessionRecord; permissionRequested: boolean } | null>(null);
 
   // The catalog can arrive after mount: follow it until the user picks a model.
   const effectiveModel = userPicked ? model : (model ?? pickDefaultModel(null, models, server.id));
@@ -75,9 +75,14 @@ export function DraftSessionPane({
 
   const send = useCallback(
     async (text: string, attachments: Attachment[]): Promise<boolean> => {
+      const previous = created.current;
+      const choices = { model: effectiveModel, permissionMode };
+      const permissionRequested = (previous?.permissionRequested ?? false) || permissionMode !== null;
       try {
-        const record = created.current ?? (await createDraftSession(api, draft, { model: effectiveModel, permissionMode }));
-        created.current = record;
+        const record = previous
+          ? await applyDraftChoices(api, previous.record, choices, previous.permissionRequested)
+          : await createDraftSession(api, draft, choices);
+        created.current = { record, permissionRequested };
         const content =
           attachments.length > 0 ? await composeWithAttachments(api, record.id, text, attachments) : text;
         const sent = socket.send({
@@ -94,6 +99,12 @@ export function DraftSessionPane({
         onCreated(record);
         return true;
       } catch (error) {
+        if (error instanceof DraftPermissionModeError) {
+          created.current = { record: error.record, permissionRequested };
+          const name = error.mode ? PERMISSION_MODE_LABELS[error.mode] : 'Default';
+          toast(`Could not set the permission mode to "${name}", so the message was not sent: ${error.message}`, 'error', 8000);
+          return false;
+        }
         if (!(error instanceof UploadCancelled)) toast(`Could not start the session: ${(error as Error).message}`, 'error');
         return false;
       }
