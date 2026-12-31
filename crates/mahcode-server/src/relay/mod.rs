@@ -1,6 +1,7 @@
 //! `mahcode relay-server`: the public rendezvous between daemon tunnels and
 //! remote clients (design §2–§3). It forwards opaque Noise messages only.
 
+mod apns_transport;
 pub mod client;
 pub mod config;
 pub mod db;
@@ -8,7 +9,6 @@ pub mod http;
 pub mod hub;
 pub mod limits;
 pub mod push;
-mod apns_transport;
 pub mod push_apns;
 pub mod push_fcm;
 pub mod push_limits;
