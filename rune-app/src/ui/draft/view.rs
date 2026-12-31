@@ -72,7 +72,7 @@ fn message_box(s: &State, key: &str, theme: &Theme) -> El {
     let choose = (!s.choices.is_empty() && !offline && !creating).then_some(State::open_picker);
     let leading = vec![
         composer_attachments::attach_button(theme, s.can_attach()),
-        kit::model_label(theme, model.as_deref(), &name, effort, choose),
+        kit::model_label(theme, model.as_deref(), &name, effort, choose).shrink(),
         permission_picker::button(
             theme,
             s.new_sessions.permission_mode,

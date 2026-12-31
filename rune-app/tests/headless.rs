@@ -123,6 +123,9 @@ fn selecting_a_bot_opens_its_chat_at_the_bottom() {
             Request::Branch {
                 session_id: "s1".into()
             },
+            Request::SessionPermission {
+                session_id: "s1".into()
+            },
             Request::Messages {
                 session_id: "s1".into(),
                 before: None

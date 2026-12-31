@@ -6,10 +6,9 @@ use rune::{Cursor, El, Icon, PointerKind, Tx, el, row};
 
 use super::super::State;
 use super::super::kit::{self, MenuAnchor, icons, radius};
-use super::rows::{Ctx, worktree_row_el};
+use super::rows::{Ctx, ring_state, workspace_opener, worktree_row_el};
 use super::space_menu::Target;
-use crate::model::sidebar::tree::{SidebarGroup, WorkspaceNode};
-use crate::model::sidebar::types::WorkspaceKind;
+use crate::model::sidebar::tree::{SidebarGroup, WorkspaceNode, inline_workspace};
 
 /// Whether the buttons of `id` show.
 fn shown(s: &State, id: &str, touch: bool) -> bool {
@@ -72,6 +71,38 @@ fn follow(wrap: El, id: &str) -> El {
 
 /// A workspace's row with its menu.
 pub(super) fn worktree(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
+    wrapped(s, node, cx, worktree_row_el(s, node, cx), 6.0)
+}
+
+/// A workspace's own line in a flat list, with its menu; the button lies on the room the line
+/// keeps for it.
+pub(super) fn flat(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>, selected: bool) -> El {
+    let git = node.workspace.git.as_ref().map(|g| kit::GitSummary {
+        branch: g.branch.as_deref().unwrap_or("detached"),
+        ahead: g.ahead,
+        behind: g.behind,
+        insertions: g.insertions,
+        deletions: g.deletions,
+    });
+    let note = node.workspace.note.trim();
+    let line = kit::workspace_line(
+        cx.theme,
+        kit::WorkspaceLine {
+            key: &format!("wt-{}", node.workspace.id),
+            name: &node.label,
+            git,
+            state: ring_state(node.state),
+            selected,
+            pinned: node.workspace.pinned_at.is_some(),
+            note: (!note.is_empty()).then_some(note),
+        },
+        workspace_opener(node),
+    );
+    let side = if cx.touch { 24.0 } else { 20.0 };
+    wrapped(s, node, cx, line, (28.0 - side) / 2.0)
+}
+
+fn wrapped(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>, inner: El, top: f32) -> El {
     let id = node.workspace.id.clone();
     let row_key = format!("wt-{id}");
     let (pressed, held) = (Target::Workspace(id.clone()), Target::Workspace(id.clone()));
@@ -85,7 +116,7 @@ pub(super) fn worktree(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
             &icons::MORE_HORIZONTAL,
             Target::Workspace(id.clone()),
         )
-        .pin(None, Some(6.0), Some(5.0), None)
+        .pin(None, Some(top), Some(5.0), None)
     });
     let wrap = el()
         .key(format!("wt-wrap-{id}"))
@@ -106,7 +137,7 @@ pub(super) fn worktree(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
                 .unwrap_or_else(|| held_key.clone());
             st.open_space_menu(held.clone(), MenuAnchor::Point([p.x, p.y]), Some(ret));
         })
-        .child(worktree_row_el(s, node, cx))
+        .child(inner)
         .children(more);
     follow(wrap, &id)
 }
@@ -120,14 +151,15 @@ pub(super) struct HeaderTools {
 
 pub(super) fn header_tools(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> Option<HeaderTools> {
     let project = group.project.as_ref()?;
-    let primary = group
-        .workspaces
-        .iter()
-        .find(|n| n.workspace.kind == WorkspaceKind::Primary);
+    // The checkout the header absorbs: with several workspaces each has its own line instead.
+    let primary = inline_workspace(group);
     let visible = shown(s, &project.id, cx.touch)
         || primary.is_some_and(|n| shown(s, &n.workspace.id, false));
     let buttons = visible.then(|| {
-        let mut buttons = row().gap(2.0).shrink_by(0.0);
+        let mut buttons = row()
+            .key(format!("{}-tools", project.id))
+            .gap(2.0)
+            .shrink_by(0.0);
         if let Some(node) = primary {
             let id = node.workspace.id.clone();
             buttons = buttons.child(button(
@@ -157,9 +189,12 @@ impl HeaderTools {
     pub(super) fn around(self, header: El, add: El, touch: bool) -> El {
         if touch {
             let buttons = row().gap(2.0).children(self.buttons).child(add);
-            return kit::heading_with_add(header, buttons);
+            // Keyed apart from the hover layout below: the pointer kind can change between frames.
+            return kit::heading_with_add(header, buttons)
+                .key(format!("{}-head-touch", self.project_id));
         }
         let wrap = el()
+            .key(format!("{}-head-hover", self.project_id))
             .w_full()
             .min_w(0.0)
             .child(kit::heading_with_add(header, add))

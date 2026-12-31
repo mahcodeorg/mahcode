@@ -76,7 +76,8 @@ pub fn button(
     let chip = row()
         .key(PERMISSION_BTN)
         .h(32.0)
-        .min_w(0.0)
+        .shrink()
+        .min_w(54.0)
         .px(space::S)
         .gap(6.0)
         .radius(radius::M)
@@ -92,11 +93,14 @@ pub fn button(
                 .truncate()
                 .min_w(0.0),
         )
-        .child(icons::view(
-            &icons::CHEVRON_DOWN,
-            12.0,
-            if disabled { fg } else { base.alpha(0.7) },
-        ));
+        .child(
+            icons::view(
+                &icons::CHEVRON_DOWN,
+                12.0,
+                if disabled { fg } else { base.alpha(0.7) },
+            )
+            .key("permission-mode-chevron"),
+        );
     if disabled {
         chip.disabled(true)
     } else {

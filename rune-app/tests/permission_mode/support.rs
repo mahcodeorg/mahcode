@@ -206,9 +206,7 @@ fn handle_conn(
             *stored = record.to_string();
         }
         (reply.status, reply.body, reply.delay)
-    } else if path.contains("/messages") {
-        (200, "[]".to_owned(), Duration::ZERO)
-    } else if path == "/api/sessions" {
+    } else if path.contains("/messages") || path == "/api/sessions" {
         (200, "[]".to_owned(), Duration::ZERO)
     } else {
         (200, "{}".to_owned(), Duration::ZERO)

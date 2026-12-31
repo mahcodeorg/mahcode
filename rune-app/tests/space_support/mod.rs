@@ -66,7 +66,8 @@ pub fn menu_of(w: &mut Window, target: Target) {
     };
     // The button shows once the pointer is over its row or card header.
     let row = match &target {
-        Target::Workspace(id) if id != "w1" => format!("wt-wrap-{id}"),
+        // A lone checkout is the project header's; with others it has a row like them.
+        Target::Workspace(id) if id != "w1" || w.shows("wt-wrap-w1") => format!("wt-wrap-{id}"),
         _ => "project:p1-head".to_owned(),
     };
     hover(w, &row);

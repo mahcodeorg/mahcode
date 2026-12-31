@@ -26,7 +26,12 @@ fn button_label_no_jump_and_truncates_at_390_large_text() {
         "permission_modes": ["ask", "accept-edits", "full-access"],
     }));
     let mut h = Harness::new(&srv, (390.0, 844.0), true);
-    h.rt.update(|s, _| s.app_prefs.font_size = FontSizePref::Large);
+    h.rt.update(|s, _| {
+        s.app_prefs.font_size = FontSizePref::Large;
+        s.bots[0].selected_model = Some("anthropic/claude-sonnet-4".into());
+        s.chats.get_mut("sess-1").unwrap().branch =
+            Some("an-unusually-long-feature-branch-for-the-greenhouse".into());
+    });
     h.rt.frame(1.0 / 60.0);
 
     let tree = a11y(&h.rt);
@@ -36,7 +41,10 @@ fn button_label_no_jump_and_truncates_at_390_large_text() {
         Some("Permission mode: Default (Full access)")
     );
     let ([x, _, width, btn_h], _) = h.rt.presented(PERMISSION_BTN).unwrap();
-    assert!(x + width <= 390.0);
+    let [send_x, ..] = h.rt.presented("send").unwrap().0;
+    let [chevron_x, _, chevron_width, _] = h.rt.presented("permission-mode-chevron").unwrap().0;
+    assert!(x + width <= send_x);
+    assert!(chevron_x + chevron_width <= x + width);
     assert!((btn_h - 32.0).abs() < 1.0, "expected h=32, got {btn_h}");
 
     // Composer box height must not jump when permission_modes is removed vs present.
@@ -137,7 +145,7 @@ fn keyboard_wraps_enter_picks_esc_returns_focus_and_same_sends_nothing() {
     h.rt.click("permission-opt-default");
     h.drain_replies();
     assert!(!h.rt.state.permission_picker.open);
-    assert!(srv.take_recorded().is_empty());
+    assert!(srv.take_patches().is_empty());
 
     // Open, ArrowDown -> Ask (index 1), Enter -> PATCH {"permission_mode":"ask"}.
     h.rt.click(PERMISSION_BTN);
@@ -492,7 +500,16 @@ fn draft_page_keeps_choice_and_sends_after_create_even_if_patch_fails() {
     });
     h.wait_until(|s| s.new_session_target().is_none());
 
-    let reqs = srv.take_recorded();
+    let reqs: Vec<_> = srv
+        .take_recorded()
+        .into_iter()
+        .filter(|request| {
+            matches!(
+                request.path.as_str(),
+                "/api/workspaces/ws-1/sessions" | "/api/sessions/sess-new"
+            )
+        })
+        .collect();
     let paths: Vec<String> = reqs
         .iter()
         .map(|r| format!("{} {}", r.method, r.path))

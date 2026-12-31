@@ -100,7 +100,7 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
         .then_some(State::open_picker);
     let mut leading = vec![
         composer_attachments::attach_button(theme, !target.private),
-        kit::model_label(theme, target.selected_model, &name, effort, choose),
+        kit::model_label(theme, target.selected_model, &name, effort, choose).shrink(),
     ];
     if !target.personal
         && !target.private
@@ -117,7 +117,7 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
         ));
     }
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
-        leading.push(kit::branch_label(theme, branch));
+        leading.push(kit::branch_label(theme, branch).shrink());
     }
     // Matches Composer.tsx (`showStopPrimary = running && !hasContent`):
     // while a turn is running (including mid-turn compaction) and the draft is empty, show Stop.
