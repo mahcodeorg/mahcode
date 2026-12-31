@@ -294,8 +294,12 @@ where
 
     let output_text = view.output_override.or(data.output.as_deref());
     if is_error && let Some(err) = output_text {
-        let err_box = row()
+        // A column, so that the text takes the box's width and wraps inside it; a path has no
+        // spaces, so it breaks anywhere when it has to.
+        let err_box = col()
+            .key(format!("{}-error", data.key))
             .w_full()
+            .min_w(0.0)
             .px(space::M)
             .py(space::S)
             .radius(radius::S)
@@ -303,9 +307,11 @@ where
             .border(1.0, theme.danger.alpha(0.25))
             .child(
                 text(err.to_owned())
+                    .key(format!("{}-error-text", data.key))
                     .font(theme.mono(size::SMALL))
                     .color(theme.danger)
-                    .wrap()
+                    .wrap_anywhere()
+                    .w_full()
                     .min_w(0.0)
                     .selectable(true)
                     .selection_color(theme.selection),
@@ -313,7 +319,14 @@ where
         let label = text("Failed")
             .font(theme.text(size::TINY, 600.0))
             .color(theme.danger);
-        body = body.child(col().w_full().gap(space::XS).child(label).child(err_box));
+        body = body.child(
+            col()
+                .w_full()
+                .min_w(0.0)
+                .gap(space::XS)
+                .child(label)
+                .child(err_box),
+        );
     }
 
     if let Some(rows_est) = view.placeholder_rows {

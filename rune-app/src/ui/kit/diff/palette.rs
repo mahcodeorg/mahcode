@@ -8,6 +8,18 @@ use rune_kit::syntax::Syntax;
 
 use super::super::Theme;
 
+/// How strongly the diff of a failed call shows (`.diff-dimmed .diff-scroll` on the web).
+pub const DIMMED_ALPHA: f32 = 0.55;
+
+/// `color` shown `factor` as strongly. `Color::alpha` would replace the alpha, which turns a
+/// faint row tint into a solid one.
+pub fn dim_color(color: Color, factor: f32) -> Color {
+    Color {
+        a: color.a * factor,
+        ..color
+    }
+}
+
 /// Palette for one theme polarity (dark or light).
 #[derive(Clone, Copy, Debug)]
 pub struct DiffPalette {
@@ -77,6 +89,28 @@ impl DiffPalette {
         *Self::for_dark(theme.dark)
     }
 
+    /// Every colour shown `factor` as strongly.
+    pub fn dimmed(&self, factor: f32) -> DiffPalette {
+        let d = |c| dim_color(c, factor);
+        DiffPalette {
+            add_bg: d(self.add_bg),
+            add_gutter: d(self.add_gutter),
+            add_word: d(self.add_word),
+            add_fg: d(self.add_fg),
+            del_bg: d(self.del_bg),
+            del_gutter: d(self.del_gutter),
+            del_word: d(self.del_word),
+            del_fg: d(self.del_fg),
+            hljs_keyword: d(self.hljs_keyword),
+            hljs_string: d(self.hljs_string),
+            hljs_number: d(self.hljs_number),
+            hljs_title: d(self.hljs_title),
+            hljs_attr: d(self.hljs_attr),
+            hljs_meta: d(self.hljs_meta),
+            hljs_comment: d(self.hljs_comment),
+        }
+    }
+
     /// Maps a `rune_kit::syntax::Syntax` token kind to the exact `--hljs-*` colour and italic flag.
     pub fn syntax_style(&self, kind: Syntax) -> (Option<Color>, bool) {
         match kind {
@@ -91,6 +125,34 @@ impl DiffPalette {
             Syntax::Deleted => (Some(self.del_fg), false),
             Syntax::Punctuation | Syntax::Operator => (None, false),
             _ => (Some(self.hljs_meta), false),
+        }
+    }
+}
+
+/// The colours one diff view draws with.
+#[derive(Clone, Copy, Debug)]
+pub struct DiffInk {
+    pub panel: Color,
+    pub fg: Color,
+    pub faint: Color,
+    pub muted: Color,
+    pub palette: DiffPalette,
+}
+
+impl DiffInk {
+    pub fn new(theme: &Theme, dimmed: bool) -> DiffInk {
+        let factor = if dimmed { DIMMED_ALPHA } else { 1.0 };
+        let palette = DiffPalette::for_theme(theme);
+        DiffInk {
+            panel: dim_color(theme.panel, factor),
+            fg: dim_color(theme.fg, factor),
+            faint: dim_color(theme.faint, factor),
+            muted: dim_color(theme.muted, factor),
+            palette: if dimmed {
+                palette.dimmed(factor)
+            } else {
+                palette
+            },
         }
     }
 }
