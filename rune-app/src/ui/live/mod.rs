@@ -153,6 +153,11 @@ impl State {
         }
         self.session_card.asked_automations.clear();
         self.handoffs_reconnected();
+        if let Some(id) = self.chat_id()
+            && self.chats.get(&id).is_some_and(|c| c.git.is_some())
+        {
+            self.ask_git(&id);
+        }
         self.telemetry_reconnected();
         // Events were missed: read again what they would have said.
         self.reload_child_overlay();

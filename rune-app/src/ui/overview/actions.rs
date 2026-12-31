@@ -388,9 +388,7 @@ impl State {
                 let chat = self.chats.entry(id.clone()).or_default();
                 chat.at_bottom = true;
                 chat.unseen = false;
-                self.ask(crate::ui::Request::Branch {
-                    session_id: id.clone(),
-                });
+                self.ask_git(&id);
                 self.fetch_session_permission(&id);
                 self.read_chat(&id);
                 self.load_processes(&id);

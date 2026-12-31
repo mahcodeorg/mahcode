@@ -128,11 +128,9 @@ impl State {
                     session_id: session_id.clone(),
                 });
             }
-            self.ask(Request::Branch {
-                session_id: session_id.clone(),
-            });
-            self.ask_handoff(&session_id);
+            self.ask_git(&session_id);
             self.fetch_session_permission(&session_id);
+            self.ask_handoff(&session_id);
         }
         let chat = self.chats.entry(session_id.clone()).or_default();
         if opened {
@@ -243,11 +241,9 @@ impl State {
                 let chat = self.chats.entry(session_id.to_owned()).or_default();
                 chat.at_bottom = true;
                 chat.unseen = false;
-                self.ask(Request::Branch {
-                    session_id: session_id.to_owned(),
-                });
-                self.ask_handoff(session_id);
+                self.ask_git(session_id);
                 self.fetch_session_permission(session_id);
+                self.ask_handoff(session_id);
             }
             self.read_chat(session_id);
             self.load_processes(session_id);

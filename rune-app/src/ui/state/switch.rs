@@ -290,6 +290,8 @@ impl State {
         self.composer_more = None;
         self.session_permissions.clear();
         self.handoff = Default::default();
+        self.branches = Default::default();
+        self.actions = None;
         self.permission_pending.clear();
         self.permission_seq = 0;
         self.drafts.clear();

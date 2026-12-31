@@ -67,7 +67,6 @@ pub struct HandoffUi {
     /// Sessions whose record is being read; an event meanwhile outdates the answer.
     wanted: HashSet<String>,
     seq: u64,
-    tx: Option<Sender<Command>>,
 }
 
 fn now_ms() -> i64 {
@@ -76,7 +75,7 @@ fn now_ms() -> i64 {
 
 impl State {
     pub fn connect_actions(&mut self, tx: Sender<Command>) {
-        self.handoff.tx = Some(tx);
+        self.actions = Some(tx);
     }
 
     /// The chat takes nothing while it is handed off, or while a failure is on screen.
@@ -236,7 +235,7 @@ impl State {
             started_ms: now_ms(),
             error: None,
         });
-        let sent = self.handoff.tx.as_ref().is_some_and(|tx| {
+        let sent = self.actions.as_ref().is_some_and(|tx| {
             tx.send(Command::Handoff {
                 session_id,
                 seq,
@@ -261,6 +260,11 @@ impl State {
                 seq,
                 event,
             } => self.handoff_stream_event(&session_id, seq, event),
+            Outcome::Git {
+                session_id,
+                seq,
+                result,
+            } => self.git_done(&session_id, seq, result),
         }
     }
 

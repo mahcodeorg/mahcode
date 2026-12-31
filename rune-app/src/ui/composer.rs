@@ -3,7 +3,9 @@
 use rune::{El, col, row};
 
 use super::kit::{self, icons, space};
-use super::{State, Theme, chat, composer_attachments, composer_menu, permission_picker};
+use super::{
+    State, Theme, branch_picker, chat, composer_attachments, composer_menu, permission_picker,
+};
 use crate::model::model_label;
 use crate::model::overview::types::Session;
 use crate::model::types::Bot;
@@ -54,9 +56,9 @@ impl<'a> Target<'a> {
 
 /// Below this toolbar width the branch moves behind "More options" (`OVERFLOW_WIDTH_PX`).
 const COMPACT_TOOLBAR: f32 = 460.0;
-const MORE: &str = "composer-more";
+pub(super) const MORE: &str = "composer-more";
 
-fn compact_toolbar(s: &State) -> bool {
+pub(super) fn compact_toolbar(s: &State) -> bool {
     // The window less the column's margins and the box's own padding.
     s.drawer.window_width() - 2.0 * (space::M + space::S) < COMPACT_TOOLBAR
 }
@@ -81,8 +83,12 @@ pub fn more_menu(s: &State, theme: &Theme) -> Option<El> {
     {
         return None;
     }
-    let branch = s.chats.get(id)?.branch.clone()?;
-    let copied = branch.clone();
+    let status = s.git_of(id)?;
+    let icon = if status.is_worktree {
+        &icons::GIT_FORK
+    } else {
+        &icons::BRANCH
+    };
     Some(kit::menu(
         theme,
         kit::MenuSpec {
@@ -95,15 +101,11 @@ pub fn more_menu(s: &State, theme: &Theme) -> Option<El> {
             kit::MenuEntry::label("Branch"),
             kit::MenuEntry::item(
                 "composer-more-branch",
-                branch,
-                Some(&icons::BRANCH),
-                move |s: &mut State, tx: &mut rune::Tx| {
-                    s.composer_more = None;
-                    tx.copy(copied.clone());
-                    s.show_toast("Branch copied", kit::ToastTone::Info);
-                },
+                status.label().to_owned(),
+                Some(icon),
+                |s: &mut State, _: &mut rune::Tx| s.toggle_branches(),
             )
-            .trail(icons::view(&icons::COPY, 14.0, theme.muted)),
+            .trail(icons::view(&icons::CHEVRON_DOWN, 14.0, theme.muted)),
         ],
         |s: &mut State, _: &mut rune::Tx| s.composer_more = None,
     ))
@@ -178,16 +180,12 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
             State::open_permission_picker,
         ));
     }
-    if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
+    if s.git_of(target.session_id).is_some() {
         if compact_toolbar(s) {
             leading.push(more_button(theme, target.session_id).disabled(locked));
-        } else {
+        } else if let Some(button) = branch_picker::trigger(s, target.session_id, theme) {
             // A long branch gives way before the model and the mode do.
-            leading.push(
-                kit::branch_label(theme, branch)
-                    .min_w(80.0)
-                    .shrink_by(100_000.0),
-            );
+            leading.push(button.min_w(80.0).shrink_by(100_000.0));
         }
     }
     // Matches Composer.tsx (`showStopPrimary = running && !hasContent`):

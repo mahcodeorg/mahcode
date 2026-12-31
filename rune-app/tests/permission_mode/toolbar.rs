@@ -22,7 +22,7 @@ fn open(srv: &FixtureServer, width: f32, font: FontSizePref, branch: &str) -> Ha
         s.models[0].name = "DeepSeek V4.1Flash 1214".into();
         s.choices = s.models.clone();
         s.bots[0].selected_model = Some("opencode-go/deepseek-v4.1-flash#high".into());
-        s.chats.get_mut("sess-1").unwrap().branch = Some(branch.into());
+        s.chats.get_mut("sess-1").unwrap().git = Some(git(branch));
     });
     h.rt.frame(1.0 / 60.0);
     h
@@ -111,7 +111,7 @@ fn a_wide_toolbar_shows_the_branch_and_the_effort() {
 }
 
 #[test]
-fn more_options_names_the_branch_and_closes() {
+fn more_options_names_the_branch_and_opens_the_list() {
     let srv = server();
     let mut h = open(&srv, 390.0, FontSizePref::Default, LONG_BRANCH);
     h.rt.click(MORE);
@@ -128,6 +128,9 @@ fn more_options_names_the_branch_and_closes() {
     h.rt.frame(1.0 / 60.0);
     assert!(h.rt.state.composer_more.is_none());
     assert!(find_el(&a11y(&h.rt), "composer-more-menu").is_none());
+    assert!(h.rt.presented("branch-list").is_some(), "the list opens");
+    h.rt.update(|s, _| s.close_branches());
+    h.rt.frame(1.0 / 60.0);
 
     // Another chat never shows this one's menu.
     h.rt.click(MORE);

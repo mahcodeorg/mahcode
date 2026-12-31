@@ -174,6 +174,7 @@ pub enum Request {
     /// The branch of a chat's folder.
     Branch {
         session_id: String,
+        seq: u64,
     },
     /// A personal bot's folder requests.
     Access {
@@ -374,7 +375,8 @@ pub enum Reply {
     },
     Branch {
         session_id: String,
-        branch: Result<Option<String>, String>,
+        seq: u64,
+        status: Result<Option<crate::model::git::GitStatus>, String>,
     },
     Access {
         session_id: String,
@@ -562,6 +564,9 @@ pub struct State {
     pub preferences: preferences::Preferences,
     pub app_prefs: AppPrefs,
     pub handoff: super::handoff::HandoffUi,
+    pub branches: super::branch_picker::BranchUi,
+    /// Where the long-running actions go; none without a daemon.
+    pub actions: Option<Sender<crate::model::actions::Command>>,
     pub app_settings: app_settings::AppSettingsState,
     pub automations: automations::AutomationsPageState,
     pub active_page: ActivePage,
@@ -773,6 +778,8 @@ impl State {
             preferences: preferences::Preferences::default(),
             app_prefs: AppPrefs::default(),
             handoff: Default::default(),
+            branches: Default::default(),
+            actions: None,
             app_settings: app_settings::AppSettingsState::default(),
             automations: automations::AutomationsPageState::default(),
             active_page: ActivePage::default(),

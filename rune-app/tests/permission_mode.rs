@@ -23,6 +23,15 @@ mod support;
 mod toolbar;
 use support::*;
 
+fn git(branch: &str) -> mahcode_app::model::git::GitStatus {
+    mahcode_app::model::git::GitStatus {
+        is_git_repo: true,
+        current_branch: Some(branch.into()),
+        branches: vec![branch.into()],
+        ..Default::default()
+    }
+}
+
 #[test]
 fn button_label_no_jump_and_truncates_at_390_large_text() {
     let srv = FixtureServer::start(json!({
@@ -35,8 +44,8 @@ fn button_label_no_jump_and_truncates_at_390_large_text() {
     h.rt.update(|s, _| {
         s.app_prefs.font_size = FontSizePref::Large;
         s.bots[0].selected_model = Some("anthropic/claude-sonnet-4".into());
-        s.chats.get_mut("sess-1").unwrap().branch =
-            Some("an-unusually-long-feature-branch-for-the-greenhouse".into());
+        s.chats.get_mut("sess-1").unwrap().git =
+            Some(git("an-unusually-long-feature-branch-for-the-greenhouse"));
     });
     h.rt.frame(1.0 / 60.0);
 

@@ -49,7 +49,7 @@ pub use calendar::{Calendar, calendar, days_in_month, first_weekday_monday};
 pub use card::{Card, card_title, clamped, footer, stamp};
 pub use choice::{Choice, Choices, Hint, choice_card};
 pub use composer::{
-    Field, branch_label, field, model_label, panel, running_glow, send_button, stop_button,
+    Field, branch_button, field, model_label, panel, running_glow, send_button, stop_button,
 };
 pub use controls::{
     Select, SelectOption, TextArea, TextField, TextFieldCb, checkbox_row, select, select_menu,

@@ -153,9 +153,7 @@ fn a_failure_stays_until_dismissed_and_leaves_the_draft() {
     let asked = ticket(&screen.requests);
     screen.update(|s| preference(s, asked, None, None));
     screen.click("handoff-confirm");
-    let seq = match screen.commands.try_recv().unwrap() {
-        mahcode_app::model::actions::Command::Handoff { seq, .. } => seq,
-    };
+    let seq = seq_of(screen.commands.try_recv().unwrap());
     screen.update(|s| s.draft = rune::TextEdit::new("kept"));
     screen.update(|s| {
         stream(
@@ -183,9 +181,7 @@ fn a_missing_utility_model_links_to_its_setting() {
     let asked = ticket(&screen.requests);
     screen.update(|s| preference(s, asked, None, None));
     screen.click("handoff-confirm");
-    let seq = match screen.commands.try_recv().unwrap() {
-        mahcode_app::model::actions::Command::Handoff { seq, .. } => seq,
-    };
+    let seq = seq_of(screen.commands.try_recv().unwrap());
     screen.update(|s| {
         stream(
             s,

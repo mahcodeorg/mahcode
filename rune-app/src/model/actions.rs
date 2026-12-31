@@ -4,6 +4,7 @@
 use std::sync::mpsc::Receiver;
 
 use super::api::Client;
+use super::git::{GitStatus, Worktree};
 use super::handoff::StreamEvent;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,6 +15,22 @@ pub enum Command {
         model: String,
         override_current: bool,
     },
+    Checkout {
+        session_id: String,
+        seq: u64,
+        branch: String,
+    },
+    Worktree {
+        session_id: String,
+        seq: u64,
+        base_branch: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum GitDone {
+    Switched(GitStatus),
+    Worktree(Box<Worktree>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +39,12 @@ pub enum Outcome {
         session_id: String,
         seq: u64,
         event: StreamEvent,
+    },
+    /// A failure says whether it was the worktree's.
+    Git {
+        session_id: String,
+        seq: u64,
+        result: Result<GitDone, (bool, String)>,
     },
 }
 
@@ -46,6 +69,36 @@ pub fn run(
                     event,
                 });
             }),
+            Command::Checkout {
+                session_id,
+                seq,
+                branch,
+            } => {
+                let result = client
+                    .git_checkout(&session_id, &branch)
+                    .map(GitDone::Switched)
+                    .map_err(|e| (false, e));
+                deliver(Outcome::Git {
+                    session_id,
+                    seq,
+                    result,
+                });
+            }
+            Command::Worktree {
+                session_id,
+                seq,
+                base_branch,
+            } => {
+                let result = client
+                    .git_worktree(&session_id, base_branch.as_deref())
+                    .map(|done| GitDone::Worktree(Box::new(done)))
+                    .map_err(|e| (true, e));
+                deliver(Outcome::Git {
+                    session_id,
+                    seq,
+                    result,
+                });
+            }
         });
     }
 }

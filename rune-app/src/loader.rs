@@ -287,8 +287,9 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             record: source.handoff_record(&session_id),
             session_id,
         },
-        Request::Branch { session_id } => Reply::Branch {
-            branch: source.branch(&session_id),
+        Request::Branch { session_id, seq } => Reply::Branch {
+            status: source.git(&session_id).map(Some),
+            seq,
             session_id,
         },
         Request::Access { bot_id, session_id } => Reply::Access {

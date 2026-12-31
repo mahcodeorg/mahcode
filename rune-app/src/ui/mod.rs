@@ -3,6 +3,7 @@
 mod activity;
 pub mod app_settings;
 pub mod automations;
+mod branch_picker;
 mod chat;
 mod composer;
 pub mod composer_attachments;
@@ -92,6 +93,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.poll_child_overlay(clock, tx);
     s.ask_summary();
     dirty |= s.sync_handoff();
+    dirty |= s.sync_branches();
     dirty |= s.poll_switch_focus(tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
@@ -758,6 +760,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(perm_popover);
     }
     root = root.children(composer::more_menu(s, &theme));
+    let compact = composer::compact_toolbar(s);
+    let anchor = if compact {
+        composer::MORE
+    } else {
+        branch_picker::TRIGGER
+    };
+    root = root.children(branch_picker::view(
+        s,
+        &theme,
+        anchor,
+        (width, height),
+        width < 640.0,
+    ));
     if s.active_page == ActivePage::Chat
         && !s.overlay_open()
         && let Some(popover) = telemetry::popover(s, &theme, height, reduced_motion)
@@ -798,7 +813,7 @@ fn window_title(s: &State) -> (String, Option<String>) {
         ActivePage::NewSession => return ("New session".to_owned(), None),
         ActivePage::Chat => {}
     }
-    let branch = |id: &str| s.chats.get(id).and_then(|c| c.branch.clone());
+    let branch = |id: &str| s.chats.get(id)?.git.as_ref()?.current_branch.clone();
     if let Some(id) = s.managed_session_id() {
         let title = s
             .overview

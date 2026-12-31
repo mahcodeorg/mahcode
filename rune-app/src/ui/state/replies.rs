@@ -545,11 +545,11 @@ impl State {
             Reply::HandoffRecord { session_id, record } => {
                 self.handoff_record_read(&session_id, record);
             }
-            Reply::Branch { session_id, branch } => {
-                if let (Some(chat), Ok(branch)) = (self.chats.get_mut(&session_id), branch) {
-                    chat.branch = branch;
-                }
-            }
+            Reply::Branch {
+                session_id,
+                seq,
+                status,
+            } => self.git_read(&session_id, seq, status),
             Reply::Access {
                 session_id,
                 requests,

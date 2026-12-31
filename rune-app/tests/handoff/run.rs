@@ -63,9 +63,7 @@ fn a_run_left_behind_shows_nothing_and_touches_no_newer_one() {
         let asked = ticket(&screen.requests);
         screen.update(|s| preference(s, asked, None, None));
         screen.click("handoff-confirm");
-        match screen.commands.try_recv().unwrap() {
-            mahcode_app::model::actions::Command::Handoff { seq, .. } => seq,
-        }
+        seq_of(screen.commands.try_recv().unwrap())
     };
     let mut screen = Screen::new((1200.0, 800.0));
     let old = confirm(&mut screen);

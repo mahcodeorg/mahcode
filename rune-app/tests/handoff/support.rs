@@ -114,9 +114,7 @@ pub fn start(desk: &mut Desk, override_current: bool) -> u64 {
         desk.state.toggle_handoff_override();
     }
     desk.state.confirm_handoff();
-    match desk.commands.try_recv().expect("the run is started") {
-        Command::Handoff { seq, .. } => seq,
-    }
+    seq_of(desk.commands.try_recv().expect("the run is started"))
 }
 
 pub fn stream(state: &mut State, seq: u64, event: StreamEvent) {
@@ -215,4 +213,11 @@ impl Screen {
         });
         self.settle();
     }
+}
+
+pub fn seq_of(command: Command) -> u64 {
+    let Command::Handoff { seq, .. } = command else {
+        panic!("not a handoff: {command:?}");
+    };
+    seq
 }

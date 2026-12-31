@@ -35,6 +35,7 @@ pub mod context;
 mod context_tests;
 pub mod create;
 pub mod diff;
+pub mod git;
 pub mod handoff;
 pub mod layout;
 pub mod mail;
