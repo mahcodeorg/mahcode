@@ -13,6 +13,15 @@ use rune::{App, AppSpec, Env, Runtime};
 use serde_json::{Value, json};
 
 fn open_with_sessions(name: &str, bot_status: &str, sessions: Value) -> Runtime<State> {
+    open_with_sessions_and_messages(name, bot_status, sessions, json!([]))
+}
+
+fn open_with_sessions_and_messages(
+    name: &str,
+    bot_status: &str,
+    sessions: Value,
+    messages: Value,
+) -> Runtime<State> {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -27,7 +36,7 @@ fn open_with_sessions(name: &str, bot_status: &str, sessions: Value) -> Runtime<
         }
     ]);
     std::fs::write(dir.join("bots.json"), bots.to_string()).unwrap();
-    std::fs::write(dir.join("m_s1.json"), "[]").unwrap();
+    std::fs::write(dir.join("m_s1.json"), messages.to_string()).unwrap();
     std::fs::write(dir.join("sessions.json"), sessions.to_string()).unwrap();
     let source = Source::Fixtures(dir);
     let (tx, requests) = mpsc::channel();
@@ -162,15 +171,92 @@ fn four_running_sessions_fold_behind_show_and_hide() {
 }
 
 #[test]
-fn a_running_bot_shows_no_banner() {
-    let rt = open_with_sessions(
+fn banner_stays_steady_while_bot_is_active_or_sending() {
+    let mut rt = open_with_sessions_and_messages(
         "waiting_bot_running",
-        "running",
+        "idle",
         json!([session("ms1", "Prune the espalier", "running")]),
+        json!([{
+            "id": "m1",
+            "role": "user",
+            "content": "Check on the garden.",
+            "created_at": "2026-03-01T10:00:00Z"
+        }]),
     );
-    let tree = a11y(&rt);
-    assert!(!tree.contains("Waiting on"), "{tree}");
-    assert!(rect(&rt, "waiting-banner").is_none());
+    let idle_rect = rect(&rt, "waiting-banner").expect("banner visible while idle");
+    assert!(a11y(&rt).contains("Waiting on 1 managed session…"));
+    assert!(rect(&rt, "activity-line").is_none());
+
+    // Simulate sending a message (`awaiting_status` set while bot status is still idle).
+    rt.update(|state, _| {
+        state.chats.get_mut("s1").unwrap().awaiting_status = Some(None);
+    });
+    rt.frame(1.0 / 60.0);
+    let sending_rect = rect(&rt, "waiting-banner").expect("banner stays visible on send");
+    let sending_tree = a11y(&rt);
+    assert!(
+        sending_tree.contains("1 managed session running…"),
+        "expected active label while awaiting status, got:\n{sending_tree}"
+    );
+    assert!(!sending_tree.contains("Waiting on"), "{sending_tree}");
+    assert_eq!(sending_rect, idle_rect, "banner must not shift on send");
+    let sending_activity = rect(&rt, "activity-line").expect("activity-line visible on send");
+    assert!(
+        sending_activity[1] + sending_activity[3] <= sending_rect[1],
+        "activity-line ({sending_activity:?}) must sit above banner ({sending_rect:?})"
+    );
+
+    // Transition to the parent bot actively running.
+    rt.update(|state, _| {
+        let chat = state.chats.get_mut("s1").unwrap();
+        chat.awaiting_status = None;
+        state.bots[0].status = "running".into();
+    });
+    rt.frame(1.0 / 60.0);
+    let running_rect = rect(&rt, "waiting-banner").expect("banner stays visible while running");
+    let running_tree = a11y(&rt);
+    assert!(
+        running_tree.contains("1 managed session running…"),
+        "expected active label while running, got:\n{running_tree}"
+    );
+    assert!(!running_tree.contains("Waiting on"), "{running_tree}");
+    assert_eq!(
+        running_rect, idle_rect,
+        "banner must not shift while running"
+    );
+    let running_activity = rect(&rt, "activity-line").expect("activity-line visible while running");
+    assert!(
+        running_activity[1] + running_activity[3] <= running_rect[1],
+        "activity-line ({running_activity:?}) must sit above banner ({running_rect:?})"
+    );
+
+    // Plural label when multiple managed sessions are running.
+    let second = Session {
+        id: "ms2".into(),
+        owner_session_id: Some("s1".into()),
+        title: Some("Rake the gravel".into()),
+        status: "running".into(),
+        ..Session::default()
+    };
+    let first = Session {
+        id: "ms1".into(),
+        owner_session_id: Some("s1".into()),
+        title: Some("Prune the espalier".into()),
+        status: "running".into(),
+        ..Session::default()
+    };
+    rt.update(|state, _| {
+        state.apply_overview(Message::Fetched(
+            Want::Sessions,
+            Ok(Data::Sessions(vec![first, second])),
+        ));
+    });
+    rt.frame(1.0 / 60.0);
+    let plural_tree = a11y(&rt);
+    assert!(
+        plural_tree.contains("2 managed sessions running…"),
+        "expected plural active label while running, got:\n{plural_tree}"
+    );
 }
 
 #[test]
