@@ -35,6 +35,7 @@ impl State {
         self.active_page = ActivePage::Memories;
         self.overview.sheet.close_now();
         self.telemetry.close();
+        self.session_card.close_overlays();
         self.app_settings.open = false;
         self.overview.list_open = false;
         self.memories.open_dropdown = None;

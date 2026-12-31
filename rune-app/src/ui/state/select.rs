@@ -92,6 +92,7 @@ impl State {
             self.picker.open = false;
             self.permission_picker.open = false;
             self.composer_more = None;
+            self.session_card.close_overlays();
             self.diff_ui.clear();
             self.rail.reset();
             self.composer_dragging = false;
@@ -100,6 +101,7 @@ impl State {
             self.picker.open = false;
             self.permission_picker.open = false;
             self.composer_more = None;
+            self.session_card.close_overlays();
             self.rail.reset();
             self.composer_dragging = false;
             if self.focused_session_id() != Some(session_id.as_str()) {
@@ -224,6 +226,7 @@ impl State {
         self.picker.open = false;
         self.permission_picker.open = false;
         self.composer_more = None;
+        self.session_card.close_overlays();
         self.composer_dragging = false;
         // A private chat is never asked for.
         if !private {
@@ -303,6 +306,7 @@ impl State {
         self.picker.open = false;
         self.permission_picker.open = false;
         self.composer_more = None;
+        self.session_card.close_overlays();
         self.composer_dragging = false;
         self.rail.reset();
         self.after_tab_focus_change(prev_sid, next_sid);
@@ -360,6 +364,7 @@ impl State {
         self.picker.open = false;
         self.permission_picker.open = false;
         self.composer_more = None;
+        self.session_card.close_overlays();
         let prev_sid = self.chat_id();
         if let Some(layout) = self.layout.take() {
             let next = crate::model::layout::ops::close_focused_op(layout);

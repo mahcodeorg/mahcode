@@ -67,6 +67,12 @@ impl SessionCard {
             self.menu_open = false;
         }
     }
+
+    /// Closes transient overlays (file diff dialog and options menu) on a chat or page switch.
+    pub fn close_overlays(&mut self) {
+        self.file = None;
+        self.menu_open = false;
+    }
 }
 
 /// The session in front that gets this card: one that is not a bot's own chat.
