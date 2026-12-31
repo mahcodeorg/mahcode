@@ -40,7 +40,13 @@ pub(super) fn fill(s: &State, group: &SidebarGroup, cx: &Ctx<'_>, body: El) -> E
                 .iter()
                 .map(|node| card(s, node, cx, active)),
         );
-    body.child(cards)
+    // The web has no gap between a project's "Sessions" heading and the first line.
+    let lift = if group.project.is_some() {
+        -space::HAIR
+    } else {
+        0.0
+    };
+    body.child(cards.mt(lift))
 }
 
 /// The one checkout a project header absorbs: no line of its own, its sessions straight away

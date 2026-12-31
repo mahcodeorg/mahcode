@@ -189,9 +189,12 @@ impl HeaderTools {
     pub(super) fn around(self, header: El, add: El, touch: bool) -> El {
         if touch {
             let buttons = row().gap(2.0).children(self.buttons).child(add);
-            return kit::heading_with_add(header, buttons);
+            // Keyed apart from the hover layout below: the pointer kind can change between frames.
+            return kit::heading_with_add(header, buttons)
+                .key(format!("{}-head-touch", self.project_id));
         }
         let wrap = el()
+            .key(format!("{}-head-hover", self.project_id))
             .w_full()
             .min_w(0.0)
             .child(kit::heading_with_add(header, add))

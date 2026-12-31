@@ -9,8 +9,9 @@ mod space_support;
 
 use mahcode_app::model::overview::types::Session;
 use mahcode_app::model::sidebar::api::{Data, Want};
-use mahcode_app::model::sidebar::types::{Project, Workspace, WorkspaceKind};
+use mahcode_app::model::sidebar::types::{Project, Workspace, WorkspaceGitSummary, WorkspaceKind};
 use mahcode_app::ui::sidebar::space_menu::MENU_KEY;
+use rune::Key;
 use serde_json::Value;
 use space_support::*;
 
@@ -188,4 +189,58 @@ fn on_a_phone_a_held_finger_opens_the_menu_of_a_line() {
         let r = rect(&w, key);
         assert!(r[0] >= 0.0 && r[0] + r[2] <= PHONE.0, "{key} {r:?}");
     }
+}
+
+/// Where the words of a branch end, inside the line keyed `line`.
+fn branch_end(w: &Window, line: &str, branch: &str) -> f32 {
+    let inside = format!("/{line}/");
+    let found =
+        w.rt.elements()
+            .into_iter()
+            .find(|e| e.path.contains(&inside) && e.text.as_deref() == Some(branch))
+            .unwrap_or_else(|| panic!("no {branch} in {line}"));
+    found.rect[0] + found.rect[2]
+}
+
+#[test]
+fn a_short_and_a_long_branch_end_at_the_same_place() {
+    let main = Workspace {
+        git: Some(WorkspaceGitSummary {
+            branch: Some("m".to_owned()),
+            ..Default::default()
+        }),
+        ..checkout()
+    };
+    for size in [WIDE, PHONE] {
+        let (_server, w) = show(size, vec![main.clone(), sensors()]);
+        let short = branch_end(&w, "wt-w1", "m");
+        let long = branch_end(&w, "wt-w2", "mahcode/sensors");
+        assert!((short - long).abs() < 0.5, "{size:?}: {short} {long}");
+    }
+}
+
+/// Presses Tab until `key` has the focus.
+fn tab_to(w: &mut Window, key: &str) {
+    for _ in 0..200 {
+        if w.rt.focused_key().as_deref() == Some(key) {
+            return;
+        }
+        w.press(Key::Tab);
+    }
+    panic!("Tab never reached {key}");
+}
+
+#[test]
+fn the_keyboard_reaches_a_line_and_opens_its_menu_from_the_button() {
+    let (_server, mut w) = show(WIDE, vec![checkout(), sensors()]);
+    assert!(!w.shows("space-menu-w2"));
+    tab_to(&mut w, "wt-w2");
+    assert!(w.shows("space-menu-w2"), "the button shows on focus");
+    w.press(Key::Tab);
+    assert_eq!(w.rt.focused_key().as_deref(), Some("space-menu-w2"));
+    w.press(Key::Enter);
+    assert!(w.shows(MENU_KEY));
+    w.press(Key::Escape);
+    assert!(closed(&mut w, MENU_KEY));
+    assert_eq!(w.rt.focused_key().as_deref(), Some("space-menu-w2"));
 }

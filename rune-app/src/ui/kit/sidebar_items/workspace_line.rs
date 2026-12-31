@@ -58,7 +58,8 @@ pub fn workspace_line<M>(
     if let Some(git) = git
         && !git.branch.is_empty()
     {
-        out = out.child(git_line(theme, &git, theme.muted));
+        // A short branch is narrower than the line's floor: it ends where the long ones end.
+        out = out.child(git_line(theme, &git, theme.muted).justify_end());
     }
     if pinned {
         out = out.child(
