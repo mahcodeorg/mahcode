@@ -202,7 +202,8 @@ pub fn quiet_row(
     };
     let line = tool_line_label(call, running);
     let command = command_of_value(&call.tool_name, &call.arguments);
-    let details = open.then(|| call_details(s, theme, key, call, command.as_deref(), is_running, narrow));
+    let details =
+        open.then(|| call_details(s, theme, key, call, command.as_deref(), is_running, narrow));
     let action = command.map(|command| {
         copy::button(
             s,
@@ -296,9 +297,7 @@ pub(super) fn call_details(
             let shown = if result.is_empty() { "(empty)" } else { result };
             section.draw("out", label, shown, color, Some(shown.to_owned()))
         }
-        None if is_running => {
-            section.draw("out", "Output", "Still running.", theme.faint, None)
-        }
+        None if is_running => section.draw("out", "Output", "Still running.", theme.faint, None),
         None => section.draw(
             "out",
             "Output",

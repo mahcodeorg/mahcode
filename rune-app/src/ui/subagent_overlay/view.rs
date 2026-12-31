@@ -84,15 +84,11 @@ pub fn view(
     head = head.child(icons::view(kind_icon, 16.0, theme.muted));
 
     let status_icon = crate::ui::transcript::subagent_row::glyph(theme, status, reduced_motion);
-    let mut status_row = row()
-        .gap(6.0)
-        .center_y()
-        .child(status_icon)
-        .child(
-            text(status.label().to_owned())
-                .font(theme.text(size::TINY, 400.0))
-                .color(theme.muted),
-        );
+    let mut status_row = row().gap(6.0).center_y().child(status_icon).child(
+        text(status.label().to_owned())
+            .font(theme.text(size::TINY, 400.0))
+            .color(theme.muted),
+    );
     if let Some(ms) = elapsed {
         status_row = status_row.child(
             text(format!("· {}", kit::format_duration(ms)))
@@ -271,10 +267,12 @@ pub fn view(
         .label(backdrop_label)
         .on_press(|s: &mut State, tx: &mut Tx| s.close_all_child_overlays(Some(tx)));
 
-    let mut root = row()
-        .key("subagent-overlay-root")
-        .size(width, height)
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let mut root = row().key("subagent-overlay-root").size(width, height).pin(
+        Some(0.0),
+        Some(0.0),
+        Some(0.0),
+        Some(0.0),
+    );
     if narrow {
         root = root.child(panel);
     } else {

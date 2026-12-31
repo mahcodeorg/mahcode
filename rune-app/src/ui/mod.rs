@@ -759,7 +759,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(dialog) = process_log::dialog(s, &theme, width, height, reduced_motion) {
         root = root.child(dialog);
     }
-    if let Some(overlay) = subagent_overlay::view(s, &theme, width, height, narrow, reduced_motion) {
+    if let Some(overlay) = subagent_overlay::view(s, &theme, width, height, narrow, reduced_motion)
+    {
         root = root.child(overlay);
     }
     if let Some(overlay) = viewer::view(s, &theme, width, height, cx.safe_area(), reduced_motion) {

@@ -36,7 +36,16 @@ pub fn view(
     reduced_motion: bool,
 ) -> El {
     let session_id = s.chat_id().unwrap_or_default();
-    view_in(s, &session_id, None, r, theme, narrow, today, reduced_motion)
+    view_in(
+        s,
+        &session_id,
+        None,
+        r,
+        theme,
+        narrow,
+        today,
+        reduced_motion,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -338,12 +338,7 @@ impl Chat {
     pub(in crate::ui) fn refresh_subagents(&mut self, store: &Store) -> bool {
         let reports = crate::model::subagent::completed_reports(&self.transcript.messages);
         let mut resolved = HashMap::new();
-        for call in self
-            .transcript
-            .messages
-            .iter()
-            .flat_map(|m| &m.tool_calls)
-        {
+        for call in self.transcript.messages.iter().flat_map(|m| &m.tool_calls) {
             if crate::model::tool_label::is_subagent_tool_name(&call.tool_name) {
                 let link = crate::model::subagent::resolve_call(
                     call,

@@ -177,11 +177,17 @@ fn wide_drawer_geometry_nested_stack_escape_and_backdrop() {
         .find(|e| e.key.as_deref() == Some("subagent-overlay-panel"))
         .expect("overlay panel");
     // min(760, 0.92 * 1200) = 760
-    assert!((panel.rect[2] - 760.0).abs() < 1.0, "panel width: {:?}", panel.rect);
+    assert!(
+        (panel.rect[2] - 760.0).abs() < 1.0,
+        "panel width: {:?}",
+        panel.rect
+    );
     let text = h.text();
     assert!(text.contains("ParentWorker"));
     assert!(text.contains("View only"));
-    assert!(text.contains("Subagent sessions are view-only. Input goes to the parent conversation."));
+    assert!(
+        text.contains("Subagent sessions are view-only. Input goes to the parent conversation.")
+    );
     assert!(!text.contains("Back to parent subagent"));
 
     // Open nested child from inside kid-1's transcript.
@@ -494,8 +500,14 @@ fn late_reply_and_switches_and_two_transcripts_isolation() {
     // Two transcripts drawn at once: both Main reply and Child reply are in the UI tree,
     // and their scroll-wrap keys are disjoint.
     let els = h.rt.elements();
-    assert!(els.iter().any(|e| e.key.as_deref() == Some("chat-scroll-wrap")));
-    assert!(els.iter().any(|e| e.key.as_deref() == Some("overlay-chat-scroll-wrap-kid-1")));
+    assert!(
+        els.iter()
+            .any(|e| e.key.as_deref() == Some("chat-scroll-wrap"))
+    );
+    assert!(
+        els.iter()
+            .any(|e| e.key.as_deref() == Some("overlay-chat-scroll-wrap-kid-1"))
+    );
 
     // Chat switch closes overlay and resets child_log.
     h.rt.update(|s, _| s.select("b2"));

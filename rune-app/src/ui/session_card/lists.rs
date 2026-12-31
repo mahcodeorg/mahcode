@@ -345,15 +345,7 @@ pub(super) fn sessions(
             let opener = format!("session-card-session-{}", x.id);
             pressable(
                 theme,
-                entry(
-                    theme,
-                    opener.clone(),
-                    mark,
-                    &title,
-                    color,
-                    model,
-                    sheet,
-                ),
+                entry(theme, opener.clone(), mark, &title, color, model, sheet),
                 format!("{title}, {words}, open session"),
                 move |s: &mut State, tx: &mut rune::Tx| {
                     s.overview.sheet.close_now();

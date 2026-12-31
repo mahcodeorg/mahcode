@@ -249,7 +249,9 @@ pub fn resolve_call<'a>(
             }
         } else if let Some(rec) = recorded.filter(|&s| s != ChildStatus::Running) {
             rec
-        } else if let Some(l) = live.filter(|l| l.status != ChildStatus::Running && l.status != ChildStatus::Unknown) {
+        } else if let Some(l) =
+            live.filter(|l| l.status != ChildStatus::Running && l.status != ChildStatus::Unknown)
+        {
             l.status
         } else if store == Some(ChildStatus::Failed) {
             ChildStatus::Failed
@@ -290,7 +292,9 @@ pub fn resolve_call<'a>(
         let store = child_status_for_session(store_status(&id));
         let status = if call.is_error {
             ChildStatus::Failed
-        } else if let Some(s) = seen.filter(|s| s.status != ChildStatus::Running && s.status != ChildStatus::Unknown) {
+        } else if let Some(s) =
+            seen.filter(|s| s.status != ChildStatus::Running && s.status != ChildStatus::Unknown)
+        {
             s.status
         } else if call.result.is_none()
             && (seen.is_some_and(|s| s.status == ChildStatus::Running)

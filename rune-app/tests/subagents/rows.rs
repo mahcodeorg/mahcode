@@ -150,15 +150,14 @@ fn subagent_row_states_summary_unfold_and_open() {
     h.open_all_turns();
 
     // Must stay out of quiet ToolGroup.
-    let has_group = h
-        .rt
-        .state
-        .chats
-        .get("s1")
-        .unwrap()
-        .rows
-        .iter()
-        .any(|r| matches!(r.kind, RowKind::ToolGroup { .. }));
+    let has_group =
+        h.rt.state
+            .chats
+            .get("s1")
+            .unwrap()
+            .rows
+            .iter()
+            .any(|r| matches!(r.kind, RowKind::ToolGroup { .. }));
     assert!(!has_group, "subagent rows must stay out of ToolGroup");
 
     let text = h.text();
@@ -174,6 +173,8 @@ fn subagent_row_states_summary_unfold_and_open() {
     assert_eq!(h.rt.state.child_stack.len(), 1);
     assert_eq!(h.rt.state.child_stack[0].session_id, "kid-done");
     assert_eq!(h.rt.state.child_stack[0].kind, ChildKind::Subagent);
+    h.rt.update(|s, tx| s.close_all_child_overlays(Some(tx)));
+    h.rt.frame(1.0 / 60.0);
 
     // Without child id -> unfolds Arguments and Output.
     h.rt.click("tl-a1:c-noid");
@@ -183,7 +184,10 @@ fn subagent_row_states_summary_unfold_and_open() {
         after_unfold.contains("subagent arguments"),
         "text: {after_unfold}"
     );
-    assert!(after_unfold.contains("inline output"), "text: {after_unfold}");
+    assert!(
+        after_unfold.contains("inline output"),
+        "text: {after_unfold}"
+    );
 
     // With a summary -> ⌄ unfolds summary and ↗ opens.
     h.emit(Event::SubagentCompleted {

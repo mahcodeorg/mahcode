@@ -22,12 +22,17 @@ fn collapse_text(value: Option<&Value>) -> Option<String> {
 }
 
 fn has_id(obj: &Map<String, Value>) -> bool {
-    obj.get("id").is_some_and(Value::is_string) || obj.get("session_id").is_some_and(Value::is_string)
+    obj.get("id").is_some_and(Value::is_string)
+        || obj.get("session_id").is_some_and(Value::is_string)
 }
 
 fn from_items(items: &[Value]) -> Option<Map<String, Value>> {
     for item in items {
-        let Some(text) = item.as_object().and_then(|o| o.get("text")).and_then(Value::as_str) else {
+        let Some(text) = item
+            .as_object()
+            .and_then(|o| o.get("text"))
+            .and_then(Value::as_str)
+        else {
             continue;
         };
         if let Some(parsed) = session_record_from_output(Some(text)) {
@@ -133,8 +138,8 @@ fn scan_id_json(output: &str) -> Option<String> {
 /// Id of the created session (`id`, falling back to `session_id`); `None` when unknown.
 pub fn create_session_id(output: Option<&str>) -> Option<String> {
     if let Some(record) = session_record_from_output(output)
-        && let Some(id) = collapse_text(record.get("id"))
-            .or_else(|| collapse_text(record.get("session_id")))
+        && let Some(id) =
+            collapse_text(record.get("id")).or_else(|| collapse_text(record.get("session_id")))
     {
         return Some(id);
     }
@@ -156,7 +161,12 @@ pub fn attached_session_info(
         .and_then(|id| sessions.iter().find(|s| s.id == id));
 
     let title = collapse_text(args.as_ref().and_then(|a| a.get("title")))
-        .or_else(|| live.and_then(|s| s.title.as_deref()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned))
+        .or_else(|| {
+            live.and_then(|s| s.title.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
         .or_else(|| collapse_text(record.as_ref().and_then(|r| r.get("title"))))
         .unwrap_or_else(|| "Session".to_owned());
 
@@ -175,8 +185,7 @@ pub fn attached_session_info(
         })
         .or_else(|| collapse_text(record.as_ref().and_then(|r| r.get("selected_model"))));
 
-    let state = if let Some(live_state) =
-        child_status_for_session(live.map(|s| s.status.as_str()))
+    let state = if let Some(live_state) = child_status_for_session(live.map(|s| s.status.as_str()))
     {
         live_state
     } else if call.is_error {

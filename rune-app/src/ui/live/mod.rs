@@ -541,9 +541,8 @@ impl State {
                                 ChildStatus::Completed
                             };
                             let entry =
-                                chat.subagents
-                                    .entry(session_id.clone())
-                                    .or_insert_with(|| ChildLink {
+                                chat.subagents.entry(session_id.clone()).or_insert_with(|| {
+                                    ChildLink {
                                         session_id: session_id.clone(),
                                         agent: None,
                                         model: None,
@@ -551,7 +550,8 @@ impl State {
                                         summary: None,
                                         started_at_ms: None,
                                         ended_at_ms: Some(now_ms),
-                                    });
+                                    }
+                                });
                             entry.status = child_status;
                             if entry.ended_at_ms.is_none() {
                                 entry.ended_at_ms = Some(now_ms);

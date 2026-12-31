@@ -37,13 +37,19 @@ fn subagent_labels_and_elapsed_match_web() {
     });
     assert_eq!(
         subagent_label(&args, None),
-        ("Diff Reviewer".into(), "Review the changes carefully".into())
+        (
+            "Diff Reviewer".into(),
+            "Review the changes carefully".into()
+        )
     );
     assert_eq!(
         subagent_label(&args, Some("From Event")),
         ("From Event".into(), "Review the changes carefully".into())
     );
-    assert_eq!(subagent_label(&json!({}), None), ("agent".into(), "".into()));
+    assert_eq!(
+        subagent_label(&json!({}), None),
+        ("agent".into(), "".into())
+    );
 
     let mut c = call("subagent", args, None, false);
     c.child_session_id = Some("kid-1".into());
@@ -66,7 +72,14 @@ fn subagent_labels_and_elapsed_match_web() {
 
     live.get_mut("kid-1").unwrap().status = ChildStatus::Completed;
     live.get_mut("kid-1").unwrap().ended_at_ms = Some(4_000);
-    let done = resolve_call(&c, &HashMap::new(), &live, &HashMap::new(), &|_| None, false);
+    let done = resolve_call(
+        &c,
+        &HashMap::new(),
+        &live,
+        &HashMap::new(),
+        &|_| None,
+        false,
+    );
     assert_eq!(done.elapsed_ms(99_000), Some(3_000));
 
     c.result = Some("done".into());
@@ -153,7 +166,14 @@ fn background_spawn_is_working_until_report_or_completion() {
         ..Message::default()
     };
     let reports = completed_reports(&[report_msg]);
-    let finished = resolve_call(&c, &reports, &live, &HashMap::new(), &|_| Some("running"), false);
+    let finished = resolve_call(
+        &c,
+        &reports,
+        &live,
+        &HashMap::new(),
+        &|_| Some("running"),
+        false,
+    );
     assert_eq!(finished.status, ChildStatus::Completed);
     assert_eq!(finished.agent, "Scout");
     assert_eq!(finished.summary.as_deref(), Some("All green"));
@@ -181,12 +201,24 @@ fn completion_before_result_and_foreground_call_id_link() {
         Some(r#"{"status":"spawned","mode":"background","child_session_id":"bg-early"}"#),
         false,
     );
-    let resolved_bg = resolve_call(&bg, &HashMap::new(), &live, &HashMap::new(), &|_| None, true);
+    let resolved_bg = resolve_call(
+        &bg,
+        &HashMap::new(),
+        &live,
+        &HashMap::new(),
+        &|_| None,
+        true,
+    );
     assert_eq!(resolved_bg.status, ChildStatus::Failed);
     assert_eq!(resolved_bg.summary.as_deref(), Some("failed hard"));
 
     // Foreground call still running gets its id from subagent_spawned(call_id).
-    let fg = call("subagent", json!({"Role": "Codebase Researcher"}), None, false);
+    let fg = call(
+        "subagent",
+        json!({"Role": "Codebase Researcher"}),
+        None,
+        false,
+    );
     let mut live_calls = HashMap::new();
     live_calls.insert("c1".into(), "fg-1".into());
     live.insert(
@@ -213,7 +245,15 @@ fn completion_before_result_and_foreground_call_id_link() {
         ..Message::default()
     };
     let mut memo = Memo::default();
-    let card_summary = summary(&[msg], &mut memo, false, &live, &live_calls, &|_| None, true);
+    let card_summary = summary(
+        &[msg],
+        &mut memo,
+        false,
+        &live,
+        &live_calls,
+        &|_| None,
+        true,
+    );
     assert_eq!(card_summary.subagents, vec![resolved_fg]);
 }
 
@@ -245,7 +285,10 @@ fn create_session_tool_and_output_parsing_match_web() {
     let in_prose = format!("Session created:\n{output}\nEnjoy.");
     assert_eq!(create_session_id(Some(&in_prose)).as_deref(), Some(ID));
 
-    let escaped = format!(r#"{{"content":[{{"type":"text","text":{}}}]}}"#, serde_json::to_string(&output).unwrap());
+    let escaped = format!(
+        r#"{{"content":[{{"type":"text","text":{}}}]}}"#,
+        serde_json::to_string(&output).unwrap()
+    );
     assert_eq!(create_session_id(Some(&escaped)).as_deref(), Some(ID));
     assert_eq!(create_session_id(Some("failed")), None);
 
@@ -267,9 +310,21 @@ fn create_session_tool_and_output_parsing_match_web() {
     assert_eq!(info.model.as_deref(), Some("wirellm/sonnet"));
     assert_eq!(info.state, ChildStatus::Running);
 
-    assert_eq!(child_status_for_session(Some("running")), Some(ChildStatus::Running));
-    assert_eq!(child_status_for_session(Some("faulted")), Some(ChildStatus::Failed));
-    assert_eq!(child_status_for_session(Some("idle")), Some(ChildStatus::Completed));
-    assert_eq!(child_status_for_session(Some("completed")), Some(ChildStatus::Completed));
+    assert_eq!(
+        child_status_for_session(Some("running")),
+        Some(ChildStatus::Running)
+    );
+    assert_eq!(
+        child_status_for_session(Some("faulted")),
+        Some(ChildStatus::Failed)
+    );
+    assert_eq!(
+        child_status_for_session(Some("idle")),
+        Some(ChildStatus::Completed)
+    );
+    assert_eq!(
+        child_status_for_session(Some("completed")),
+        Some(ChildStatus::Completed)
+    );
     assert_eq!(child_status_for_session(None), None);
 }

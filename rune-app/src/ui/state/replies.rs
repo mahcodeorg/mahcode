@@ -117,9 +117,7 @@ impl State {
             .compaction_live
             .as_ref()
             .is_some_and(|ses| ses.live.as_ref().is_some_and(|l| l.active))
-            || self
-                .chat()
-                .is_some_and(has_visible_running_subagent)
+            || self.chat().is_some_and(has_visible_running_subagent)
             || self.child_overlay.as_ref().is_some_and(|o| {
                 let fallback = self.child_stack.last().and_then(|c| c.status);
                 o.status(fallback) == crate::model::subagent::ChildStatus::Running

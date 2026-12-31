@@ -57,7 +57,11 @@ pub fn view_subagent(
         None => sub.status.label().to_owned(),
     };
     let is_running = sub.status == ChildStatus::Running;
-    let badge_color = if is_running { theme.accent } else { theme.muted };
+    let badge_color = if is_running {
+        theme.accent
+    } else {
+        theme.muted
+    };
     let badge = icons::view(&icons::BOT, 14.0, badge_color);
     let icon = glyph(theme, sub.status, reduced_motion);
 
@@ -78,13 +82,7 @@ pub fn view_subagent(
         })
     } else {
         Some(super::tool::call_details(
-            s,
-            theme,
-            key,
-            call,
-            None,
-            is_running,
-            narrow,
+            s, theme, key, call, None, is_running, narrow,
         ))
     };
 
@@ -145,7 +143,11 @@ pub fn view_attached(
     let completed = !(running && call.result.is_none() && !call.is_error);
     let info = attached_session_info(call, !completed, sessions);
     let is_running = info.state == ChildStatus::Running;
-    let badge_color = if is_running { theme.accent } else { theme.muted };
+    let badge_color = if is_running {
+        theme.accent
+    } else {
+        theme.muted
+    };
     let badge = icons::view(&icons::MESSAGE, 14.0, badge_color);
     let icon = glyph(theme, info.state, reduced_motion);
     let model = short_model_name(info.model.as_deref());

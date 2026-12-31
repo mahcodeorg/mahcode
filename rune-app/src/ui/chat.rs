@@ -299,7 +299,16 @@ pub(super) fn body(
     let Some(chat) = s.chats.get(target.session_id) else {
         return kit::centered_note(theme, "Loading…", "");
     };
-    transcript_list(s, chat, target.session_id, target.name, None, theme, narrow, reduced_motion)
+    transcript_list(
+        s,
+        chat,
+        target.session_id,
+        target.name,
+        None,
+        theme,
+        narrow,
+        reduced_motion,
+    )
 }
 
 /// Read-only transcript body for the child-session / attached-session overlay.
@@ -310,7 +319,11 @@ pub fn overlay_body(
     narrow: bool,
     reduced_motion: bool,
 ) -> El {
-    let Some(overlay) = s.child_overlay.as_ref().filter(|o| o.session_id == session_id) else {
+    let Some(overlay) = s
+        .child_overlay
+        .as_ref()
+        .filter(|o| o.session_id == session_id)
+    else {
         return kit::centered_note(theme, "Loading…", "");
     };
     if !overlay.chat.loaded && overlay.chat.transcript.messages.is_empty() {
@@ -443,7 +456,11 @@ fn transcript_list(
         .virtual_rows_version(chat.revision)
         .on_visible_rows(move |s: &mut State, range| {
             if in_overlay {
-                if let Some(o) = s.child_overlay.as_mut().filter(|o| o.session_id == older_session) {
+                if let Some(o) = s
+                    .child_overlay
+                    .as_mut()
+                    .filter(|o| o.session_id == older_session)
+                {
                     o.chat.visible_rows = Some(range.clone());
                 }
                 return false;

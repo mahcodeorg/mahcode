@@ -55,11 +55,7 @@ impl<'a> TimelineRow<'a> {
             (Color::TRANSPARENT, Color::TRANSPARENT)
         };
 
-        let title_color = if failed {
-            theme.danger
-        } else {
-            theme.chat_fg
-        };
+        let title_color = if failed { theme.danger } else { theme.chat_fg };
 
         let title_el = if running && !self.reduced_motion {
             shimmer(
@@ -82,12 +78,13 @@ impl<'a> TimelineRow<'a> {
         };
         let title_el = title_el.min_w(0.0);
 
-        let mut label_row = row()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(8.0)
-            .center_y()
-            .child(row().size(16.0, 16.0).shrink_by(0.0).center().child(self.icon));
+        let mut label_row = row().grow(1.0).min_w(0.0).gap(8.0).center_y().child(
+            row()
+                .size(16.0, 16.0)
+                .shrink_by(0.0)
+                .center()
+                .child(self.icon),
+        );
         if let Some(badge) = self.badge {
             label_row = label_row.child(row().shrink_by(0.0).center().child(badge));
         }
@@ -122,7 +119,10 @@ impl<'a> TimelineRow<'a> {
                 // Both opener (↗) and expander (⌄) are separate buttons.
                 let open_btn = focusable(row(), theme)
                     .key(format!("{}-open", self.key))
-                    .size(if self.narrow { 32.0 } else { 20.0 }, if self.narrow { 36.0 } else { 20.0 })
+                    .size(
+                        if self.narrow { 32.0 } else { 20.0 },
+                        if self.narrow { 36.0 } else { 20.0 },
+                    )
                     .shrink_by(0.0)
                     .center()
                     .radius(radius::S)
@@ -143,13 +143,20 @@ impl<'a> TimelineRow<'a> {
                 };
                 let toggle_btn = focusable(row(), theme)
                     .key(format!("{}-toggle", self.key))
-                    .size(if self.narrow { 32.0 } else { 20.0 }, if self.narrow { 36.0 } else { 20.0 })
+                    .size(
+                        if self.narrow { 32.0 } else { 20.0 },
+                        if self.narrow { 36.0 } else { 20.0 },
+                    )
                     .shrink_by(0.0)
                     .center()
                     .radius(radius::S)
                     .hover_fill(theme.raised)
                     .role("button")
-                    .label(if self.open { "Collapse details" } else { "Expand details" })
+                    .label(if self.open {
+                        "Collapse details"
+                    } else {
+                        "Expand details"
+                    })
                     .on_press(toggle_cb)
                     .child(icons::view(chevron, 14.0, theme.faint));
                 right_items.push(toggle_btn);

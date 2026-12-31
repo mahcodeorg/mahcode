@@ -15,9 +15,9 @@ pub mod app_id;
 #[cfg(test)]
 mod app_id_tests;
 pub mod app_prefs;
+pub mod attached_session;
 pub mod attachments;
 pub mod auth;
-pub mod attached_session;
 pub mod automations;
 pub mod cards;
 pub mod child_event_log;

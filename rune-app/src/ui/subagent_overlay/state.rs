@@ -139,10 +139,7 @@ impl State {
 
     /// Closes the entire overlay stack (e.g. backdrop click, chat/tab/page/server switch).
     pub fn close_all_child_overlays(&mut self, tx: Option<&mut Tx>) {
-        let opener = self
-            .child_stack
-            .first()
-            .and_then(|c| c.opener_key.clone());
+        let opener = self.child_stack.first().and_then(|c| c.opener_key.clone());
         self.child_stack.clear();
         self.child_overlay = None;
         if let Some(tx) = tx
@@ -258,12 +255,9 @@ impl State {
                 }
                 let fallback = self.child_stack.last().and_then(|c| c.status);
                 overlay.chat.running = overlay.status(fallback) == ChildStatus::Running;
-                overlay.chat.rebuild(
-                    &session_id,
-                    &self.bots,
-                    &self.outbox,
-                    &self.overview.store,
-                );
+                overlay
+                    .chat
+                    .rebuild(&session_id, &self.bots, &self.outbox, &self.overview.store);
             }
             Err(err) => {
                 overlay.buffering = false;
@@ -326,12 +320,9 @@ impl State {
             apply_child_event(&mut overlay.chat, &target_id, event);
             let fallback = self.child_stack.last().and_then(|c| c.status);
             overlay.chat.running = overlay.status(fallback) == ChildStatus::Running;
-            overlay.chat.rebuild(
-                &target_id,
-                &self.bots,
-                &self.outbox,
-                &self.overview.store,
-            );
+            overlay
+                .chat
+                .rebuild(&target_id, &self.bots, &self.outbox, &self.overview.store);
         }
     }
 
