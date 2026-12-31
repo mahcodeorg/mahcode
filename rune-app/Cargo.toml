@@ -39,7 +39,7 @@ base64 = "0.23"
 blake2 = "0.10"
 getrandom = "0.2"
 hex = "0.4"
-# Both Rune lines must keep the same URL and revision.
+# All Rune lines, also the desktop one below, must keep the same URL and revision.
 rune = { git = "https://github.com/anomalyco/rune", rev = "d139a5fbb6fb49b76dc804aecb3fb7d6dbf3589c", features = ["jpeg-encode"] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "d139a5fbb6fb49b76dc804aecb3fb7d6dbf3589c", default-features = false, features = ["markdown", "syntax"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -81,6 +81,11 @@ path = "tests/relay_server.rs"
 [[test]]
 name = "servers_switch"
 path = "tests/servers_switch.rs"
+
+# Desktop only. Without `native-file-dialog` every file dialog there answers with an error (the `+`
+# button of the message box); iOS and Android have their own pickers and need no feature.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "d139a5fbb6fb49b76dc804aecb3fb7d6dbf3589c", features = ["native-file-dialog"] }
 
 [profile.dev]
 opt-level = 1

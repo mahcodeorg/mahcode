@@ -288,6 +288,7 @@ impl State {
         self.composer_menu.reset_for_server();
         self.permission_picker = super::super::permission_picker::PermissionPickerState::default();
         self.composer_more = None;
+        self.attach_menu = None;
         self.session_permissions.clear();
         self.handoff = Default::default();
         self.branches = Default::default();
