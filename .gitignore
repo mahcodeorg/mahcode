@@ -20,6 +20,3 @@
 *.swp
 *.swo
 .tmp/
-
-# Windows launcher
-/windows/target/
