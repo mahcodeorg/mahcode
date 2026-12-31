@@ -53,3 +53,34 @@ fn every_integration_test_file_is_registered() {
         "tests/*.rs files registered in both tests/all/main.rs and Cargo.toml: {duplicated:?}"
     );
 }
+
+/// Headless tests answer file dialogs themselves, so only this one sees a desktop build whose `+`
+/// button answers "file dialogs need Rune's native-file-dialog feature" (mailbox #420).
+#[test]
+fn desktop_builds_have_file_dialogs_and_every_rune_line_the_same_revision() {
+    let manifest = include_str!("../../Cargo.toml");
+    let desktop = manifest
+        .split_once(
+            "[target.'cfg(not(any(target_os = \"ios\", target_os = \"android\")))'.dependencies]\n",
+        )
+        .expect("no desktop dependencies")
+        .1;
+    let desktop = desktop.split("\n[").next().unwrap_or_default();
+    assert!(
+        desktop
+            .lines()
+            .any(|line| line.starts_with("rune = ") && line.contains("\"native-file-dialog\"")),
+        "`rune` lacks `native-file-dialog` on desktop"
+    );
+
+    let pins: std::collections::BTreeSet<&str> = manifest
+        .lines()
+        .filter(|line| line.starts_with("rune") && line.contains("git = "))
+        .filter_map(|line| line.split("rev = \"").nth(1)?.split('"').next())
+        .collect();
+    assert_eq!(
+        pins.len(),
+        1,
+        "Rune lines with different revisions: {pins:?}"
+    );
+}
