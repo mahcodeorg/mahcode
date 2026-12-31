@@ -17,13 +17,16 @@ pub const LOADING_DELAY_SECS: f64 = 0.18;
 
 const FADE_IN: &[Beat] = &[
     Beat::new(0.0).opacity(0.0),
-    Beat::new(STAGE_IN_SECS).opacity(1.0).easing(EASE_OUT_SLIDE),
+    Beat::new(LOADING_DELAY_SECS).opacity(0.0),
+    Beat::new(LOADING_DELAY_SECS + STAGE_IN_SECS)
+        .opacity(1.0)
+        .easing(EASE_OUT_SLIDE),
 ];
 
 /// Fades `block` in after [`LOADING_DELAY_SECS`]; shows it at once under reduced motion.
 fn delayed(block: El, reduced_motion: bool) -> El {
     if should_animate(true, reduced_motion) {
-        block.sequence(Sequence::new(FADE_IN).delay(LOADING_DELAY_SECS))
+        block.sequence(Sequence::new(FADE_IN))
     } else {
         block
     }

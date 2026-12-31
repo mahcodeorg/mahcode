@@ -30,6 +30,7 @@ enum Phase {
 struct St {
     look: Look,
     phase: Phase,
+    scroll: bool,
 }
 
 fn view(st: &St, cx: &mut Cx<St>) -> El {
@@ -47,30 +48,35 @@ fn view(st: &St, cx: &mut Cx<St>) -> El {
             Look::Skeleton => col().w(240.0).child(kit::skeleton(&theme, 3).key("ld")),
         },
     };
-    col()
+    let panel = col()
         .w(SIZE.0)
         .h(SIZE.1)
-        .scroll(ScrollSpec::default())
-        .child(
-            col()
-                .w_full()
-                .h(SIZE.1)
-                .shrink_by(0.0)
-                .padding(16.0)
-                .fill(theme.panel)
-                .child(body),
-        )
-        .child(el().h(8.0).shrink_by(0.0))
+        .shrink_by(0.0)
+        .padding(16.0)
+        .fill(theme.panel)
+        .child(body);
+    if st.scroll {
+        col()
+            .key("loading-test-viewport")
+            .w(SIZE.0)
+            .h(SIZE.1)
+            .scroll(ScrollSpec::default())
+            .child(panel)
+            .child(el().h(8.0).shrink_by(0.0))
+    } else {
+        panel
+    }
 }
 
-fn open(name: &'static str, look: Look, reduced: bool) -> Runtime<St> {
+fn open(name: &'static str, look: Look, reduced: bool, scroll: bool) -> Runtime<St> {
     let mut rt = App::new(AppSpec::without_init(name, SIZE, view))
         .init(move || St {
             look,
             phase: Phase::Loading,
+            scroll,
         })
         .headless_runtime(SIZE, Env::new(true, 1.0));
-    rt.set_paint_keep_copies(true);
+    rt.set_paint_keep_copies(scroll);
     rt.set_system_reduced_motion(reduced);
     rt.frame(0.0);
     rt
@@ -108,7 +114,7 @@ const SETTLED: f64 = LOADING_DELAY_SECS + STAGE_IN_SECS + 0.2;
 #[test]
 fn a_quick_load_does_not_flash_and_a_slow_one_fades_in() {
     for look in [Look::Pane, Look::Line] {
-        let mut rt = open("ld_fade", look, false);
+        let mut rt = open("ld_fade", look, false, false);
         tick(&mut rt, LOADING_DELAY_SECS * 0.5);
         assert!(
             opacity(&rt) < 0.05,
@@ -123,7 +129,7 @@ fn a_quick_load_does_not_flash_and_a_slow_one_fades_in() {
         );
     }
     // A load over before the wait never showed anything and leaves nothing drawing.
-    let mut rt = open("ld_quick", Look::Pane, false);
+    let mut rt = open("ld_quick", Look::Pane, false, false);
     tick(&mut rt, LOADING_DELAY_SECS * 0.5);
     rt.update(|s, _| s.phase = Phase::Done);
     tick(&mut rt, 0.1);
@@ -134,7 +140,7 @@ fn a_quick_load_does_not_flash_and_a_slow_one_fades_in() {
 #[test]
 fn reduced_motion_is_still_and_shows_at_once() {
     for look in [Look::Pane, Look::Block, Look::Line, Look::Skeleton] {
-        let mut rt = open("ld_reduced", look, true);
+        let mut rt = open("ld_reduced", look, true, false);
         tick(&mut rt, 0.05);
         assert!(
             (opacity(&rt) - 1.0).abs() < 0.01,
@@ -155,7 +161,7 @@ fn reduced_motion_is_still_and_shows_at_once() {
 fn no_layer_once_the_entrance_is_over() {
     with_spatial_nodes_enabled(true, || {
         for look in [Look::Pane, Look::Block, Look::Line, Look::Skeleton] {
-            let mut rt = open("ld_layer", look, false);
+            let mut rt = open("ld_layer", look, false, false);
             tick(&mut rt, SETTLED);
             for _ in 0..90 {
                 rt.frame(1.0 / 60.0);
@@ -163,7 +169,9 @@ fn no_layer_once_the_entrance_is_over() {
             }
             assert!(
                 frames_asked(&mut rt, 1.0) > 0,
-                "the loading look stands still"
+                "the {look:?} loading look stands still at opacity {}, deadline {:?}",
+                opacity(&rt),
+                rt.wake_deadline()
             );
         }
     });
@@ -173,7 +181,7 @@ fn no_layer_once_the_entrance_is_over() {
 fn only_the_widget_is_repainted() {
     with_spatial_nodes_enabled(true, || {
         for look in [Look::Block, Look::Line, Look::Skeleton] {
-            let mut rt = open("ld_damage", look, false);
+            let mut rt = open("ld_damage", look, false, true);
             tick(&mut rt, SETTLED);
             let r = rt.presented("ld").expect("widget").0;
             let (x0, y0, x1, y1) = (r[0] - 2.0, r[1] - 2.0, r[0] + r[2] + 2.0, r[1] + r[3] + 2.0);
@@ -196,7 +204,13 @@ fn only_the_widget_is_repainted() {
                     );
                 }
             }
-            assert!(seen > 0, "nothing was repainted");
+            assert!(
+                seen > 0,
+                "{look:?}: nothing was repainted at opacity {}, deadline {:?}, motion {:?}",
+                opacity(&rt),
+                rt.wake_deadline(),
+                rt.animating_reasons()
+            );
         }
     });
 }
@@ -205,9 +219,14 @@ fn only_the_widget_is_repainted() {
 fn frames_stop_when_the_content_arrives_or_the_load_fails() {
     for end in [Phase::Done, Phase::Failed] {
         for look in [Look::Pane, Look::Line, Look::Skeleton] {
-            let mut rt = open("ld_end", look, false);
+            let mut rt = open("ld_end", look, false, false);
             tick(&mut rt, SETTLED);
-            assert!(frames_asked(&mut rt, 1.0) > 0, "no frames while loading");
+            assert!(
+                frames_asked(&mut rt, 1.0) > 0,
+                "no frames while loading {look:?} at opacity {}, deadline {:?}",
+                opacity(&rt),
+                rt.wake_deadline()
+            );
             rt.update(move |s, _| s.phase = end);
             tick(&mut rt, 0.2);
             assert!(rt.presented("ld").is_none(), "the loading look stays");
@@ -219,7 +238,7 @@ fn frames_stop_when_the_content_arrives_or_the_load_fails() {
 #[test]
 fn the_label_is_said_once() {
     for reduced in [false, true] {
-        let mut rt = open("ld_a11y", Look::Pane, reduced);
+        let mut rt = open("ld_a11y", Look::Pane, reduced, false);
         tick(&mut rt, SETTLED);
         let tree = format!("{:?}", rt.accessibility_tree());
         assert_eq!(tree.matches(LABEL).count(), 1, "{tree}");
