@@ -2,6 +2,25 @@ import CryptoKit
 import Foundation
 import Security
 
+/// The four `SecItem` calls, so tests can stand in for the two keychains.
+protocol SecItems {
+    func add(_ attributes: [String: Any]) -> OSStatus
+    func copy(_ query: [String: Any], _ result: inout CFTypeRef?) -> OSStatus
+    func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus
+    func delete(_ query: [String: Any]) -> OSStatus
+}
+
+struct SystemSecItems: SecItems {
+    func add(_ attributes: [String: Any]) -> OSStatus { SecItemAdd(attributes as CFDictionary, nil) }
+    func copy(_ query: [String: Any], _ result: inout CFTypeRef?) -> OSStatus {
+        SecItemCopyMatching(query as CFDictionary, &result)
+    }
+    func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus {
+        SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+    }
+    func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
+}
+
 /// Generic-password Keychain store for tokens and relay secrets.
 ///
 /// Items use service `dev.mahcode.app`, one account per key, and are only
@@ -9,6 +28,12 @@ import Security
 /// is preferred; a build without a keychain-access-group entitlement falls
 /// back to the login (file-based) keychain, where the item ACL and partition
 /// list trust the app that *created* the item.
+///
+/// A Developer ID build gains the entitlement with its provisioning profile
+/// (push notifications), and with it moves to the data-protection keychain.
+/// What earlier builds left in the login keychain is then still read and
+/// copied over; the old copy stays until the value is replaced or removed.
+/// A sandboxed build never had items there and does not look.
 ///
 /// Items created by older (ad-hoc signed) builds do not trust the current
 /// signature, so macOS asks for the login password on every launch and
@@ -37,13 +62,22 @@ final class Keychain {
     private let service: String
     private let defaults: UserDefaults
     private let identity: String
+    private let items: SecItems
+    private let readsLoginKeychain: Bool
     private var dataProtection: Bool?
     private var memo: [String: String?] = [:]
     private let lock = NSLock()
     /// Number of delete + re-add migrations performed (tests).
     private(set) var migrations = 0
 
-    init(service: String = Keychain.defaultService, defaults: UserDefaults = .standard, identity: String? = nil) {
+    static var isSandboxed: Bool { ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil }
+
+    init(
+        service: String = Keychain.defaultService, defaults: UserDefaults = .standard, identity: String? = nil,
+        items: SecItems = SystemSecItems(), readsLoginKeychain: Bool = !Keychain.isSandboxed
+    ) {
+        self.items = items
+        self.readsLoginKeychain = readsLoginKeychain
         self.service = service
         self.defaults = defaults
         self.identity = identity ?? Keychain.signingFingerprint()
@@ -52,11 +86,12 @@ final class Keychain {
     func get(_ key: String) throws -> String? {
         try withMode { useDP in
             if let cached = memo[key] { return cached }
-            var query = baseQuery(key, useDP)
-            query[kSecReturnData as String] = true
-            query[kSecMatchLimit as String] = kSecMatchLimitOne
-            var result: CFTypeRef?
-            let status = SecItemCopyMatching(query as CFDictionary, &result)
+            var (status, result) = read(key, useDP)
+            var fromLogin = false
+            if status == errSecItemNotFound && useDP && readsLoginKeychain {
+                (status, result) = read(key, false)
+                fromLogin = true
+            }
             if status == errSecItemNotFound {
                 memo[key] = .some(nil)
                 return nil
@@ -65,6 +100,10 @@ final class Keychain {
             guard let data = result as? Data, let value = String(data: data, encoding: .utf8) else { return nil }
             memo[key] = .some(value)
             if !useDP { migrateIfNeeded(key, data) }
+            if fromLogin {
+                let copied = add(key, data, true)
+                if copied != errSecSuccess { NSLog("mahcode: keychain copy of %@ failed (%d)", key, copied) }
+            }
             return value
         }
     }
@@ -72,23 +111,37 @@ final class Keychain {
     func set(_ key: String, _ value: String) throws {
         try withMode { useDP in
             let data = Data(value.utf8)
-            let update = [kSecValueData as String: data] as CFDictionary
-            var status = SecItemUpdate(baseQuery(key, useDP) as CFDictionary, update)
+            var status = items.update(baseQuery(key, useDP), [kSecValueData as String: data])
             if status == errSecItemNotFound {
                 status = add(key, data, useDP)
                 if status == errSecSuccess && !useDP { markMigrated(key) }
             }
             guard status == errSecSuccess else { throw Failure.status(status) }
+            // Or the replaced value would still be there for an earlier build.
+            if useDP && readsLoginKeychain { _ = items.delete(baseQuery(key, false)) }
             memo[key] = .some(value)
         }
     }
 
     func remove(_ key: String) throws {
         try withMode { useDP in
-            let status = SecItemDelete(baseQuery(key, useDP) as CFDictionary)
+            // The login copy goes first: left behind, it would come back.
+            if useDP && readsLoginKeychain {
+                let old = items.delete(baseQuery(key, false))
+                guard old == errSecSuccess || old == errSecItemNotFound else { throw Failure.status(old) }
+            }
+            let status = items.delete(baseQuery(key, useDP))
             guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.status(status) }
             memo[key] = .some(nil)
         }
+    }
+
+    private func read(_ key: String, _ useDP: Bool) -> (OSStatus, CFTypeRef?) {
+        var query = baseQuery(key, useDP)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        return (items.copy(query, &result), result)
     }
 
     // MARK: Migration
@@ -129,14 +182,14 @@ final class Keychain {
             NSLog("mahcode: keychain migration backup of %@ failed (%d); existing item kept", key, backupStatus)
             return
         }
-        let deleted = SecItemDelete(baseQuery(key, false) as CFDictionary)
+        let deleted = items.delete(baseQuery(key, false))
         guard deleted == errSecSuccess || deleted == errSecItemNotFound else {
-            SecItemDelete(baseQuery(backupKey, false) as CFDictionary)
+            _ = items.delete(baseQuery(backupKey, false))
             return
         }
         let readd = add(key, data, false)
         if readd == errSecSuccess {
-            SecItemDelete(baseQuery(backupKey, false) as CFDictionary)
+            _ = items.delete(baseQuery(backupKey, false))
             migrations += 1
             markMigrated(key)
         } else {
@@ -151,7 +204,7 @@ final class Keychain {
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         add[kSecAttrLabel as String] = "mahcode (\(key))"
-        return SecItemAdd(add as CFDictionary, nil)
+        return items.add(add)
     }
 
     /// SHA-256 of the leaf signing certificate plus the code directory hash
@@ -205,9 +258,9 @@ final class Keychain {
         var probe = baseQuery("mahcode.__probe__", true)
         probe[kSecValueData as String] = Data()
         probe[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(probe as CFDictionary, nil)
+        let status = items.add(probe)
         guard status == errSecSuccess || status == errSecDuplicateItem else { return false }
-        SecItemDelete(baseQuery("mahcode.__probe__", true) as CFDictionary)
+        _ = items.delete(baseQuery("mahcode.__probe__", true))
         return true
     }
 }

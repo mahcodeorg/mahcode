@@ -221,5 +221,74 @@ do {
 }
 UserDefaults().removePersistentDomain(forName: suiteName + ".writer")
 
+// MARK: Keychain after a build gains the entitlement (stand-in keychains)
+
+/// The login and the data-protection keychain; the latter refuses writes without the entitlement.
+final class FakeSecItems: SecItems {
+    var entitled = false
+    var login: [String: Data] = [:]
+    var protected: [String: Data] = [:]
+
+    private func isProtected(_ query: [String: Any]) -> Bool { query[kSecUseDataProtectionKeychain as String] as? Bool == true }
+    private func account(_ query: [String: Any]) -> String { query[kSecAttrAccount as String] as! String }
+
+    func add(_ attributes: [String: Any]) -> OSStatus {
+        let data = attributes[kSecValueData as String] as! Data
+        if isProtected(attributes) {
+            guard entitled else { return errSecMissingEntitlement }
+            guard protected[account(attributes)] == nil else { return errSecDuplicateItem }
+            protected[account(attributes)] = data
+        } else {
+            guard login[account(attributes)] == nil else { return errSecDuplicateItem }
+            login[account(attributes)] = data
+        }
+        return errSecSuccess
+    }
+    func copy(_ query: [String: Any], _ result: inout CFTypeRef?) -> OSStatus {
+        guard let data = (isProtected(query) ? protected : login)[account(query)] else { return errSecItemNotFound }
+        result = data as CFData
+        return errSecSuccess
+    }
+    func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus {
+        let data = attributes[kSecValueData as String] as! Data
+        if isProtected(query) {
+            guard protected[account(query)] != nil else { return errSecItemNotFound }
+            protected[account(query)] = data
+        } else {
+            guard login[account(query)] != nil else { return errSecItemNotFound }
+            login[account(query)] = data
+        }
+        return errSecSuccess
+    }
+    func delete(_ query: [String: Any]) -> OSStatus {
+        let removed = isProtected(query)
+            ? protected.removeValue(forKey: account(query)) : login.removeValue(forKey: account(query))
+        return removed == nil ? errSecItemNotFound : errSecSuccess
+    }
+}
+
+do {
+    let fake = FakeSecItems()
+    func app(sandboxed: Bool = false) -> Keychain {
+        Keychain(service: "s", defaults: testDefaults, identity: "i", items: fake, readsLoginKeychain: !sandboxed)
+    }
+    try app().set("mahcode.t", "token")
+    try app().set("mahcode.u", "other")
+    check(fake.login.count == 2 && fake.protected.isEmpty, "an app without the entitlement uses the login keychain")
+
+    fake.entitled = true
+    check((try? app(sandboxed: true).get("mahcode.t")) == .some(nil), "a sandboxed app does not look in the login keychain")
+    check((try? app().get("mahcode.t")) == "token", "the token of the version before stays readable")
+    check(fake.protected["mahcode.t"] != nil && fake.login["mahcode.t"] != nil, "copied over, the old copy kept")
+    try app().set("mahcode.t", "new")
+    check(fake.login["mahcode.t"] == nil, "a replaced value leaves no stale copy")
+    check((try? app().get("mahcode.t")) == "new", "new value read back")
+    try app().remove("mahcode.u")
+    check((try? app().get("mahcode.u")) == .some(nil) && fake.login["mahcode.u"] == nil, "a removed token does not come back")
+} catch {
+    failures += 1
+    print("FAIL: keychain move threw \(error)")
+}
+
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
