@@ -8,8 +8,10 @@ use rune::Runtime;
 
 use crate::attach_menu::*;
 
+type Lock = fn(&mut State);
+
 /// Both ways the box of an open chat gets disabled.
-const LOCKS: [(&str, fn(&mut State)); 2] = [("offline", go_offline), ("handoff", hand_off)];
+const LOCKS: [(&str, Lock); 2] = [("offline", go_offline), ("handoff", hand_off)];
 
 fn go_offline(s: &mut State) {
     s.lost = true;
