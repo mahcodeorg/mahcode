@@ -165,7 +165,7 @@ pub fn session(
         },
     )
     // The bar says what the card would, so it reads the same things.
-    .on_mount(move |s: &mut State, _: &mut rune::Tx| s.session_card_shown(&mounted))
+    .on_mount(move |s: &mut State, _: &mut rune::Tx| s.session_bar_shown(&mounted))
 }
 
 /// Nothing is open yet: the menu button and the app's name.

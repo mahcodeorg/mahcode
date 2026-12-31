@@ -47,6 +47,8 @@ pub struct SessionCard {
     /// The sessions list starts open, so this says it was closed.
     pub sessions_closed: bool,
     pub menu_open: bool,
+    /// Cards on screen: edits are counted only while there is one.
+    cards: usize,
     pub file: Option<FileDialog>,
 }
 
@@ -205,16 +207,26 @@ impl State {
             card.memo = Memo::default();
         }
         card.summary = match self.chats.get(session_id) {
-            Some(chat) => model::summary(&chat.transcript.messages, &mut card.memo),
+            Some(chat) => model::summary(&chat.transcript.messages, &mut card.memo, card.cards > 0),
             None => Summary::default(),
         };
     }
 
-    /// The card came into view.
-    pub fn session_card_shown(&mut self, session_id: &str) {
+    pub(super) fn session_card_mounted(&mut self, session_id: &str) {
+        self.session_card.cards += 1;
         self.session_card.fold_for(session_id);
-        self.session_card_counted(session_id);
+        self.session_bar_shown(session_id);
         self.session_overview_shown(session_id);
+    }
+
+    pub(super) fn session_card_unmounted(&mut self) {
+        self.session_card.cards = self.session_card.cards.saturating_sub(1);
+    }
+
+    /// What both the card and the phone's bar say: the running subagents and the automation. The
+    /// card's own reads (MCP, quota) wait until it is opened.
+    pub(in crate::ui) fn session_bar_shown(&mut self, session_id: &str) {
+        self.session_card_counted(session_id);
         let run_of = self
             .overview
             .store

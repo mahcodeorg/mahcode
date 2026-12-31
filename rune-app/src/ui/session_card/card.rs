@@ -201,8 +201,11 @@ pub fn view(
         .min_h(0.0)
         .shrink_by(0.0)
         .label("Session overview")
-        .on_mount(move |s: &mut State, _: &mut Tx| s.session_card_shown(&shown))
-        .on_unmount(move |s: &mut State, _: &mut Tx| s.overview_hidden(&hidden))
+        .on_mount(move |s: &mut State, _: &mut Tx| s.session_card_mounted(&shown))
+        .on_unmount(move |s: &mut State, _: &mut Tx| {
+            s.session_card_unmounted();
+            s.overview_hidden(&hidden);
+        })
         .child(header(s, theme, session_id, place))
         .child(scroll);
     match place {

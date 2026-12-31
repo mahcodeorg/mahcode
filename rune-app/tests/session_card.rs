@@ -11,6 +11,7 @@ use mahcode_app::model::overview::worker::{Command, Message};
 use mahcode_app::model::rows::RowKind;
 use mahcode_app::model::sidebar::types::Project;
 use mahcode_app::model::source::Source;
+use mahcode_app::ui::automations::LoadStatus;
 use mahcode_app::ui::{self, ActivePage, Request, State};
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
@@ -179,7 +180,7 @@ impl Harness {
 fn a_bots_worker_has_no_bar_and_a_card_that_leads_back_to_the_bot() {
     let mut h = Harness::new("card-worker", WIDE);
     h.open("work");
-    assert!(!h.shows("session-head"), "the tabs are the bar");
+    assert!(!h.shows("session-head-work"), "the tabs are the bar");
     assert!(!h.shows("overview-b1"), "not the bot's panel");
     h.click("session-card-owner");
     assert_eq!(h.front().as_deref(), Some("s1"));
@@ -334,12 +335,17 @@ fn a_medium_window_opens_the_card_over_the_chat_and_escape_closes_it() {
 fn a_phone_keeps_the_facts_in_its_bar_and_opens_the_card_as_a_sheet() {
     let mut h = Harness::new("card-phone", PHONE);
     h.open("plain");
-    assert!(h.shows("session-head"));
+    assert!(h.shows("session-head-plain"));
     assert!(h.shows("phone-run-of"));
     h.click("overview-toggle");
     assert!(h.shows("overview-sheet"));
     assert!(h.shows("session-card-changes"));
     assert!(!h.shows("session-card-context"), "the bar has the ring");
+    h.click("session-card-changes");
+    assert!(
+        h.shows("session-card-file-garden/beds.md"),
+        "counted once the sheet is up"
+    );
     h.click("overview-toggle");
     h.open("work");
     h.click("session-back");
@@ -386,4 +392,16 @@ fn the_keyboard_reaches_every_row_and_escape_gives_focus_back() {
     });
     h.serve();
     assert_eq!(h.rt.presented_focus_key(), Some("overview-toggle"));
+}
+
+#[test]
+fn a_phone_reads_the_automations_again_for_the_next_session() {
+    let mut h = Harness::new("card-phone-next", PHONE);
+    h.open("work");
+    h.rt.update(|state, _| {
+        state.automations.items.clear();
+        state.automations.status = Default::default();
+    });
+    h.open("plain");
+    assert_eq!(h.rt.state.automations.status, LoadStatus::Loading);
 }

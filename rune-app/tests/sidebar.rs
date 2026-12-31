@@ -233,7 +233,7 @@ fn clicks_open_bots_sessions_and_worktrees() {
     assert_eq!(h.rt.state.chat_id().as_deref(), Some("a"));
     assert!(h.shows("overview-toggle"), "its card is one press away");
     assert!(!h.shows("bot-chat"));
-    assert!(!h.shows("session-head"), "no bar beside the tabs");
+    assert!(!h.shows("session-head-a"), "no bar beside the tabs");
     assert_eq!(h.serve(), ["a"]);
 
     // A worktree opens its session; a private one is never asked for.
@@ -249,7 +249,7 @@ fn a_phone_opens_a_session_and_comes_back() {
     let mut h = Harness::new("sidebar-phone", PHONE);
     h.click("menu");
     h.click("sess-a");
-    assert!(h.shows("session-head"));
+    assert!(h.shows("session-head-a"));
     assert!(!h.shows("project:p1"), "the menu shut behind the pick");
     h.click("menu");
     assert!(h.shows("project:p1"));

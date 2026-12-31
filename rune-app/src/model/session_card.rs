@@ -157,7 +157,9 @@ fn subagent(call: &ToolCall) -> Subagent {
     }
 }
 
-pub fn summary(messages: &[Message], memo: &mut Memo) -> Summary {
+/// `files` is off while no card is on screen: a phone's bar asks only about subagents, and parsing
+/// every edit for that would slow the chat down.
+pub fn summary(messages: &[Message], memo: &mut Memo, files: bool) -> Summary {
     let mut out = Summary::default();
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut seen: HashSet<&str> = HashSet::new();
@@ -169,7 +171,7 @@ pub fn summary(messages: &[Message], memo: &mut Memo) -> Summary {
             out.subagents.push(subagent(call));
             continue;
         }
-        if !counted(call) {
+        if !files || !counted(call) {
             continue;
         }
         if !memo.0.contains_key(&call.id) {

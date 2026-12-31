@@ -56,7 +56,8 @@ pub fn view(
             place,
             actions,
         )
-        .key("session-head")
+        // Keyed by the session, so its `on_mount` reads again for the next one.
+        .key(format!("session-head-{id}"))
     });
     let pane = chat::drop_target(col().w_full().h_full().min_h(0.0))
         .children(head.map(|head| chat::swipe_zone(narrow, head)));
