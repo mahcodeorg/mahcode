@@ -5,6 +5,8 @@ mod listing;
 
 #[path = "../android_phone_fixes.rs"]
 mod android_phone_fixes;
+#[path = "../attach_locked.rs"]
+mod attach_locked;
 #[path = "../attach_menu.rs"]
 mod attach_menu;
 #[path = "../automations_page.rs"]
@@ -85,6 +87,10 @@ mod live;
 mod live_rows;
 #[path = "../living_avatars.rs"]
 mod living_avatars;
+#[path = "../loading_motion.rs"]
+mod loading_motion;
+#[path = "../loading_pictures.rs"]
+mod loading_pictures;
 #[path = "../macos_chrome.rs"]
 mod macos_chrome;
 #[path = "../mail_card_live.rs"]

@@ -1,6 +1,6 @@
 //! Glyph-only text shimmer using stationary plain-glyph copies with per-grapheme colour spans.
 
-use rune::{Color, Cycle, El, Span, TextStyle, row, text};
+use rune::{Align, Color, Cycle, El, Span, TextStyle, row, text};
 
 use super::super::Theme;
 use super::{SHIMMER_SECS, should_animate};
@@ -112,6 +112,21 @@ fn band_spans(ranges: &[(usize, usize)], hi: Color, center: f32) -> Vec<Span> {
 /// via [`Cycle`] (matching the web `.shimmer-text` two-sweep `2.2 s` rhythm), so every bright
 /// glyph shares the exact same layout as the dim base and never translates or re-snaps.
 pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
+    shimmer_text(theme, spec, words, false)
+}
+
+pub(super) fn shimmer_wrapped(theme: &Theme, spec: Shimmer, words: &str) -> El {
+    shimmer_text(theme, spec, words, true)
+}
+
+fn shimmer_text(theme: &Theme, spec: Shimmer, words: &str, wrap: bool) -> El {
+    let style_label = |label: El| {
+        if wrap {
+            label.wrap().align(Align::Center)
+        } else {
+            label.truncate()
+        }
+    };
     let animate = should_animate(spec.active, spec.reduced_motion);
     let base_color = if animate {
         spec.color.unwrap_or(theme.muted)
@@ -120,13 +135,14 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
     } else {
         spec.color.unwrap_or(theme.muted)
     };
-    let base = text(words.to_owned())
-        .key(format!("{}-base", spec.key))
-        .font(spec.font)
-        .color(base_color)
-        .truncate()
-        .min_w(0.0)
-        .shrink_by(1.0);
+    let base = style_label(
+        text(words.to_owned())
+            .key(format!("{}-base", spec.key))
+            .font(spec.font)
+            .color(base_color)
+            .min_w(0.0)
+            .shrink_by(1.0),
+    );
     if !animate {
         return base;
     }
@@ -148,17 +164,16 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
             still: 0.0,
             fps: Cycle::DISPLAY_RATE,
         };
-        overlay = overlay.child(
+        overlay = overlay.child(style_label(
             text(words.to_owned())
                 .key(format!("{}-b{i}", spec.key))
                 .font(spec.font)
                 .color(hi_color.alpha(0.0))
                 .spans(spans)
-                .truncate()
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .a11y_hidden()
                 .cycle(cycle),
-        );
+        ));
     }
     row()
         .key(spec.key)

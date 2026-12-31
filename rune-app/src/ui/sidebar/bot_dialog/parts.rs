@@ -799,7 +799,12 @@ pub(super) fn permissions(theme: &Theme, form: &BotDialog) -> El {
         ));
     }
     if rows.is_empty() {
-        return out.child(help(theme, "Loading permissions\u{2026}"));
+        return out.child(kit::loading_line(
+            theme,
+            "bot-dialog-permissions-loading",
+            "Loading permissions…",
+            !theme.avatar_motion,
+        ));
     }
     out.child(boxed(theme, rows))
 }

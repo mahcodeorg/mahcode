@@ -241,12 +241,15 @@ pub fn view(s: &State, id: &str, theme: &Theme, narrow: bool) -> El {
     match runs_state.and_then(|r| r.runs.as_deref()) {
         None if runs_state.is_some_and(|r| r.error.is_some()) => {}
         None => {
-            runs_sec = runs_sec.child(kit::notice(
-                theme,
-                "auto-runs-loading",
-                Tone::Neutral,
-                "Loading runs…",
-            ));
+            runs_sec = runs_sec.child(
+                kit::loading_line(
+                    theme,
+                    "auto-runs-loading",
+                    "Loading runs…",
+                    !theme.avatar_motion || !runs_state.is_some_and(|runs| runs.loading),
+                )
+                .py(space::S),
+            );
         }
         Some([]) => {
             runs_sec = runs_sec.child(

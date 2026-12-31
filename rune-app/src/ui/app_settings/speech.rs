@@ -304,23 +304,12 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
                         .child(retry),
                 );
         }
-        return page.child(
-            row()
-                .key("app-settings-speech-loading")
-                .gap(space::S)
-                .center_y()
-                .child(kit::spinner_ring(
-                    theme,
-                    14.0,
-                    theme.muted,
-                    !theme.avatar_motion,
-                ))
-                .child(
-                    text("Loading…")
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(theme.muted),
-                ),
-        );
+        return page.child(kit::loading_line(
+            theme,
+            "app-settings-speech-loading",
+            "Loading…",
+            !theme.avatar_motion,
+        ));
     };
 
     if let Some(err) = sp.failure.as_deref() {

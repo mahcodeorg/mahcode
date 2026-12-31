@@ -4,6 +4,7 @@
 //! shared helpers, and re-exports; each effect lives in its own file.
 
 mod condense;
+mod loading;
 mod pulse;
 mod shimmer;
 mod slide_in;
@@ -14,6 +15,7 @@ mod stage_in;
 mod sweep;
 
 pub use condense::{Condense, CondenseStage, condense};
+pub use loading::{LOADING_DELAY_SECS, loading_block, loading_line, loading_pane};
 pub use pulse::pulse_dot;
 pub use shimmer::{Shimmer, shimmer};
 pub use slide_in::{slide_in, slide_in_fraction};

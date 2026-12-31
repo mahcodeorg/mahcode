@@ -223,6 +223,10 @@ impl Overview {
         self.commands = Some(commands);
     }
 
+    pub(crate) fn connected(&self) -> bool {
+        self.commands.is_some()
+    }
+
     /// Connects the stamped worker used for Bot Context and Live Compaction requests.
     pub fn connect_context(&mut self, commands: Sender<StampedContextCommand>) {
         self.context_commands = Some(commands);

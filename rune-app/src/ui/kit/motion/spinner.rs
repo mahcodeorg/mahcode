@@ -18,7 +18,7 @@ pub fn spinner_ring(theme: &Theme, dim: f32, color: Color, reduced_motion: bool)
         .size(dim, dim)
         .shrink_by(0.0)
         .radius(radius::PILL)
-        .clip_rounded(radius::PILL)
+        .a11y_hidden()
         .conic_gradient([0.5, 0.5], 0.0, stops);
     if should_animate(true, reduced_motion) {
         ring = ring.looping(LoopSpec::conic_angle(SPINNER_SECS).fps(12.0));

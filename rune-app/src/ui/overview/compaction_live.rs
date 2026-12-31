@@ -39,17 +39,14 @@ pub fn dialog(
     let tabs_w = (modal_w - 2.0 * space::L).max(0.0);
 
     let body_inner = if ses.loading {
-        row()
-            .w_full()
-            .gap(space::S)
-            .center_y()
-            .py(space::L)
-            .child(kit::spinner_ring(theme, 14.0, theme.accent, reduced_motion))
-            .child(
-                text("Loading compaction details…")
-                    .font(theme.text(size::SMALL, 400.0))
-                    .color(theme.muted),
-            )
+        kit::loading_line(
+            theme,
+            "compaction-live-loading",
+            "Loading compaction details…",
+            reduced_motion,
+        )
+        .w_full()
+        .py(space::L)
     } else if let Some(err) = &ses.error {
         kit::notice(theme, "compaction-live-error", Tone::Danger, err.clone())
     } else if let Some(live) = &ses.live {

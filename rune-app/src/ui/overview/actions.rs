@@ -69,12 +69,16 @@ pub fn shows_mcp(bot: &Bot) -> bool {
 
 impl State {
     pub(in crate::ui) fn request(&mut self, want: Want) {
-        self.overview.store.loading(&want);
         // The sidebar's worker reads the sessions for the whole app.
         if want == Want::Sessions && self.sidebar.connected() {
+            self.overview.store.loading(&want);
             let command = sidebar_worker::Command::Fetch(sidebar_api::Want::Sessions);
             self.sidebar.ask(command);
             return;
+        }
+        // Without a worker nobody answers, so nothing may show as loading.
+        if self.overview.connected() {
+            self.overview.store.loading(&want);
         }
         self.overview.send(Command::Fetch(want));
     }

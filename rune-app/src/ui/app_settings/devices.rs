@@ -237,23 +237,14 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
 
     let items: Vec<El> = match dev.devices.as_deref() {
         None if dev.error.is_none() => vec![
-            row()
-                .key("app-settings-devices-loading")
-                .px(space::L)
-                .py(space::M + 2.0)
-                .gap(space::S)
-                .center_y()
-                .child(kit::spinner_ring(
-                    theme,
-                    14.0,
-                    theme.muted,
-                    !theme.avatar_motion,
-                ))
-                .child(
-                    text("Loading…")
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(theme.muted),
-                ),
+            kit::loading_line(
+                theme,
+                "app-settings-devices-loading",
+                "Loading…",
+                !theme.avatar_motion,
+            )
+            .px(space::L)
+            .py(space::M + 2.0),
         ],
         None => Vec::new(),
         Some([]) => vec![

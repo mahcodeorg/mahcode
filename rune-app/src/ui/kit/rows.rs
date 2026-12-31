@@ -1,10 +1,10 @@
 //! The lines inside a card: a fact with its icon, a list entry, a meter, an on/off mark and what
 //! is said while there is nothing to show.
 
-use rune::{Color, El, Icon, IntoPressHandler, col, el, row, text};
+use rune::{Color, Cycle, El, Icon, IntoPressHandler, col, el, row, text};
 
 use super::theme::{radius, size, space};
-use super::{Theme, dot, focusable, icons};
+use super::{SHIMMER_SECS, Theme, dot, focusable, icons};
 
 /// An icon and one line about it. Not pressable.
 pub fn info_row(theme: &Theme, icon: &'static Icon, label: &str, value: &str, color: Color) -> El {
@@ -229,17 +229,35 @@ pub fn note(theme: &Theme, message: &str, color: Color) -> El {
         .w_full()
 }
 
-/// Placeholder bars while the first answer is on its way.
-pub fn skeleton(theme: &Theme, lines: usize) -> El {
+/// How a placeholder bar breathes: a gentle dip of its fill in the shimmer's `2.2 s` rhythm.
+const SKELETON_BREATH: &[(f32, f32)] = &[(0.0, 1.0), (0.5, 0.5), (1.0, 1.0)];
+/// Each bar starts its breath this much of a loop after the one above, so the dip runs down.
+const SKELETON_STAGGER: f32 = 0.12;
+
+/// Placeholder bars while the first answer is on its way. Each bar's own fill breathes (no
+/// layer); under reduced motion the bars stand still.
+pub fn skeleton(theme: &Theme, lines: usize, animate: bool) -> El {
     let mut block = col().w_full().gap(space::S).py(space::XS).label("Loading");
     for i in 0..lines {
         let width = [0.85, 0.6, 0.72][i % 3];
-        block = block.child(
-            el().h(9.0)
-                .w_frac(width)
-                .radius(radius::PILL)
-                .fill(theme.raised),
-        );
+        let bar = el()
+            .h(9.0)
+            .w_frac(width)
+            .radius(radius::PILL)
+            .fill(theme.raised)
+            .a11y_hidden();
+        let bar = if animate && theme.avatar_motion {
+            bar.cycle(Cycle {
+                period: SHIMMER_SECS as f32,
+                phase: i as f32 * SKELETON_STAGGER,
+                stops: SKELETON_BREATH,
+                still: 1.0,
+                fps: Cycle::DISPLAY_RATE,
+            })
+        } else {
+            bar
+        };
+        block = block.child(bar);
     }
     block
 }

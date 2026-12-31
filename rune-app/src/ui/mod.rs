@@ -350,7 +350,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     } else {
                         match &s.bots_error {
                             Some(error) => unreachable(&theme, &s.server_address(), error),
-                            None => kit::centered_note(&theme, "Connecting to mahcode…", ""),
+                            None => kit::loading_pane(
+                                &theme,
+                                "app-connecting",
+                                "Connecting to mahcode…",
+                                !theme.avatar_motion,
+                            ),
                         }
                     }),
             )
