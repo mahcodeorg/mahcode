@@ -40,6 +40,7 @@ pub(super) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn view(
     s: &State,
     chat: &Chat,
@@ -48,6 +49,7 @@ pub(super) fn view(
     theme: &Theme,
     narrow: bool,
     reduced_motion: bool,
+    read_only: bool,
 ) -> Option<El> {
     let now_ms = chrono::Utc::now().timestamp_millis();
     let compacting = bot.is_some_and(|b| b.compacting && !b.summarizing);
@@ -66,6 +68,15 @@ pub(super) fn view(
             at_ms: *at_ms,
         },
     );
+    let running_tools = if chat
+        .running_tools
+        .iter()
+        .all(|tool| tool.is_subagent && chat.resolved_subagents.contains_key(&tool.call_id))
+    {
+        &[]
+    } else {
+        chat.running_tools.as_slice()
+    };
     let source = ActivitySource {
         running: turn_running || compacting || chat.awaiting_status.is_some(),
         summarizing,
@@ -77,7 +88,7 @@ pub(super) fn view(
         permission_tool,
         question,
         retry,
-        running_tools: &chat.running_tools,
+        running_tools,
         background_subagents: &chat.background_subagents,
         background_processes: &chat.background_processes,
         streaming_thinking_len: chat.streaming_thinking_len,
@@ -101,7 +112,7 @@ pub(super) fn view(
             .collect(),
         _ => Vec::new(),
     };
-    let expandable = !ids.is_empty();
+    let expandable = !read_only && !ids.is_empty();
     let details_open = expandable
         && ids
             .iter()

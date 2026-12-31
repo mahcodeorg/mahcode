@@ -533,7 +533,10 @@ impl State {
         if prev_sid != next_sid {
             self.overview.sheet.close_now();
             self.telemetry.close();
-            self.session_card.close_overlays();
+            self.close_overlays();
+            if let Some(id) = self.chat_id() {
+                self.child_log.reset_for(&id);
+            }
             if let Some(old) = prev_sid {
                 self.drafts.insert(old, self.draft.text.clone());
             }

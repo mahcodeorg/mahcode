@@ -9,7 +9,7 @@ impl State {
         self.reset_drawer();
         self.overview.sheet.close_now();
         self.telemetry.close();
-        self.session_card.close_overlays();
+        self.close_overlays();
         if let Some(sec) = section {
             self.app_settings.section = sec;
         }

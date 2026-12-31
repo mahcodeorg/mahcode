@@ -245,6 +245,8 @@ mod step2c_activity_and_compaction;
 mod step3_compaction_fixes;
 #[path = "../step3_compaction_live.rs"]
 mod step3_compaction_live;
+#[path = "../subagents.rs"]
+mod subagents;
 #[path = "../tab_strip.rs"]
 mod tab_strip;
 #[path = "../tall_mail_card.rs"]

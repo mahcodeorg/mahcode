@@ -5,7 +5,15 @@ use super::*;
 impl State {
     pub(in crate::ui) fn rebuild(&mut self, session_id: &str) {
         if let Some(chat) = self.chats.get_mut(session_id) {
+            let links_changed = chat.subagents_dirty;
             chat.rebuild(session_id, &self.bots, &self.outbox, &self.overview.store);
+            if links_changed {
+                super::super::subagent_overlay::register_transcript_children(
+                    &mut self.child_log,
+                    session_id,
+                    chat,
+                );
+            }
         }
         if self.chat_id().as_deref() == Some(session_id) {
             self.prefetch_diffs(session_id);
@@ -74,6 +82,16 @@ impl State {
 
     /// Opens or folds a turn's steps.
     pub fn toggle_turn(&mut self, fold: &str) {
+        if let Some(overlay) = self.child_overlay.as_mut() {
+            if !overlay.chat.open_turns.remove(fold) {
+                overlay.chat.open_turns.insert(fold.to_owned());
+            }
+            let sid = overlay.session_id.clone();
+            overlay
+                .chat
+                .rebuild_rows(&sid, &self.bots, &self.outbox, &self.overview.store);
+            return;
+        }
         let Some(session_id) = self.chat_id() else {
             return;
         };

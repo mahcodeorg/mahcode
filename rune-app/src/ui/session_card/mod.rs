@@ -17,6 +17,7 @@ use super::kit::diff::PreparedFileDiff;
 use super::kit::{self, Theme, icons, radius, size};
 use super::overview::{MARGIN, Place};
 use crate::model::session_card::{self as model, Memo, Summary};
+use crate::model::subagent::ChildStatus;
 use crate::model::types::Bot;
 
 pub use card::{menu, view};
@@ -108,25 +109,12 @@ fn dot(color: rune::Color) -> El {
         .fill(color)
 }
 
-/// A spawned child's own entry knows best whether it still works.
-pub(crate) fn subagent_state(s: &State, agent: &model::Subagent) -> model::ChildState {
-    match agent
-        .session
-        .as_deref()
-        .and_then(|id| s.overview.store.session(id))
-    {
-        Some(child) if child.running() => model::ChildState::Running,
-        Some(child) if child.status == "faulted" => model::ChildState::Failed,
-        _ => agent.state,
-    }
-}
-
-/// Running subagents of `session_id` (using the child session's own status when known).
+/// Running subagents of `session_id` (using the unified subagent state).
 pub(crate) fn running_subagents(s: &State, session_id: &str) -> usize {
     s.session_card.summary(session_id).map_or(0, |x| {
         x.subagents
             .iter()
-            .filter(|a| subagent_state(s, a) == model::ChildState::Running)
+            .filter(|a| a.status == ChildStatus::Running)
             .count()
     })
 }
@@ -251,7 +239,15 @@ impl State {
             card.memo = Memo::default();
         }
         card.summary = match self.chats.get(session_id) {
-            Some(chat) => model::summary(&chat.transcript.messages, &mut card.memo, card.cards > 0),
+            Some(chat) if card.cards > 0 => {
+                model::summarize(&chat.transcript.messages, &mut card.memo, true, |call| {
+                    chat.resolved_subagents.get(&call.id).cloned()
+                })
+            }
+            Some(chat) => Summary {
+                subagents: chat.ordered_subagents().cloned().collect(),
+                ..Summary::default()
+            },
             None => Summary::default(),
         };
     }

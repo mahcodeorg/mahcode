@@ -60,6 +60,39 @@ fn background_subagent_shows_in_phone_bar_card_and_pill() {
     h.click("session-card-subagents");
     assert!(h.shows("session-card-agent-c-bg"));
 
+    h.rt.update(|s, _| {
+        use mahcode_app::model::{
+            socket::Incoming,
+            wire::{Event, ServerMessage},
+        };
+        s.live(Incoming::Messages(vec![ServerMessage::Event(
+            Event::SessionStatusChanged {
+                session_id: "bg-kid".into(),
+                status: "idle".into(),
+            },
+        )]));
+    });
+    h.settle();
+    assert!(!h.text("phone-status").contains("1 agent"));
+    assert!(!h.text("session-card-subagents").contains("1 running"));
+    let agent =
+        h.rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("session-card-agent-c-bg"))
+            .unwrap();
+    assert!(
+        agent
+            .label
+            .as_deref()
+            .is_some_and(|label| label.contains("Done"))
+    );
+    let chat = &h.rt.state.chats["plain"];
+    assert_eq!(
+        chat.resolved_subagents["c-bg"].status,
+        mahcode_app::model::subagent::ChildStatus::Completed
+    );
+    assert!(chat.background_subagents.is_empty());
+
     // Also verify the collapsed pill on WIDE shows the working spinner.
     let mut wide = Harness::new("card-bg-wide", WIDE);
     setup_bg_subagent(&mut wide);

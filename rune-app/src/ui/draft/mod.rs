@@ -169,7 +169,7 @@ impl State {
         self.picker.open = false;
         self.permission_picker.open = false;
         self.composer_more = None;
-        self.session_card.close_overlays();
+        self.close_overlays();
         self.composer_dragging = false;
         self.sidebar.menu = None;
         self.sidebar.session_menu = None;
@@ -193,7 +193,7 @@ impl State {
             self.picker.open = false;
             self.permission_picker.open = false;
             self.composer_more = None;
-            self.session_card.close_overlays();
+            self.close_overlays();
             self.count_session_in_front();
             self.mark_read_if_unread();
         }

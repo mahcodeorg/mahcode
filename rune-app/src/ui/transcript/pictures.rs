@@ -789,8 +789,10 @@ fn remote_image_link(st: PicStyle, url: &str, alt: &str) -> El {
 }
 
 /// Renders reply markdown with inline local picture cards and `http(s)` image links.
+#[allow(clippy::too_many_arguments)]
 pub fn reply_markdown(
     s: &State,
+    session_id: &str,
     theme: &Theme,
     key: &str,
     source: &str,
@@ -798,7 +800,7 @@ pub fn reply_markdown(
     max_w: f32,
     reduced_motion: bool,
 ) -> El {
-    let session_id = s.chat_id().unwrap_or_default();
+    let session_id = session_id.to_owned();
     let mut entries: HashMap<String, Option<Entry>> = HashMap::new();
     let mut neighbours: Vec<crate::ui::viewer::ViewerItem> = Vec::new();
     if !session_id.is_empty() {

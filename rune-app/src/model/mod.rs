@@ -15,10 +15,12 @@ pub mod app_id;
 #[cfg(test)]
 mod app_id_tests;
 pub mod app_prefs;
+pub mod attached_session;
 pub mod attachments;
 pub mod auth;
 pub mod automations;
 pub mod cards;
+pub mod child_event_log;
 pub mod commands;
 #[cfg(test)]
 mod commands_tests;
@@ -67,6 +69,7 @@ pub mod source;
 pub mod status_bar;
 pub mod steps;
 pub mod store;
+pub mod subagent;
 pub mod telemetry;
 pub mod tool_label;
 #[cfg(test)]

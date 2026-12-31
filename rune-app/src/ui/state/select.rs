@@ -62,6 +62,7 @@ impl State {
         let opened = self.selected_bot_id() != Some(bot_id);
         // Picking a chat is the user's word: no reconnect may pull them out of it afterwards.
         self.reopen_managed = None;
+        self.close_all_child_overlays(None);
         self.reset_drawer();
         self.overview.sheet.close_now();
         self.telemetry.close();
@@ -92,7 +93,8 @@ impl State {
             self.picker.open = false;
             self.permission_picker.open = false;
             self.composer_more = None;
-            self.session_card.close_overlays();
+            self.close_overlays();
+            self.child_log.reset_for(&session_id);
             self.diff_ui.clear();
             self.rail.reset();
             self.composer_dragging = false;
@@ -101,7 +103,8 @@ impl State {
             self.picker.open = false;
             self.permission_picker.open = false;
             self.composer_more = None;
-            self.session_card.close_overlays();
+            self.close_overlays();
+            self.child_log.reset_for(&session_id);
             self.rail.reset();
             self.composer_dragging = false;
             if self.focused_session_id() != Some(session_id.as_str()) {
@@ -229,8 +232,8 @@ impl State {
         self.picker.open = false;
         self.permission_picker.open = false;
         self.composer_more = None;
-        self.session_card.close_overlays();
-        self.composer_dragging = false;
+        self.close_overlays();
+        self.child_log.reset_for(session_id);
         // A private chat is never asked for.
         if !private {
             if switching {
@@ -258,7 +261,10 @@ impl State {
         };
         if self.overview.store.session(&id).is_some() {
             self.reopen_managed = None;
+            let reopen_child = self.reopen_child.take();
             self.open_managed(&id);
+            self.reopen_child = reopen_child;
+            self.reopen_child_when_ready();
         } else if ask {
             self.request(crate::model::overview::api::Want::Sessions);
         }
@@ -310,8 +316,10 @@ impl State {
         self.picker.open = false;
         self.permission_picker.open = false;
         self.composer_more = None;
-        self.session_card.close_overlays();
-        self.composer_dragging = false;
+        self.close_overlays();
+        if let Some(id) = &next_sid {
+            self.child_log.reset_for(id);
+        }
         self.rail.reset();
         self.after_tab_focus_change(prev_sid, next_sid);
         self.sync_layout_workspace();
@@ -368,7 +376,10 @@ impl State {
         self.picker.open = false;
         self.permission_picker.open = false;
         self.composer_more = None;
-        self.session_card.close_overlays();
+        self.close_overlays();
+        if let Some(id) = self.chat_id() {
+            self.child_log.reset_for(&id);
+        }
         let prev_sid = self.chat_id();
         if let Some(layout) = self.layout.take() {
             let next = crate::model::layout::ops::close_focused_op(layout);

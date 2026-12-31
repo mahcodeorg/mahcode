@@ -26,6 +26,7 @@ pub mod servers;
 pub mod session_card;
 pub mod sidebar;
 mod state;
+pub mod subagent_overlay;
 pub mod telemetry;
 pub(crate) use state::Role;
 pub mod status_bar;
@@ -43,10 +44,10 @@ use crate::model::types::Bot;
 
 pub use kit::Theme;
 pub use state::{
-    ActivePage, AddServerOutcome, Chat, PairStep, PairingFlow, PendingPermission, PendingQuestion,
-    QuestionDraft, RELAY_NOT_REMEMBERED, Reply, Request, State, Switch, SwitchOutcome,
-    TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit, UpdateServerOutcome,
-    default_device_name, pairing_platform, token_read_error,
+    ActivePage, AddServerOutcome, Chat, ChildKind, ChildRef, PairStep, PairingFlow,
+    PendingPermission, PendingQuestion, QuestionDraft, RELAY_NOT_REMEMBERED, Reply, Request, State,
+    Switch, SwitchOutcome, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit,
+    UpdateServerOutcome, default_device_name, pairing_platform, token_read_error,
 };
 
 /// Below this window width the left menu is a drawer over the chat (the web's 900 px).
@@ -86,6 +87,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= transcript::rail::poll(s, clock, tx);
     dirty |= transcript::entrance::poll(s, clock, tx);
     dirty |= activity::poll(s, clock, tx);
+    dirty |= s.poll_child_overlay(clock, tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
     {
@@ -152,8 +154,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
                 tx.wake_at_key(CLOCK_WAKE, next);
             }
         }
-    } else {
-        s.next_clock_at = None;
+    } else if s.next_clock_at.take().is_some() {
+        tx.cancel_wake(CLOCK_WAKE);
     }
     dirty
 }
@@ -225,6 +227,32 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(theme.canvas)
         .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused))
         .on_key_preview(move |s: &mut State, ev, tx| {
+            if ev.key == rune::Key::Escape
+                && !s.child_stack.is_empty()
+                && s.viewer.is_none()
+                && !s.app_settings.open
+                && !s.picker.open
+                && !s.permission_picker.open
+                && s.composer_more.is_none()
+                && s.process_log.is_none()
+                && s.sidebar.menu.is_none()
+                && s.sidebar.session_menu.is_none()
+                && s.tab_ui.menu.is_none()
+                && !s.tab_ui.new_menu
+                && !s.sidebar.options_open
+                && s.sidebar.bot_dialog.is_none()
+                && s.sidebar.session_dialog.is_none()
+                && s.sidebar.space_menu.is_none()
+                && s.sidebar.space_dialog.is_none()
+                && s.sidebar.workspace_dialog.is_none()
+                && s.sidebar.project_dialog.is_none()
+                && s.overview.deleting.is_none()
+                && s.session_card.file.is_none()
+                && !s.session_card.menu_open
+            {
+                s.pop_child_overlay(tx);
+                return true;
+            }
             if ev.key == rune::Key::Escape && s.drawer.is_open() && !s.overlay_open() {
                 s.close_drawer(tx);
                 return true;
@@ -727,6 +755,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         && let Some(popover) = telemetry::popover(s, &theme, height, reduced_motion)
     {
         root = root.child(popover);
+    }
+    if let Some(overlay) = subagent_overlay::view(s, &theme, width, height, narrow, reduced_motion)
+    {
+        root = root.child(overlay);
     }
     if let Some(dialog) = process_log::dialog(s, &theme, width, height, reduced_motion) {
         root = root.child(dialog);
