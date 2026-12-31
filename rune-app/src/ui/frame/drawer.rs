@@ -10,6 +10,7 @@ use rune::{Color, Drag, El, Key, Live, Phase, Tween, Tx, WakeKey, col, el, row};
 use super::swipe::{self, Direction, Touch};
 use crate::ui::State;
 use crate::ui::kit::Theme;
+use crate::ui::overview::Place;
 
 /// How dark the chat is behind the open drawer (`bg-black/40`).
 pub const DIM: f32 = 0.4;
@@ -216,6 +217,8 @@ impl State {
             || self.sidebar.workspace_dialog.is_some()
             || self.sidebar.project_dialog.is_some()
             || self.overview.deleting.is_some()
+            || self.session_card.file.is_some()
+            || self.session_card.menu_open
     }
 
     /// A finger on the chat or on the open drawer.
@@ -223,6 +226,10 @@ impl State {
         let width = swipe::panel_width(drag.w);
         match drag.phase {
             Phase::Down => {
+                // A menu left open on the wide layout is not on screen here unless its sheet is.
+                if !self.overview.open_in(Place::Page) {
+                    self.session_card.menu_open = false;
+                }
                 let touch = Touch {
                     direction,
                     finger: drag.touch(),

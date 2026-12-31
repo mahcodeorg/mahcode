@@ -15,7 +15,7 @@ pub mod context_view;
 mod dialogs;
 pub(crate) mod lists;
 mod panel;
-mod processes;
+pub(crate) mod processes;
 mod sections;
 pub mod session_view;
 
@@ -41,8 +41,6 @@ pub const WIDTH: f32 = 340.0;
 pub const MARGIN: f32 = 16.0;
 /// Room the chat leaves on its right for the floating card.
 pub const INSET: f32 = WIDTH + 2.0 * MARGIN;
-/// Height of the chat's header, above the floating card.
-pub const HEADER: f32 = 56.0;
 /// The card floats beside the chat when the column holds the 768 px transcript, the card's 264 px
 /// and three 16 px gaps (`overviewMode` in `session/overviewModel.ts`); in less room it lies
 /// over the chat, and the web app's button opens it as a popover.
@@ -103,6 +101,13 @@ pub struct Deleting {
     pub error: Option<String>,
 }
 
+/// What the open overview is watching: a bot's panel or a session's card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Watching {
+    Bot(String),
+    Session(String),
+}
+
 pub struct Overview {
     pub store: Store,
     commands: Option<Sender<Command>>,
@@ -129,8 +134,8 @@ pub struct Overview {
     pub checking_mail: HashSet<String>,
     /// What the last action of a bot said, and whether it failed.
     pub said: Option<(String, String, bool)>,
-    /// The bot the open panel is about.
-    watching: Option<String>,
+    /// The bot or session the open overview is about.
+    watching: Option<Watching>,
     /// Sessions whose MCP servers are to be discovered once the remembered list arrives.
     discover: HashSet<String>,
     /// Open Live compaction inspection dialog, created fresh on open and dropped on close.
@@ -166,7 +171,7 @@ impl Default for Overview {
             beside_open: true,
             over_open: false,
             sheet: crate::ui::kit::sheet::SheetState::new(0x7368_6565_7431_u64),
-            folded: HashSet::from(["processes"]),
+            folded: HashSet::from(["processes", "session-mcp"]),
             mcp_all: false,
             processes_all: false,
             mcp_open: None,
@@ -246,7 +251,15 @@ impl Overview {
 
     /// The bot whose overview is open, when one is.
     pub fn watching_bot(&self) -> Option<String> {
-        self.watching.clone()
+        match &self.watching {
+            Some(Watching::Bot(id)) => Some(id.clone()),
+            _ => None,
+        }
+    }
+
+    /// What the open overview is watching, whether a bot or a session.
+    pub fn watching(&self) -> Option<&Watching> {
+        self.watching.as_ref()
     }
 
     pub fn open_in(&self, place: Place) -> bool {

@@ -25,6 +25,7 @@ impl State {
         self.active_page = ActivePage::Automations;
         self.overview.sheet.close_now();
         self.telemetry.close();
+        self.session_card.close_overlays();
         self.memories.open_dropdown = None;
         self.memories.model_picker.open = false;
         self.automations.route = AutomationRoute::List;
@@ -39,6 +40,7 @@ impl State {
         self.active_page = ActivePage::Chat;
         self.automations.menu_open_id = None;
         self.automations.deleting = None;
+        self.count_session_in_front();
         self.mark_read_if_unread();
     }
 

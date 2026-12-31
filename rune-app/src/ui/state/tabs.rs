@@ -533,6 +533,7 @@ impl State {
         if prev_sid != next_sid {
             self.overview.sheet.close_now();
             self.telemetry.close();
+            self.session_card.close_overlays();
             if let Some(old) = prev_sid {
                 self.drafts.insert(old, self.draft.text.clone());
             }
@@ -548,6 +549,7 @@ impl State {
                 self.load_processes(sid);
             }
             self.watch();
+            self.count_session_in_front();
             self.mark_read_if_unread();
         }
     }

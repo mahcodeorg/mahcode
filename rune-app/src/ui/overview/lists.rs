@@ -276,10 +276,17 @@ fn server_row(s: &State, theme: &Theme, row_of: &Server<'_>, reduced_motion: boo
 }
 
 pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<El> {
-    if !shows_mcp(bot) {
-        return None;
-    }
-    let data = s.overview.store.mcp(&bot.session_id);
+    shows_mcp(bot).then(|| mcp_of(s, &bot.session_id, "mcp", theme, reduced_motion))
+}
+
+/// The MCP servers of one session as `(summary_note, optional_action, body)`.
+pub(crate) fn mcp_parts(
+    s: &State,
+    session_id: &str,
+    theme: &Theme,
+    reduced_motion: bool,
+) -> ((String, rune::Color), Option<El>, El) {
+    let data = s.overview.store.mcp(session_id);
     let rows: Vec<Server<'_>> = data
         .data
         .unwrap_or_default()
@@ -328,10 +335,17 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<
         }
         (line, color)
     };
-    let action = (idle > 0 && !checking)
-        .then(|| head_button(theme, "mcp-check", "Check now", State::check_mcp));
+    let check = Want::Mcp {
+        session: session_id.to_owned(),
+        mode: crate::model::overview::api::McpMode::Refresh,
+    };
+    let action = (idle > 0 && !checking).then(|| {
+        head_button(theme, "mcp-check", "Check now", move |s: &mut State| {
+            s.request(check.clone())
+        })
+    });
     let retry = Want::Mcp {
-        session: bot.session_id.clone(),
+        session: session_id.to_owned(),
         mode: crate::model::overview::api::McpMode::Cached,
     };
     let body = loaded(theme, "mcp", &data, retry, |_| {
@@ -370,10 +384,22 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<
         }
         body
     });
-    Some(section(
+    (note, action, body)
+}
+
+/// The MCP servers of one session; `fold` names the section's open state.
+pub(crate) fn mcp_of(
+    s: &State,
+    session_id: &str,
+    fold: &'static str,
+    theme: &Theme,
+    reduced_motion: bool,
+) -> El {
+    let (note, action, body) = mcp_parts(s, session_id, theme, reduced_motion);
+    section(
         s,
         theme,
-        "mcp",
+        fold,
         Head {
             icon: &icons::PLUG,
             title: "MCP servers",
@@ -384,7 +410,7 @@ pub fn mcp(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Option<
         },
         action,
         body,
-    ))
+    )
 }
 
 /// Only for a model whose provider has a meter.

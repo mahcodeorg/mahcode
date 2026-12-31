@@ -117,9 +117,8 @@ impl Harness {
 
     fn wait_bg_diffs(&mut self) {
         for _ in 0..200 {
-            let landed = self.rt.state.diff_ui.cache.borrow_mut().drain();
             self.rt.frame(1.0 / 60.0);
-            if landed {
+            if self.rt.state.diff_ui.cache.borrow().is_idle() {
                 return;
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -486,6 +485,7 @@ fn new_card_follows_bottom_and_show_more_anchors_first_new_line() {
         arguments: Some(json!({"path": "src/bot.rs", "content": lines("let n", 120)})),
     });
     h.open_all_turns();
+    h.wait_bg_diffs();
     h.frame_settle_bottom();
     assert!(
         h.rt.state.chats.get("s1").unwrap().at_bottom,

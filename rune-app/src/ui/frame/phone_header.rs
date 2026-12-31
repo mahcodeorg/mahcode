@@ -6,6 +6,7 @@ use rune::{Color, El, Icon, Tx, col, el, row, text};
 
 use crate::ui::State;
 use crate::ui::kit::{Theme, focusable, icons, radius, size, space};
+use crate::ui::overview;
 
 /// Height of the bar (`h-14`).
 pub const HEIGHT: f32 = 56.0;
@@ -71,6 +72,14 @@ pub struct Identity {
     pub phase: Phase,
     /// Elapsed time of the turn or the compaction, in the status line.
     pub elapsed: Option<String>,
+    /// Running subagents.
+    pub agents: usize,
+    /// The automation that started the session, id and name.
+    pub run_of: Option<(String, String)>,
+    /// The session whose live compaction the status line opens.
+    pub compaction: Option<String>,
+    /// A bot's chat: pressing its picture and name opens the overview.
+    pub opens: Option<(String, overview::Place)>,
 }
 
 /// A 44-point button with an icon.
@@ -152,6 +161,8 @@ pub fn view(theme: &Theme, bar: Bar<'_>) -> El {
         .gap(space::S)
         .center_y()
         .child(lead);
+    let mut opens = None;
+    let mut picture_box = None;
     if let Some(who) = bar.identity {
         let picture = who.picture.unwrap_or_else(|| {
             row()
@@ -161,7 +172,7 @@ pub fn view(theme: &Theme, bar: Bar<'_>) -> El {
                 .fill(theme.fg.alpha(0.06))
                 .child(icons::view(&icons::MESSAGE, 18.0, theme.muted))
         });
-        line = line.child(
+        picture_box = Some(
             col()
                 .key("phone-identity")
                 .size(36.0, 36.0)
@@ -174,21 +185,78 @@ pub fn view(theme: &Theme, bar: Bar<'_>) -> El {
             status.push(' ');
             status.push_str(&elapsed);
         }
+        if who.phase == Phase::Working && who.agents > 0 {
+            let plural = if who.agents > 1 { "s" } else { "" };
+            status.push_str(&format!(" · {} agent{plural}", who.agents));
+        }
         let weight = if who.phase == Phase::Waiting {
             500.0
         } else {
             400.0
         };
-        names = names.child(
-            text(status)
-                .key("phone-status")
-                .font(theme.text(size::SMALL, weight))
-                .font_features([(*b"tnum", 1)])
-                .color(status_color(theme, who.phase))
-                .truncate(),
-        );
+        let words = text(status)
+            .key("phone-status")
+            .font(theme.text(size::SMALL, weight))
+            .font_features([(*b"tnum", 1)])
+            .color(status_color(theme, who.phase))
+            .truncate();
+        let words = match who.compaction {
+            Some(session) if who.phase == Phase::Compacting => focusable(row(), theme)
+                .key("phone-compaction")
+                .min_w(0.0)
+                .role("button")
+                .label("Inspect live compaction")
+                .on_press(move |s: &mut State| {
+                    s.open_compaction_live_from(&session, Some("phone-compaction"));
+                })
+                .child(words),
+            _ => words,
+        };
+        let mut status_line = row().w_full().min_w(0.0).gap(6.0).child(words);
+        if let Some((id, name)) = who.run_of {
+            status_line = status_line.child(
+                focusable(row(), theme)
+                    .key("phone-run-of")
+                    .min_w(0.0)
+                    .gap(4.0)
+                    .center_y()
+                    .role("button")
+                    .label(format!("Run of {name}"))
+                    .on_press(move |s: &mut State| s.open_run_automation(&id))
+                    .child(icons::view(&icons::CALENDAR, 12.0, theme.muted))
+                    .child(
+                        text(format!("Run of {name}"))
+                            .font(theme.text(size::SMALL, 400.0))
+                            .color(theme.muted)
+                            .truncate()
+                            .min_w(0.0),
+                    ),
+            );
+        }
+        names = names.child(status_line);
+        opens = who.opens;
     }
-    let bar = line.child(names).children(bar.trailing);
+    match opens {
+        Some((label, place)) => {
+            line = line.child(
+                focusable(row(), theme)
+                    .key("phone-open-overview")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h(TOUCH)
+                    .gap(space::S)
+                    .center_y()
+                    .radius(radius::L)
+                    .role("button")
+                    .label(label)
+                    .on_press(move |s: &mut State| s.set_overview_open(place, true))
+                    .children(picture_box)
+                    .child(names),
+            );
+        }
+        None => line = line.children(picture_box).child(names),
+    }
+    let bar = line.children(bar.trailing);
     col()
         .w_full()
         .shrink_by(0.0)

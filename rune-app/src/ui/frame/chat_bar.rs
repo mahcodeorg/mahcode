@@ -80,6 +80,10 @@ pub fn bot(s: &State, bot: &Bot, theme: &Theme, place: overview::Place) -> El {
                 picture: Some(picture),
                 phase,
                 elapsed: elapsed(s, &bot.session_id, phase),
+                agents: 0,
+                run_of: None,
+                compaction: (bot.compacting && !bot.summarizing).then(|| bot.session_id.clone()),
+                opens: Some((format!("Open {} overview", bot.name), place)),
             }),
             trailing: vec![
                 overview_button(s, theme, place, bot.running() || compacting),
@@ -98,32 +102,46 @@ pub struct Session<'a> {
     pub running: bool,
 }
 
-/// A session open in the main area: back to its bot, or the menu when it has none.
+/// A session open in the main area: back to whoever runs it, or the menu when nobody does.
 pub fn session(
     s: &State,
-    bot: Option<&Bot>,
     about: Session<'_>,
     theme: &Theme,
     place: overview::Place,
     mut actions: Vec<El>,
 ) -> El {
-    let phase = Phase::of(about.compacting, about.asking, about.running);
-    let lead = match bot {
-        Some(bot) => Lead::Back {
-            label: format!("Back to {}", bot.name),
-            on_press: State::close_managed,
+    let agents = crate::ui::session_card::running_subagents(s, about.id);
+    let working = about.running || agents > 0;
+    let phase = Phase::of(about.compacting, about.asking, working);
+    let entry = s.overview.store.session(about.id);
+    let owner = entry
+        .and_then(|x| x.owner_session_id.as_deref())
+        .and_then(|id| {
+            s.bots
+                .iter()
+                .find(|b| b.session_id == id)
+                .map(|b| b.name.clone())
+                .or_else(|| s.overview.store.session(id).map(|x| x.label()))
+        });
+    let lead = match owner {
+        Some(owner) => Lead::Back {
+            label: format!("Back to {owner}"),
+            on_press: State::back_to_owner,
         },
         None => Lead::Menu,
     };
-    if bot.is_some() {
-        actions.push(overview_button(
-            s,
-            theme,
-            place,
-            about.running || about.compacting,
-        ));
-    }
+    let run_of = entry
+        .and_then(|x| x.automation_id.as_deref())
+        .and_then(|id| s.automations.find(id))
+        .map(|a| (a.id.clone(), a.name.clone()));
+    actions.push(overview_button(
+        s,
+        theme,
+        place,
+        working || about.compacting,
+    ));
     actions.push(telemetry::chip(s, theme, about.id, true));
+    let mounted = about.id.to_owned();
     phone_header::view(
         theme,
         Bar {
@@ -133,10 +151,16 @@ pub fn session(
                 picture: None,
                 phase,
                 elapsed: elapsed(s, about.id, phase),
+                agents,
+                run_of,
+                compaction: about.compacting.then(|| about.id.to_owned()),
+                opens: None,
             }),
             trailing: actions,
         },
     )
+    // The bar says what the card would, so it reads the same things.
+    .on_mount(move |s: &mut State, _: &mut rune::Tx| s.session_bar_shown(&mounted))
 }
 
 /// Nothing is open yet: the menu button and the app's name.

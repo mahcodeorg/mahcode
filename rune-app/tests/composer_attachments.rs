@@ -600,7 +600,7 @@ fn headless_drop_plus_button_paste_and_no_layers_or_frames_at_rest() {
     assert_eq!(rt.state.attachments_of(SID_A).len(), 3);
 
     // 5. At rest: no layers, no whole-window damage, no animating, no wake deadline.
-    click_key(&mut rt, "overview-toggle");
+    click_key(&mut rt, "overview-collapse");
     click_key(&mut rt, "overview-toggle");
     rt.state.composer_thumbs.wait_all();
     rt.frame(1.0);
@@ -732,7 +732,7 @@ fn headless_progress_bar_inset_rounded_and_error_centered() {
             "Second error line.".to_owned(),
         ];
     }
-    click_key(&mut rt, "overview-toggle");
+    click_key(&mut rt, "overview-collapse");
     click_key(&mut rt, "overview-toggle");
     let err0_rect = rt.presented("attachment-error-0").unwrap().0;
     let err1_rect = rt.presented("attachment-error-1").unwrap().0;

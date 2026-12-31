@@ -189,6 +189,7 @@ fn sent_mail_and_its_states() {
         result: result.map(str::to_owned),
         is_error,
         duration_ms: None,
+        child_session_id: None,
     };
     let to_bot = call(
         "mcp__local-mahcode__message_bot",

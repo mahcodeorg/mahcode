@@ -9,6 +9,7 @@ impl State {
         }
         if self.chat_id().as_deref() == Some(session_id) {
             self.prefetch_diffs(session_id);
+            self.session_card_counted(session_id);
         }
     }
 
