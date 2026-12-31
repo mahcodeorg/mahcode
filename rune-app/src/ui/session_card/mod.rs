@@ -26,6 +26,11 @@ pub use dialog::view as dialog;
 pub const WIDTH: f32 = 264.0;
 /// Room the chat leaves on its right for the floating card.
 pub const INSET: f32 = WIDTH + 2.0 * MARGIN;
+/// How far the popover's opener stands from the chat's top and right edges.
+pub const OPENER_EDGE: f32 = 8.0;
+const OPENER_SIZE: f32 = 36.0;
+/// Where the popover starts: under its opener.
+pub const OVER_TOP: f32 = OPENER_EDGE + OPENER_SIZE + 8.0;
 
 /// The dialog of one edited file.
 pub struct FileDialog {
@@ -205,7 +210,7 @@ pub fn opener(
         };
         let mut button =
             kit::icon_button(theme, "overview-toggle", &icons::LAYOUT_LIST, label, press)
-                .size(36.0, 36.0)
+                .size(OPENER_SIZE, OPENER_SIZE)
                 .fill(if open { theme.raised } else { theme.canvas });
         if working || failed {
             button = button.child(dot(if working { theme.working } else { theme.danger }).pin(
@@ -217,9 +222,12 @@ pub fn opener(
         }
         button
     };
-    let top = if place == Place::Beside { MARGIN } else { 8.0 };
-    let right = if place == Place::Beside { MARGIN } else { 8.0 };
-    Some(button.pin(None, Some(top), Some(right), None))
+    let edge = if place == Place::Beside {
+        MARGIN
+    } else {
+        OPENER_EDGE
+    };
+    Some(button.pin(None, Some(edge), Some(edge), None))
 }
 
 impl State {

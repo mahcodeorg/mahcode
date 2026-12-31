@@ -1,4 +1,5 @@
 use super::*;
+use rune::TouchPhase;
 
 #[test]
 fn file_dialog_and_card_menu_count_as_overlay_open() {
@@ -212,4 +213,39 @@ fn reset_on_server_switch_clears_session_card() {
     assert!(h.rt.state.session_card.file.is_none());
     assert!(h.rt.state.session_card.summary("plain").is_none());
     assert!(h.rt.state.session_card.asked_automations.is_empty());
+}
+
+#[test]
+fn medium_popover_hangs_under_its_opener() {
+    let mut h = Harness::new("card-under-opener", MEDIUM);
+    h.open("plain");
+    h.click("overview-toggle");
+    let opener = h.rect("overview-toggle").expect("opener");
+    let refresh = h.rect("session-card-refresh").expect("card header");
+    assert!(
+        refresh[1] >= opener[1] + opener[3],
+        "the card covers its opener: opener={opener:?} refresh={refresh:?}"
+    );
+}
+
+#[test]
+fn a_menu_left_open_on_a_wide_window_does_not_stop_the_drawer_swipe() {
+    let mut h = Harness::new("card-menu-turned", WIDE);
+    h.open("plain");
+    h.click("session-card-options");
+    assert!(h.shows("session-card-menu"));
+    h.rt.set_viewport(PHONE, 1.0);
+    h.serve();
+    assert!(!h.shows("session-card-menu"));
+
+    h.rt.touch(1, TouchPhase::Started, 40.0, 300.0, 100.0);
+    for i in 1..=10u8 {
+        let step = f64::from(i) * 0.02;
+        let x = 40.0 + 24.0 * f32::from(i);
+        h.rt.touch(1, TouchPhase::Moved, x, 300.0, 100.0 + step);
+        h.rt.frame(0.02);
+    }
+    h.rt.touch(1, TouchPhase::Ended, 280.0, 300.0, 100.2);
+    h.settle();
+    assert!(h.rt.state.drawer.is_open());
 }

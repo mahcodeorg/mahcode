@@ -484,7 +484,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }
             }
             if s.overview.open_in(place) {
-                let max_h = content_h - 2.0 * overview::MARGIN;
+                // A popover hangs under its opener, which stays in sight.
+                let (top, right) = match place {
+                    overview::Place::Over => (session_card::OVER_TOP, session_card::OPENER_EDGE),
+                    _ => (overview::MARGIN, overview::MARGIN),
+                };
+                let max_h = content_h - top - overview::MARGIN;
                 // The card floats over the centre, at the top right; it takes no width from the
                 // chat.
                 let card = match (session, bot) {
@@ -507,14 +512,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     (None, None) => None,
                 };
                 if let Some(card) = card {
-                    let card = card.pin(None, Some(overview::MARGIN), Some(overview::MARGIN), None);
+                    let card = card.pin(None, Some(top), Some(right), None);
                     centre = centre.child(match place {
                         overview::Place::Over => over_chat(card),
                         _ => card,
                     });
                 }
             }
-            if target.is_some() {}
         }
         let (title, subtitle) = window_title(s);
         let wide_top = safe_top;
