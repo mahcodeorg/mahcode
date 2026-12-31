@@ -17,6 +17,7 @@ pub mod memories;
 mod models;
 pub mod onboarding;
 pub mod overview;
+pub mod permission_picker;
 pub mod preferences;
 pub mod process_log;
 mod prompts;
@@ -656,6 +657,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 sheet: narrow,
             },
         ));
+    }
+    if let Some(perm_popover) = permission_picker::view(s, &theme, height, width < 640.0) {
+        root = root.child(perm_popover);
     }
     if s.active_page == ActivePage::Chat
         && !s.overlay_open()

@@ -117,6 +117,8 @@ mod onboarding_utility;
 mod overview;
 #[path = "../overview_compact.rs"]
 mod overview_compact;
+#[path = "../permission_mode.rs"]
+mod permission_mode;
 #[path = "../phone_insets.rs"]
 mod phone_insets;
 #[path = "../phone_sheet.rs"]

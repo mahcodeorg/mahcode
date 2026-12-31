@@ -3,7 +3,7 @@
 use rune::{El, col, row};
 
 use super::kit::{self, space};
-use super::{State, Theme, chat, composer_attachments, composer_menu};
+use super::{State, Theme, chat, composer_attachments, composer_menu, permission_picker};
 use crate::model::model_label;
 use crate::model::overview::types::Session;
 use crate::model::types::Bot;
@@ -17,6 +17,7 @@ pub struct Target<'a> {
     pub name: &'a str,
     pub selected_model: Option<&'a str>,
     pub private: bool,
+    pub personal: bool,
     pub compacting: bool,
     pub summarizing: bool,
 }
@@ -28,6 +29,7 @@ impl<'a> Target<'a> {
             name: &bot.name,
             selected_model: bot.selected_model.as_deref(),
             private: bot.private,
+            personal: bot.personal(),
             compacting: bot.compacting,
             summarizing: bot.summarizing,
         }
@@ -43,6 +45,7 @@ impl<'a> Target<'a> {
             name: fallback_name,
             selected_model: session.and_then(|x| x.selected_model.as_deref()),
             private: session.is_some_and(|x| x.private),
+            personal: false,
             compacting: session.is_some_and(|x| x.compacting),
             summarizing: session.is_some_and(|x| x.summarizing),
         }
@@ -99,6 +102,20 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
         composer_attachments::attach_button(theme, !target.private),
         kit::model_label(theme, target.selected_model, &name, effort, choose),
     ];
+    if !target.personal
+        && !target.private
+        && let Some(info) = s.session_permissions.get(target.session_id)
+        && !info.permission_modes.is_empty()
+    {
+        let disabled = s.permission_picker_disabled(target.session_id);
+        leading.push(permission_picker::button(
+            theme,
+            info.permission_mode,
+            info.effective(),
+            disabled,
+            State::open_permission_picker,
+        ));
+    }
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
         leading.push(kit::branch_label(theme, branch));
     }

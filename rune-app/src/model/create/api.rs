@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::{DEFAULT_AGENT, PLACEHOLDER_TITLE, Target};
 use crate::model::overview::types::Session;
+use crate::model::permissions::{PermissionMode, patch_session_permission};
 use crate::model::settings::api::{call_json, encode, read_only};
 use crate::model::settings::types::Refusal;
 use crate::model::sidebar::types::{Project, Workspace};
@@ -45,6 +46,7 @@ pub fn create_session(
     source: &Source,
     target: &Target,
     model: Option<&str>,
+    permission_mode: Option<PermissionMode>,
     existing: Option<&str>,
 ) -> Result<Session, SessionFailure> {
     let fail = |created: Option<&str>, refusal: Refusal| SessionFailure {
@@ -78,15 +80,20 @@ pub fn create_session(
             message: "Draft has no project or workspace".to_owned(),
         });
     };
-    match model {
+    let record = match model {
         Some(model) if record.selected_model.as_deref() != Some(model) => {
             let path = format!("/api/sessions/{}", encode(&record.id));
             let body = json!({ "selected_model": model });
             send(source, "PATCH", &path, Some(&body), "session")
-                .map_err(|e| fail(Some(&record.id), e))
+                .map_err(|e| fail(Some(&record.id), e))?
         }
-        _ => Ok(record),
+        _ => record,
+    };
+    if existing.is_none() && permission_mode.is_some() {
+        // Like the web draft, continue with the created record if the preference is refused.
+        let _ = patch_session_permission(source, &record.id, permission_mode);
     }
+    Ok(record)
 }
 
 /// `CreateWorkspaceRequest`; empty fields are not sent.

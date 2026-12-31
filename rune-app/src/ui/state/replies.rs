@@ -494,6 +494,15 @@ impl State {
                 strategy,
                 result,
             } => self.model_set(&session_id, &model, previous, strategy, result),
+            Reply::SessionPermission { session_id, result } => {
+                self.on_session_permission(session_id, result);
+            }
+            Reply::SessionPermissionSet {
+                session_id,
+                permission_mode,
+                seq,
+                result,
+            } => self.on_session_permission_set(session_id, permission_mode, seq, result),
             Reply::Preview {
                 session_id,
                 message_id,

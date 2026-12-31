@@ -220,7 +220,16 @@ pub enum Request {
         token: u64,
         target: crate::model::create::Target,
         model: Option<String>,
+        permission_mode: Option<crate::model::permissions::PermissionMode>,
         existing: Option<String>,
+    },
+    SessionPermission {
+        session_id: String,
+    },
+    SetSessionPermission {
+        session_id: String,
+        permission_mode: Option<crate::model::permissions::PermissionMode>,
+        seq: u64,
     },
     SaveWorkspaceLayout {
         workspace_id: String,
@@ -386,6 +395,16 @@ pub enum Reply {
             crate::model::create::api::SessionFailure,
         >,
     },
+    SessionPermission {
+        session_id: String,
+        result: Result<crate::model::permissions::SessionPermissionInfo, String>,
+    },
+    SessionPermissionSet {
+        session_id: String,
+        permission_mode: Option<crate::model::permissions::PermissionMode>,
+        seq: u64,
+        result: Result<(), String>,
+    },
     WorkspaceLayoutSaved {
         workspace_id: String,
         seq: u64,
@@ -527,6 +546,10 @@ pub struct State {
     pub draft: TextEdit,
     pub composer_focused: bool,
     pub composer_menu: super::composer_menu::ComposerMenuState,
+    pub permission_picker: super::permission_picker::PermissionPickerState,
+    pub session_permissions: HashMap<String, crate::model::permissions::SessionPermissionInfo>,
+    pub(super) permission_seq: u64,
+    pub(super) permission_pending: HashMap<String, super::permission_picker::PendingPermission>,
     /// Unsent text of the other chats, by session id.
     pub drafts: HashMap<String, String>,
     pub outbox: Outbox,
@@ -659,6 +682,10 @@ impl State {
             draft: TextEdit::default(),
             composer_focused: false,
             composer_menu: super::composer_menu::ComposerMenuState::default(),
+            permission_picker: super::permission_picker::PermissionPickerState::default(),
+            session_permissions: HashMap::new(),
+            permission_seq: 0,
+            permission_pending: HashMap::new(),
             drafts: HashMap::new(),
             outbox: Outbox::default(),
             new_sessions: Default::default(),
