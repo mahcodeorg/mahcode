@@ -7,6 +7,10 @@ pub mod db;
 pub mod http;
 pub mod hub;
 pub mod limits;
+pub mod push;
+pub mod push_apns;
+pub mod push_fcm;
+pub mod push_limits;
 mod stream_queue;
 pub mod tunnel;
 
@@ -15,6 +19,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use tokio::net::TcpListener;
@@ -35,6 +40,9 @@ pub struct RelayState {
     pub(crate) throttle: Arc<AuthThrottle>,
     /// Per-IP client socket counter.
     pub ips: limits::IpCounter,
+    /// Push services this relay has keys for.
+    pub push: push::PushGateway,
+    pub(crate) push_limiter: push_limits::PushLimiter,
 }
 
 impl RelayState {
@@ -50,6 +58,8 @@ impl RelayState {
             config: Arc::new(config),
             throttle: Arc::new(AuthThrottle::new(ThrottleConfig::default())),
             ips: limits::IpCounter::default(),
+            push: push::PushGateway::from_env(),
+            push_limiter: Default::default(),
         })
     }
 
@@ -68,6 +78,12 @@ pub fn relay_router(state: RelayState) -> Router {
     Router::new()
         .route("/healthz", get(http::healthz))
         .route("/v1/machines", post(http::register_machine))
+        .route(
+            "/v1/push",
+            get(push::capabilities_handler)
+                .post(push::push_handler)
+                .layer(DefaultBodyLimit::max(push::MAX_PUSH_BODY)),
+        )
         .route("/v1/tunnel", get(tunnel::tunnel_handler))
         .route("/v1/connect/{machine_id}", get(client::connect_handler))
         .route("/v1/pair/{machine_id}", get(client::pair_handler))
