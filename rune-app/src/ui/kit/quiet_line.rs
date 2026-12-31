@@ -25,35 +25,29 @@ pub struct QuietLine<'a> {
     pub trailing_label: Option<&'a str>,
 }
 
-impl QuietLine<'_> {
+/// Low-level shared row geometry for [`QuietLine`] and the transcript thinking row so inset,
+/// icon box, spacing, chevron placement and detail rail stay pixel-identical.
+pub struct QuietRow {
+    pub key: String,
+    pub a11y_label: String,
+    pub open: bool,
+    pub glyph: El,
+    pub verb: El,
+    pub target: Option<El>,
+    pub badge: Option<El>,
+    pub action: Option<El>,
+    pub trailing: Option<El>,
+}
+
+impl QuietRow {
     pub fn build<M>(
         self,
         theme: &Theme,
         on_press: impl IntoPressHandler<M>,
         details: Option<El>,
     ) -> El {
-        let base_label = if self.target.is_empty() {
-            format!("{} ({})", self.verb, self.status_label)
-        } else {
-            format!("{} {} ({})", self.verb, self.target, self.status_label)
-        };
-        let a11y_label = match self.trailing_label {
-            Some(extra) if !extra.is_empty() => format!("{base_label}, {extra}"),
-            _ => base_label,
-        };
-        let verb_color = if self.failed {
-            theme.danger
-        } else {
-            theme.faint
-        };
-        let target_color = if self.failed { theme.danger } else { theme.fg };
-        let glyph = if self.running {
-            spinner_ring(theme, 14.0, theme.muted, self.reduced_motion)
-        } else {
-            icons::view(self.icon, 14.0, verb_color)
-        };
         let mut head = focusable(row(), theme)
-            .key(format!("line-{}", self.key))
+            .key(self.key)
             .grow(1.0)
             .min_w(0.0)
             .min_h(24.0)
@@ -64,47 +58,24 @@ impl QuietLine<'_> {
             .center_y()
             .hover_group()
             .role("button")
-            .label(a11y_label)
+            .label(self.a11y_label)
             .hover_fill(theme.raised.alpha(0.6))
             .on_press(on_press)
-            .child(row().size(14.0, 14.0).shrink_by(0.0).center().child(glyph))
             .child(
-                text(self.verb.to_owned())
-                    .font(theme.text(size::UI, 400.0))
-                    .color(verb_color)
-                    .shrink_by(0.0),
-            );
-        if !self.target.is_empty() {
-            let font = if self.mono {
-                theme.mono(size::SMALL)
-            } else {
-                theme.text(size::UI, 400.0)
-            };
-            head = head.child(
-                text(self.target.to_owned())
-                    .font(font)
-                    .color(target_color)
-                    .min_w(0.0)
-                    .truncate()
-                    .grow(1.0),
-            );
+                row()
+                    .size(14.0, 14.0)
+                    .shrink_by(0.0)
+                    .center()
+                    .child(self.glyph),
+            )
+            .child(self.verb);
+        if let Some(target) = self.target {
+            head = head.child(target);
         } else {
             head = head.child(el().grow(1.0));
         }
-        if self.failed {
-            head = head.child(
-                row()
-                    .px(6.0)
-                    .py(2.0)
-                    .radius(radius::S)
-                    .fill(theme.danger.alpha(0.15))
-                    .shrink_by(0.0)
-                    .child(
-                        text("Failed")
-                            .font(theme.text(size::MICRO, 500.0))
-                            .color(theme.danger),
-                    ),
-            );
+        if let Some(badge) = self.badge {
+            head = head.child(badge);
         }
         // Reveal the chevron via Rune's hover/focus group so hovering never rebuilds app state.
         let chevron_el = if self.open {
@@ -132,6 +103,79 @@ impl QuietLine<'_> {
             Some(content) => shell.child(detail_rail(theme, content)),
             None => shell,
         }
+    }
+}
+
+impl QuietLine<'_> {
+    pub fn build<M>(
+        self,
+        theme: &Theme,
+        on_press: impl IntoPressHandler<M>,
+        details: Option<El>,
+    ) -> El {
+        let base_label = if self.target.is_empty() {
+            format!("{} ({})", self.verb, self.status_label)
+        } else {
+            format!("{} {} ({})", self.verb, self.target, self.status_label)
+        };
+        let a11y_label = match self.trailing_label {
+            Some(extra) if !extra.is_empty() => format!("{base_label}, {extra}"),
+            _ => base_label,
+        };
+        let verb_color = if self.failed {
+            theme.danger
+        } else {
+            theme.faint
+        };
+        let target_color = if self.failed { theme.danger } else { theme.fg };
+        let glyph = if self.running {
+            spinner_ring(theme, 14.0, theme.muted, self.reduced_motion)
+        } else {
+            icons::view(self.icon, 14.0, verb_color)
+        };
+        let verb = text(self.verb.to_owned())
+            .font(theme.text(size::UI, 400.0))
+            .color(verb_color)
+            .shrink_by(0.0);
+        let target = (!self.target.is_empty()).then(|| {
+            let font = if self.mono {
+                theme.mono(size::SMALL)
+            } else {
+                theme.text(size::UI, 400.0)
+            };
+            text(self.target.to_owned())
+                .font(font)
+                .color(target_color)
+                .min_w(0.0)
+                .truncate()
+                .grow(1.0)
+        });
+        let badge = self.failed.then(|| {
+            row()
+                .px(6.0)
+                .py(2.0)
+                .radius(radius::S)
+                .fill(theme.danger.alpha(0.15))
+                .shrink_by(0.0)
+                .child(
+                    text("Failed")
+                        .font(theme.text(size::MICRO, 500.0))
+                        .color(theme.danger),
+                )
+        });
+
+        QuietRow {
+            key: format!("line-{}", self.key),
+            a11y_label,
+            open: self.open,
+            glyph,
+            verb,
+            target,
+            badge,
+            action: self.action,
+            trailing: self.trailing,
+        }
+        .build(theme, on_press, details)
     }
 }
 
