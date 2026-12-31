@@ -56,8 +56,7 @@ fn slash_watchdog_prefills_on_tab_and_enter_and_validates_args() {
     h.press(Key::Enter);
     assert_eq!(h.rt.state.draft.text, "/watchdog ");
     assert!(
-        h.rt
-            .state
+        h.rt.state
             .toast
             .as_ref()
             .unwrap()
@@ -99,8 +98,7 @@ fn slash_compact_refuses_when_running_or_compacting_and_keeps_text() {
     h.press(Key::Enter);
     assert_eq!(h.rt.state.draft.text, "/compact");
     assert!(
-        h.rt
-            .state
+        h.rt.state
             .toast
             .as_ref()
             .unwrap()
@@ -117,8 +115,7 @@ fn slash_compact_refuses_when_running_or_compacting_and_keeps_text() {
     h.press(Key::Enter);
     assert_eq!(h.rt.state.draft.text, "/compact");
     assert!(
-        h.rt
-            .state
+        h.rt.state
             .toast
             .as_ref()
             .unwrap()
@@ -152,8 +149,7 @@ fn slash_rename_new_refresh_unknown_and_paths() {
             .any(|r| r == "POST /api/models/refresh")
     );
     assert!(
-        h.rt
-            .state
+        h.rt.state
             .toast
             .as_ref()
             .unwrap()
@@ -179,8 +175,7 @@ fn slash_rename_new_refresh_unknown_and_paths() {
     assert_eq!(h.rt.state.draft.text, "/frobnicate");
     assert_eq!(h.commands().len(), cmds_before);
     assert!(
-        h.rt
-            .state
+        h.rt.state
             .toast
             .as_ref()
             .unwrap()

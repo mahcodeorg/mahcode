@@ -125,7 +125,11 @@ fn typing_50_chars_in_500_msg_chat_perf() {
         })
         .collect();
     std::fs::write(dir.join("bots.json"), bots.to_string()).unwrap();
-    std::fs::write(dir.join("m_s1.json"), serde_json::Value::Array(msgs).to_string()).unwrap();
+    std::fs::write(
+        dir.join("m_s1.json"),
+        serde_json::Value::Array(msgs).to_string(),
+    )
+    .unwrap();
 
     let source = mahcode_app::model::source::Source::Fixtures(dir);
     let (tx, requests) = std::sync::mpsc::channel();

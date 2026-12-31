@@ -95,11 +95,12 @@ pub fn view(
         );
     }
 
-    Some(
-        surface
-            .preserve_focus_on_press(true)
-            .anchored_fit(composer::BOX, Side::Top, Align::Start, space::S),
-    )
+    Some(surface.preserve_focus_on_press(true).anchored_fit(
+        composer::BOX,
+        Side::Top,
+        Align::Start,
+        space::S,
+    ))
 }
 
 fn slash_rows(

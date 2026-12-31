@@ -43,6 +43,8 @@ impl State {
         if !self.persists {
             return;
         }
-        self.ask(Request::SaveHistory(self.composer_menu.prompt_history.clone()));
+        self.ask(Request::SaveHistory(
+            self.composer_menu.prompt_history.clone(),
+        ));
     }
 }

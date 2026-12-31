@@ -371,10 +371,16 @@ pub fn run_with_stop(
                 continue;
             }
             Ok(Request::SaveHistory(history)) => {
-                if let Some(path) = saved.as_ref().map(|p| crate::model::prompt_history::history_path(p))
-                    && let Err(error) = crate::model::prompt_history::save_unless(&path, &history, &stop)
+                if let Some(path) = saved
+                    .as_ref()
+                    .map(|p| crate::model::prompt_history::history_path(p))
+                    && let Err(error) =
+                        crate::model::prompt_history::save_unless(&path, &history, &stop)
                 {
-                    eprintln!("could not save prompt history to {}: {error}", path.display());
+                    eprintln!(
+                        "could not save prompt history to {}: {error}",
+                        path.display()
+                    );
                 }
                 continue;
             }

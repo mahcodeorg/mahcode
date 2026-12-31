@@ -76,8 +76,8 @@ fn caret_checks_respect_start_and_end_positions() {
 
 #[test]
 fn history_store_persists_evicts_lru_and_handles_missing_or_broken_files() {
-    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../.tmp/history_store_test");
+    let dir =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.tmp/history_store_test");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let saved = dir.join("127-0-0-1-4040.json");
@@ -97,7 +97,10 @@ fn history_store_persists_evicts_lru_and_handles_missing_or_broken_files() {
     }
     assert_eq!(store.chats.len(), MAX_CHATS);
     assert!(store.get("chat-0").is_none());
-    assert_eq!(store.get(&format!("chat-{MAX_CHATS}")), Some(&["prompt-200".to_owned()][..]));
+    assert_eq!(
+        store.get(&format!("chat-{MAX_CHATS}")),
+        Some(&["prompt-200".to_owned()][..])
+    );
 
     save_unless(&path, &store, &AtomicBool::new(false)).unwrap();
     let loaded = load_file(&path);
