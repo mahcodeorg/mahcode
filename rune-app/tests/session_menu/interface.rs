@@ -180,6 +180,8 @@ fn harness_clicks_every_menu_entry_and_dialog_and_records_requests() {
             ("GET", "/api/workspaces/w2/layout", None),
             ("GET", "/api/sessions/s-fork/git", None),
             ("GET", "/api/sessions/s-fork", None),
+            // Whether a hand off runs there.
+            ("GET", "/api/sessions/s-fork", None),
             ("GET", "/api/sessions/s-fork/messages?limit=60", None),
             ("GET", "/api/sessions/s-fork/processes", None),
             ("PATCH", "/api/sessions/s2", Some(json!({"archived": true}))),

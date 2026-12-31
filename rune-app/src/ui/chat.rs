@@ -70,6 +70,13 @@ pub(super) fn session_notices(
     if let Some(switch) = chat.and_then(|c| c.switch.as_ref()) {
         cards.push(model_switch::switch_card(switch, theme, narrow));
     }
+    cards.extend(super::handoff::card::card(
+        s,
+        target.session_id,
+        theme,
+        narrow,
+        reduced_motion,
+    ));
     let mut strips: Vec<El> = Vec::new();
     if let Some(retrying) = chat.and_then(|c| c.retrying.as_deref()) {
         strips.push(kit::banner(theme, "retrying", Tone::Warn, retrying));

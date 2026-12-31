@@ -20,7 +20,9 @@ pub(super) fn status(s: &State, bot: &Bot) -> (String, Tone) {
         a.as_str()
             .or_else(|| a.get("kind").and_then(|k| k.as_str()))
     });
-    let (words, tone) = if bot.summarizing {
+    let (words, tone) = if bot.handing_off {
+        ("Handing off", Tone::Accent)
+    } else if bot.summarizing {
         ("Summarizing", Tone::Accent)
     } else if bot.compacting {
         ("Compacting…", Tone::Accent)

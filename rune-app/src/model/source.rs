@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use super::api::{self, Client, ForkBotRequest, PAGE_SIZE, UtilityModelsPatch};
 use super::app_prefs::HealthInfo;
+use super::git::{self, GitStatus};
 use super::overview::types::UtilityModels;
 use super::sidebar::order::PendingMove;
 use super::sidebar::types::UiState;
@@ -263,11 +264,37 @@ impl Source {
         }
     }
 
-    pub fn branch(&self, session_id: &str) -> Result<Option<String>, String> {
+    pub fn handoff_preference(
+        &self,
+        session_id: &str,
+    ) -> Result<super::handoff::HandoffPreference, String> {
         match self {
-            Source::Daemon(client) => client.branch(session_id),
+            Source::Daemon(client) => client.handoff_preference(session_id),
             Source::Fixtures(dir) => {
-                saved(dir, &format!("git_{session_id}.json"), api::parse_branch)
+                saved(dir, &format!("handoff_model_{session_id}.json"), |body| {
+                    serde_json::from_str(body).map_err(|e| e.to_string())
+                })
+            }
+        }
+    }
+
+    pub fn handoff_record(
+        &self,
+        session_id: &str,
+    ) -> Result<super::handoff::HandoffRecord, String> {
+        match self {
+            Source::Daemon(client) => client.handoff_record(session_id),
+            Source::Fixtures(dir) => saved(dir, &format!("handoff_{session_id}.json"), |body| {
+                serde_json::from_str(body).map_err(|e| e.to_string())
+            }),
+        }
+    }
+
+    pub fn git(&self, session_id: &str) -> Result<GitStatus, String> {
+        match self {
+            Source::Daemon(client) => client.git_status(session_id),
+            Source::Fixtures(dir) => {
+                saved(dir, &format!("git_{session_id}.json"), git::parse_status)
             }
         }
     }

@@ -67,7 +67,14 @@ fn composers(g: &Gallery, theme: &Theme) -> Vec<El> {
                 Some("Medium"),
                 None::<fn(&mut Gallery)>,
             ),
-            kit::branch_label(theme, "main"),
+            kit::branch_button(
+                theme,
+                "main",
+                false,
+                "Branch: main",
+                false,
+                |_: &mut Gallery| {},
+            ),
         ]
     };
     let on_focus: fn(&mut Gallery, bool, &mut Tx) = |g, focused, _| g.focused = focused;

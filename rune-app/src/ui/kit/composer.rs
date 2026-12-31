@@ -2,8 +2,8 @@
 //! toolbar with what to the left and the action button to the right.
 
 use rune::{
-    Color, Easing, El, IntoPressHandler, LoopSpec, Shadow, ShadowBeat, ShadowSequence, TextEdit,
-    TextStyle, Tx, col, row, text, text_input,
+    Color, Cursor, Easing, El, IntoPressHandler, LoopSpec, Shadow, ShadowBeat, ShadowSequence,
+    TextEdit, TextStyle, Tx, col, row, text, text_input,
 };
 
 use super::theme::{radius, size, space};
@@ -267,22 +267,46 @@ pub fn model_label<M>(
         )
 }
 
-/// The git branch the chat works on.
-pub fn branch_label(theme: &Theme, name: &str) -> El {
-    row()
+/// The git branch the chat works on; a press opens the list of branches.
+pub fn branch_button<S: 'static>(
+    theme: &Theme,
+    name: &str,
+    worktree: bool,
+    hint: &str,
+    disabled: bool,
+    on_press: impl Fn(&mut S) + 'static,
+) -> El {
+    let (icon, color) = if worktree {
+        (&icons::GIT_FORK, theme.accent)
+    } else {
+        (&icons::BRANCH, theme.muted)
+    };
+    let button = focusable(row(), theme)
         .key("branch")
         .h(32.0)
         .min_w(0.0)
         .px(space::S)
         .gap(space::XS)
         .center_y()
+        .radius(radius::S)
+        .role("button")
         .label(format!("Branch {name}"))
-        .child(icons::view(&icons::BRANCH, 14.0, theme.muted))
+        .help(hint.to_owned())
+        .child(icons::view(icon, 14.0, color))
         .child(
             text(name.to_owned())
                 .font(theme.mono(size::SMALL))
-                .color(theme.muted)
+                .color(color)
                 .truncate()
                 .min_w(0.0),
         )
+        .child(icons::view(&icons::CHEVRON_DOWN, 12.0, theme.muted).shrink_by(0.0));
+    if disabled {
+        button.disabled(true).opacity(0.5)
+    } else {
+        button
+            .cursor(Cursor::Pointer)
+            .hover_fill(theme.raised)
+            .on_press(on_press)
+    }
 }

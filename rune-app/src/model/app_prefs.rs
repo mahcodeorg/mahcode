@@ -76,6 +76,8 @@ struct AppPrefsDe {
     message_animations: bool,
     #[serde(default)]
     user_bubble_style: UserBubbleStyle,
+    #[serde(default)]
+    handoff_model: Option<String>,
 }
 
 impl Default for AppPrefsDe {
@@ -90,6 +92,7 @@ impl Default for AppPrefsDe {
             sidebar_width: None,
             message_animations: true,
             user_bubble_style: UserBubbleStyle::default(),
+            handoff_model: None,
         }
     }
 }
@@ -106,6 +109,7 @@ impl From<AppPrefsDe> for AppPrefs {
             sidebar_width,
             message_animations,
             user_bubble_style,
+            handoff_model,
         } = raw;
         Self {
             theme,
@@ -116,6 +120,7 @@ impl From<AppPrefsDe> for AppPrefs {
             sidebar_width,
             message_animations,
             user_bubble_style,
+            handoff_model,
         }
     }
 }
@@ -134,6 +139,9 @@ pub struct AppPrefs {
     pub message_animations: bool,
     #[serde(default)]
     pub user_bubble_style: UserBubbleStyle,
+    /// The model picked for the last hand off of a General chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_model: Option<String>,
 }
 
 impl Default for AppPrefs {
@@ -147,6 +155,7 @@ impl Default for AppPrefs {
             sidebar_width: None,
             message_animations: true,
             user_bubble_style: UserBubbleStyle::default(),
+            handoff_model: None,
         }
     }
 }

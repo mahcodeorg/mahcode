@@ -368,6 +368,7 @@ impl State {
     pub(super) fn permission_picker_disabled(&self, session_id: &str) -> bool {
         !self.permission_picker.connected(self.online, self.lost)
             || self.running(session_id)
+            || self.handoff_locked(session_id)
             || self
                 .session_permissions
                 .get(session_id)

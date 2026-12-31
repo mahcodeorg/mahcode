@@ -121,9 +121,13 @@ fn selecting_a_bot_opens_its_chat_at_the_bottom() {
         h.serve(),
         [
             Request::Branch {
+                seq: 1,
                 session_id: "s1".into()
             },
             Request::SessionPermission {
+                session_id: "s1".into()
+            },
+            Request::HandoffRecord {
                 session_id: "s1".into()
             },
             Request::Messages {

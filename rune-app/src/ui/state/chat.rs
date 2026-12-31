@@ -99,7 +99,7 @@ pub struct Chat {
     pub streaming_thinking_len: usize,
     /// Byte/char length of the current step's streamed content text.
     pub streaming_content_len: usize,
-    pub branch: Option<String>,
+    pub git: Option<crate::model::git::GitStatus>,
     /// The question a model switch puts before a message.
     pub switch: Option<Switch>,
     /// Stop was pressed and the daemon has not said it stopped yet.
@@ -175,7 +175,7 @@ impl Default for Chat {
             steps: Steps::default(),
             streaming_thinking_len: 0,
             streaming_content_len: 0,
-            branch: None,
+            git: None,
             switch: None,
             stopping: false,
             at_bottom: true,
