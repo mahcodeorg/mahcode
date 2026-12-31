@@ -109,6 +109,17 @@ impl State {
                 return true;
             }
         }
+        // A managed session has a clock of its own, not its bot's.
+        if self.transcript_visible(false)
+            && let Some(id) = self.managed_session_id()
+            && self
+                .overview
+                .store
+                .session(id)
+                .is_some_and(|x| x.compacting || x.summarizing || self.running(id))
+        {
+            return true;
+        }
         if self
             .pairing_seconds_left(crate::model::auth::now_ms())
             .is_some()
@@ -141,27 +152,19 @@ impl State {
     /// never fewer words, never an earlier stage, and keeps the known start time unless it
     /// differs by more than 2 seconds.
     pub(super) fn hydrate_summary_progress(&mut self) {
-        let now_ms = chrono::Utc::now().timestamp_millis();
         for bot in &self.bots {
             if !bot.compacting && !bot.summarizing {
                 continue;
             }
             if let Some(snap) = &bot.summary_progress {
                 let chat = self.chats.entry(bot.session_id.clone()).or_default();
-                chat.summary_progress.merge_snapshot(snap);
-                chat.summary_words = chat.summary_progress.words;
-                let elapsed_ms = if bot.compacting {
-                    snap.compaction_ms
-                } else {
+                // A switch compacts inside itself: its own clock is the one shown.
+                let elapsed_ms = if bot.summarizing {
                     snap.migration_ms
+                } else {
+                    snap.compaction_ms
                 };
-                if let Some(ms) = elapsed_ms {
-                    let candidate = now_ms - ms.max(0);
-                    match chat.summary_started_at_ms {
-                        Some(existing) if (existing - candidate).abs() <= 2_000 => {}
-                        _ => chat.summary_started_at_ms = Some(candidate),
-                    }
-                }
+                chat.merge_summary(snap, elapsed_ms);
             }
         }
     }
@@ -529,6 +532,7 @@ impl State {
                 message_id,
                 preview,
             } => self.previewed(&session_id, &message_id, preview),
+            Reply::Migration { session_id, record } => self.summary_read(&session_id, record),
             Reply::Branch { session_id, branch } => {
                 if let (Some(chat), Ok(branch)) = (self.chats.get_mut(&session_id), branch) {
                     chat.branch = branch;
@@ -775,12 +779,21 @@ impl State {
                 }
                 // Whatever the chat now holds was stored: it needs no confirmation.
                 let stored = &chat.transcript;
+                let taken: Vec<String> = self
+                    .held_files
+                    .keys()
+                    .filter(|id| stored.contains(id))
+                    .cloned()
+                    .collect();
                 let before_len = self.outbox.items.len();
                 self.outbox
                     .items
                     .retain(|m| m.session_id != session_id || !stored.contains(&m.id));
                 if before_len != self.outbox.items.len() {
                     self.save();
+                }
+                for id in taken {
+                    self.forget_held(&id);
                 }
                 self.rebuild(&session_id);
             }

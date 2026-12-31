@@ -10,19 +10,26 @@ const OFFLINE: &str = "Not connected to mahcode";
 impl State {
     /// Sends the open chat's draft. The message stays in the outbox until the daemon has it.
     pub fn send(&mut self) {
-        let text = self.draft.text.trim().to_owned();
+        let mut text = self.draft.text.trim().to_owned();
         let Some(session_id) = self.chat_id() else {
             return;
         };
-        let asking = self.chat().is_some_and(|c| c.switch.is_some());
-        let has_attachments = !self.attachments_of(&session_id).is_empty();
+        let mut has_attachments = !self.attachments_of(&session_id).is_empty();
         if (text.is_empty() && !has_attachments)
             || self.session_private(&session_id)
             || self.input_blocked(&session_id)
-            || asking
+            || self.checking(&session_id)
+            || self.submitting(&session_id)
             || self.has_preparing_attachments(&session_id)
         {
             return;
+        }
+        // Sending again with the question open: the held message rejoins the box, ahead of what
+        // was typed since, and the daemon is asked again about all of it.
+        if self.chat().is_some_and(|c| c.switch.is_some()) {
+            self.drop_switch(&session_id);
+            text = self.draft.text.trim().to_owned();
+            has_attachments = !self.attachments_of(&session_id).is_empty();
         }
         if has_attachments {
             self.start_send_with_attachments(&session_id, text);
@@ -38,7 +45,7 @@ impl State {
         text: String,
         sent_text: &str,
         steer: bool,
-    ) {
+    ) -> String {
         let message = Outgoing {
             id: uuid::Uuid::new_v4().to_string(),
             steer,
@@ -69,25 +76,27 @@ impl State {
             }
         }
         self.start(&id);
+        id
     }
 
     /// Sends the draft and shows the end of the chat, where it lands.
     pub fn send_and_follow(&mut self, tx: &mut rune::Tx) {
         if let Some(session_id) = self.chat_id() {
+            // The send before this one is not through yet: the text stays.
+            if self.checking(&session_id) || self.submitting(&session_id) {
+                return;
+            }
             let trimmed = self.draft.text.trim().to_owned();
             let has_attachments = !self.attachments_of(&session_id).is_empty();
-            let asking = self.chat().is_some_and(|c| c.switch.is_some());
             if !trimmed.is_empty()
                 && !self.session_private(&session_id)
                 && !self.input_blocked(&session_id)
-                && !asking
             {
                 super::composer_menu::history::push(self, &session_id, &trimmed);
             }
             if !has_attachments
                 && !self.session_private(&session_id)
                 && !self.input_blocked(&session_id)
-                && !asking
                 && super::composer_menu::commands::handle_submit(self, &trimmed, tx)
             {
                 return;
@@ -96,9 +105,11 @@ impl State {
         let had_pending = self
             .chat_id()
             .is_some_and(|sid| self.has_pending_send(&sid));
-        let sent = self.outbox.items.len();
+        // Not the count: sending with the question open takes one message out and puts one in.
+        let last = self.outbox.items.last().map(|m| m.id.clone());
         self.send();
-        if self.outbox.items.len() > sent {
+        let newest = self.outbox.items.last().map(|m| &m.id);
+        if newest.is_some() && newest != last.as_ref() {
             // Return and the button ask for an animated change: the box would shrink on a
             // spring, dragging the chat down against the entrance of the new message, and its
             // bubble would fade in a second time. The entrance is the only motion.
@@ -124,24 +135,23 @@ impl State {
         }
     }
 
-    /// Sends an outbox message. One that starts a turn on a chosen model first asks whether the
-    /// switch needs an answer, as the web does.
+    /// Sends an outbox message. With a chosen model it first asks whether the switch needs an
+    /// answer, as the web does, into a running turn too.
     fn start(&mut self, id: &str) {
         let online = self.online && self.link.is_some();
-        let Some((session_id, steer)) =
-            self.outbox.get(id).map(|m| (m.session_id.clone(), m.steer))
-        else {
+        let Some(session_id) = self.outbox.get(id).map(|m| m.session_id.clone()) else {
             return;
         };
         let model = self.session_model(&session_id);
         let fresh = self.take_fresh(&session_id);
-        let (Some(model), true, false) = (model, online, steer || fresh) else {
+        let (Some(model), true, false) = (model, online, fresh) else {
             self.dispatch(id);
             return;
         };
         if let Some(message) = self.outbox.get_mut(id) {
             message.state = SendState::Sending;
         }
+        self.previewing.insert(id.to_owned(), model.clone());
         self.ask(Request::Preview {
             session_id: session_id.clone(),
             message_id: id.to_owned(),
@@ -154,6 +164,8 @@ impl State {
     /// Puts an outbox message on the wire, or says why it cannot go.
     pub(super) fn dispatch(&mut self, id: &str) {
         let online = self.online && self.link.is_some();
+        self.previewing.remove(id);
+        self.forget_held(id);
         let Some(message) = self.outbox.get_mut(id) else {
             return;
         };
@@ -172,6 +184,15 @@ impl State {
 
     /// Offers a failed message again under the same id, so the daemon stores it once.
     pub fn resend(&mut self, id: &str) {
+        let Some(session_id) = self.outbox.get(id).map(|m| m.session_id.clone()) else {
+            return;
+        };
+        if self.checking(&session_id)
+            || self.submitting(&session_id)
+            || self.has_pending_send(&session_id)
+        {
+            return;
+        }
         if let Some(message) = self.outbox.get_mut(id) {
             // As a plain message: the daemon drops an id it already holds.
             message.steer = false;
@@ -187,6 +208,7 @@ impl State {
         if self.input_blocked(&session_id) {
             return;
         }
+        self.forget_held(id);
         let mine = self.outbox.take(id).map(|m| m.text);
         let theirs = self.chats.get_mut(&session_id).and_then(|chat| {
             let at = chat.waiting.iter().position(|m| m.id == id)?;
@@ -221,6 +243,7 @@ impl State {
         if self.input_blocked(&session_id) {
             return;
         }
+        self.forget_held(id);
         let mine = self.outbox.take(id).is_some();
         let theirs = self.chats.get_mut(&session_id).is_some_and(|chat| {
             let Some(at) = chat.waiting.iter().position(|m| m.id == id) else {
@@ -267,7 +290,8 @@ impl State {
             if let Some(message) = self.outbox.get_mut(&id) {
                 message.steer = false;
             }
-            self.start(&id);
+            // The daemon had it already: nothing is asked a second time.
+            self.dispatch(&id);
         }
     }
 

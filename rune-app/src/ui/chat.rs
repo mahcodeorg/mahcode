@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use rune::{El, MaintainVisibleContentPosition, ScrollSpec, Tx, col, row, text};
 
-use super::kit::{self, Tone, size, space};
+use super::kit::{self, Tone, space};
 use super::{
-    State, Theme, composer, frame, models, overview, prompts, time, transcript, waiting_banner,
+    State, Theme, composer, frame, model_switch, overview, prompts, time, transcript,
+    waiting_banner,
 };
 use crate::model::types::Bot;
 
@@ -29,70 +30,6 @@ pub fn column(narrow: bool) -> El {
         .px(if narrow { space::M } else { space::XL })
 }
 
-/// A quiet summary line for a model switch (`MigrationBanner.tsx`).
-/// Compaction has no card here — it shows as an `activity_line` at the end of the transcript.
-fn working_card(
-    s: &State,
-    session_id: &str,
-    summarizing: bool,
-    theme: &Theme,
-    reduced_motion: bool,
-) -> Option<El> {
-    if !summarizing {
-        return None;
-    }
-    let chat = s.chats.get(session_id);
-    let progress = chat.map(|c| &c.summary_progress);
-    let elapsed_ms = chat
-        .and_then(|c| c.summary_started_at_ms)
-        .map(|ms| (chrono::Utc::now().timestamp_millis() - ms).max(0));
-    let note = progress.and_then(|p| {
-        if p.queued {
-            Some(kit::WAITING_FOR_SLOT.to_owned())
-        } else {
-            p.retry
-                .as_ref()
-                .map(|r| kit::retry_text(r.attempt, r.max_retries, r.retry_in_seconds))
-        }
-    });
-    let mut words = col().grow(1.0).min_w(0.0).child(
-        row()
-            .gap(space::XS + 2.0)
-            .center_y()
-            .child(
-                text("Summarizing the chat for the new model")
-                    .font(theme.text(size::SMALL, 400.0))
-                    .color(theme.muted)
-                    .truncate(),
-            )
-            .children(elapsed_ms.map(|ms| {
-                text(format!("· {}", kit::format_duration(ms)))
-                    .font(theme.text(size::SMALL, 400.0))
-                    .font_features([(*b"tnum", 1)])
-                    .color(theme.faint)
-                    .shrink_by(0.0)
-            })),
-    );
-    if let Some(note) = note {
-        words = words.child(
-            text(note)
-                .font(theme.text(size::SMALL, 400.0))
-                .color(theme.shades(Tone::Warn).ink)
-                .truncate(),
-        );
-    }
-    Some(
-        row()
-            .key("working-summarizing")
-            .w_full()
-            .gap(space::S)
-            .center_y()
-            .pt(space::S)
-            .child(kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion))
-            .child(words),
-    )
-}
-
 pub(super) struct NoticeTarget<'a> {
     pub session_id: &'a str,
     pub name: &'a str,
@@ -110,13 +47,12 @@ pub(super) fn session_notices(
 ) -> Option<El> {
     let chat = s.chats.get(target.session_id);
     let mut cards: Vec<El> = Vec::new();
-    cards.extend(working_card(
-        s,
-        target.session_id,
-        target.summarizing,
-        theme,
-        reduced_motion,
-    ));
+    // Compaction has no card here: it shows as a line at the end of the transcript.
+    cards.extend(
+        target.summarizing.then(|| {
+            model_switch::summary_line(s, target.session_id, theme, narrow, reduced_motion)
+        }),
+    );
     cards.extend(prompts::cards(s, target.session_id, theme, narrow));
     if chat.map_or(target.has_attention, |c| {
         c.question.is_none()
@@ -132,7 +68,7 @@ pub(super) fn session_notices(
         ));
     }
     if let Some(switch) = chat.and_then(|c| c.switch.as_ref()) {
-        cards.push(models::switch_card(switch, theme));
+        cards.push(model_switch::switch_card(switch, theme, narrow));
     }
     let mut strips: Vec<El> = Vec::new();
     if let Some(retrying) = chat.and_then(|c| c.retrying.as_deref()) {

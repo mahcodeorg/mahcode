@@ -14,6 +14,7 @@ pub mod gallery;
 pub mod kit;
 mod live;
 pub mod memories;
+mod model_switch;
 mod models;
 pub mod onboarding;
 pub mod overview;
@@ -88,6 +89,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= transcript::entrance::poll(s, clock, tx);
     dirty |= activity::poll(s, clock, tx);
     dirty |= s.poll_child_overlay(clock, tx);
+    s.ask_summary();
+    dirty |= s.poll_switch_focus(tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
     {

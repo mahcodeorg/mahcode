@@ -158,6 +158,10 @@ pub enum Request {
         message_id: String,
         model: String,
     },
+    /// The headline and clock of a summary for a model switch.
+    Migration {
+        session_id: String,
+    },
     /// The branch of a chat's folder.
     Branch {
         session_id: String,
@@ -347,6 +351,10 @@ pub enum Reply {
         message_id: String,
         preview: Result<SwitchPreview, String>,
     },
+    Migration {
+        session_id: String,
+        record: Result<crate::model::compaction::MigrationRecord, String>,
+    },
     Branch {
         session_id: String,
         branch: Result<Option<String>, String>,
@@ -480,10 +488,19 @@ pub struct PendingPermission {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Switch {
     pub message_id: String,
+    /// The model the daemon was asked about.
+    pub model: String,
     pub preview: SwitchPreview,
     pub summarize: bool,
     pub submitting: bool,
     pub error: Option<String>,
+}
+
+/// The typed text and the files of a message that was built from them.
+pub(super) struct HeldFiles {
+    pub session_id: String,
+    pub text: String,
+    pub items: Vec<crate::model::composer_attachments::ComposerAttachment>,
 }
 
 pub struct State {
@@ -564,6 +581,13 @@ pub struct State {
     pub composer_dragging: bool,
     /// Chats currently waiting for attachment uploads before sending.
     pub pending_send: HashMap<String, PendingSend>,
+    /// Messages waiting for the daemon's word on a model switch, with the model asked about.
+    pub(super) previewing: HashMap<String, String>,
+    /// What was typed and attached for a message not on the wire yet, so that taking it back
+    /// gives the box what it held.
+    pub(super) held_files: HashMap<String, HeldFiles>,
+    /// What gets the keyboard at the next poll: the question, or the message box after it.
+    pub(super) switch_focus: Option<String>,
     pub(super) pin_seq: u64,
     pub(super) pin_pending: HashMap<String, (u64, Option<String>, Option<String>)>,
     pub(super) session_actions: session_actions::SessionActionState,
@@ -752,6 +776,9 @@ impl State {
             composer_thumbs: ComposerThumbStore::default(),
             composer_dragging: false,
             pending_send: HashMap::new(),
+            previewing: HashMap::new(),
+            held_files: HashMap::new(),
+            switch_focus: None,
             pin_seq: 0,
             pin_pending: HashMap::new(),
             session_actions: session_actions::SessionActionState::default(),

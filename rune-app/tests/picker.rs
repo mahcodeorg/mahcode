@@ -262,7 +262,7 @@ fn a_long_chat_asks_first_and_sends_after_the_answer() {
     confirm(&mut state);
     state.apply(Reply::ModelSet {
         session_id: "s1".into(),
-        model: "lantern/ember".into(),
+        model: "claude-code/nova#medium".into(),
         previous: None,
         strategy: Some("as_is"),
         result: Ok(()),
