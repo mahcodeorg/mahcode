@@ -61,8 +61,9 @@ fn harness_clicks_every_menu_entry_and_dialog_and_records_requests() {
         (200, s1_pinned),
         (200, "{}".into()),
         (200, s_fork),
-        // Opening the fork reads its workspace layout, branch, messages and processes.
+        // Opening the fork reads its workspace layout, branch, permission modes, messages and processes.
         (200, "null".into()),
+        (200, "{}".into()),
         (200, "{}".into()),
         (200, r#"{"messages":[]}"#.into()),
         (200, "[]".into()),
@@ -178,6 +179,7 @@ fn harness_clicks_every_menu_entry_and_dialog_and_records_requests() {
             ("POST", "/api/sessions/s1/fork", None),
             ("GET", "/api/workspaces/w2/layout", None),
             ("GET", "/api/sessions/s-fork/git", None),
+            ("GET", "/api/sessions/s-fork", None),
             ("GET", "/api/sessions/s-fork/messages?limit=60", None),
             ("GET", "/api/sessions/s-fork/processes", None),
             ("PATCH", "/api/sessions/s2", Some(json!({"archived": true}))),

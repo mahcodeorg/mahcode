@@ -363,6 +363,7 @@ impl State {
                 self.ask(crate::ui::Request::Branch {
                     session_id: id.clone(),
                 });
+                self.fetch_session_permission(&id);
                 self.read_chat(&id);
                 self.load_processes(&id);
             }

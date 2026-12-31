@@ -39,6 +39,8 @@ pub struct NewSessions {
     pub texts: HashMap<String, TextEdit>,
     /// The model chosen in the shown draft.
     pub picked: Option<String>,
+    /// The permission mode chosen in the shown draft (`None` = inherit default).
+    pub permission_mode: Option<crate::model::permissions::PermissionMode>,
     pub focused: bool,
     pub pending: HashMap<String, Pending>,
     /// Sessions that were made but did not get their message yet.
@@ -165,12 +167,16 @@ impl State {
         self.close_process_log();
         self.close_status_bar_overlays();
         self.picker.open = false;
+        self.permission_picker.open = false;
         self.composer_dragging = false;
         self.sidebar.menu = None;
         self.sidebar.session_menu = None;
         self.sidebar.space_menu = None;
         self.tab_ui.menu = None;
         self.tab_ui.new_menu = false;
+        if self.new_sessions.target.as_ref() != Some(&target) {
+            self.new_sessions.permission_mode = None;
+        }
         if self.new_sessions.target.as_ref() != Some(&target) || model.is_some() {
             self.new_sessions.picked = model;
         }
@@ -183,6 +189,7 @@ impl State {
         if self.active_page == ActivePage::NewSession {
             self.active_page = ActivePage::Chat;
             self.picker.open = false;
+            self.permission_picker.open = false;
             self.mark_read_if_unread();
         }
     }
@@ -247,6 +254,7 @@ impl State {
             super::composer_menu::history::push(self, &key, &text);
         }
         let model = self.draft_model();
+        let permission_mode = self.new_sessions.permission_mode;
         let token = self.new_sessions.next_token();
         self.new_sessions.failed.remove(&key);
         let existing = self.new_sessions.created.get(&key).cloned();
@@ -264,6 +272,7 @@ impl State {
             token,
             target,
             model,
+            permission_mode,
             existing,
         });
     }

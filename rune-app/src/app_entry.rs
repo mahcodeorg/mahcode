@@ -182,6 +182,7 @@ pub fn run() {
 
     let (send, _unused_rx) = mpsc::channel();
     let mut state = State::new(source.name(), send);
+    state.headless = headless;
     let open_pairing =
         !headless && should_open_pairing_on_start(cfg!(target_os = "android"), &servers);
     state.servers = servers;

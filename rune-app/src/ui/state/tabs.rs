@@ -179,6 +179,7 @@ impl State {
             self.ask(super::Request::Branch {
                 session_id: session_id.to_owned(),
             });
+            self.fetch_session_permission(session_id);
             self.read_chat(session_id);
             self.load_processes(session_id);
         }

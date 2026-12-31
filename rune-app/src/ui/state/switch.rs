@@ -192,7 +192,7 @@ impl State {
                 Some(server),
                 self.generation,
                 crate::connection::StartOptions {
-                    headless: rune::is_headless(),
+                    headless: self.headless || rune::is_headless(),
                     reconnect: stay,
                     ..crate::connection::StartOptions::default()
                 },
@@ -270,6 +270,10 @@ impl State {
         self.draft = TextEdit::default();
         self.composer_focused = false;
         self.composer_menu.reset_for_server();
+        self.permission_picker = super::super::permission_picker::PermissionPickerState::default();
+        self.session_permissions.clear();
+        self.permission_pending.clear();
+        self.permission_seq = 0;
         self.drafts.clear();
         self.outbox = Outbox::default();
         self.new_sessions.reset();

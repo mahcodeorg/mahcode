@@ -200,6 +200,7 @@ impl State {
     pub fn overlay_open(&self) -> bool {
         self.app_settings.open
             || self.picker.open
+            || self.permission_picker.open
             || self.viewer.is_some()
             || self.process_log.is_some()
             || self.sidebar.menu.is_some()

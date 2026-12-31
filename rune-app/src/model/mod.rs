@@ -41,6 +41,7 @@ pub mod model_label;
 pub mod onboarding;
 pub mod outbox;
 pub mod overview;
+pub mod permissions;
 pub mod picker;
 #[cfg(test)]
 mod picker_tests;
