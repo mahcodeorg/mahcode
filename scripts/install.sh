@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-# Install mahcode (server and desktop app) from GitHub Releases, start the
-# server in the background and open the app.
+# Install mahcode (the server; on macOS the desktop app too) from GitHub
+# Releases, start the server in the background and open the app.
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh
@@ -12,7 +12,7 @@ set -eu
 #   MAHCODE_INSTALL_DIR  Destination directory for the binary; default: $HOME/.local/bin
 #   MAHCODE_NO_SERVICE   1: only install the binary
 #   MAHCODE_NO_APP       1: no desktop app, server only
-#   MAHCODE_NO_OPEN      1: open neither the app nor the browser
+#   MAHCODE_NO_OPEN      1: do not open the app
 #   PORT                 Port of a new installation; default: 4040
 #
 # An installation that this script did not make (built from source, another
@@ -223,36 +223,21 @@ recorded_app() {
     printf '%s\n' "$path"
 }
 
-# A desktop app installed some other way (TestFlight, built from source).
+# A desktop app installed some other way (TestFlight, the DMG).
 other_app() {
     ours="$(recorded_app || true)"
-    if [ "$OS" = "Darwin" ]; then
-        for candidate in /Applications/mahcode.app "$HOME/Applications/mahcode.app"; do
-            [ -d "$candidate" ] || continue
-            case "$ours" in "$candidate"/*) continue ;; esac
-            printf '%s\n' "$candidate"
-            return 0
-        done
-    else
-        for candidate in "$INSTALL_DIR/mahcode-gui" "$HOME/.local/bin/mahcode-gui" \
-            "$HOME/.cargo/bin/mahcode-gui" "$(command -v mahcode-gui 2>/dev/null || true)"; do
-            case "$candidate" in /*) ;; *) continue ;; esac
-            [ -x "$candidate" ] || continue
-            [ -n "$ours" ] && [ "$(canonical "$candidate")" = "$(canonical "$ours")" ] && continue
-            printf '%s\n' "$candidate"
-            return 0
-        done
-    fi
+    for candidate in /Applications/mahcode.app "$HOME/Applications/mahcode.app"; do
+        [ -d "$candidate" ] || continue
+        case "$ours" in "$candidate"/*) continue ;; esac
+        printf '%s\n' "$candidate"
+        return 0
+    done
 }
 
 # How an app that someone else installed gets updated.
 other_app_update() {
-    if [ "$OS" = "Darwin" ]; then
-        say "Update it the way you installed it: TestFlight, or the newest DMG from"
-        say "https://github.com/$REPO/releases/latest (added some time after each release)."
-    else
-        say "Update it the way you installed it (from source: ./scripts/linux-app.sh --install)."
-    fi
+    say "Update it the way you installed it: TestFlight, or the newest DMG from"
+    say "https://github.com/$REPO/releases/latest (added some time after each release)."
 }
 
 # Decide whether this run installs the app, before anything is downloaded.
@@ -261,6 +246,12 @@ plan_app() {
     WANT_APP=0
     APP_OPEN=""
     APP_NOTE=""
+    if [ "$OS" != "Darwin" ]; then
+        old="$(recorded_app || true)"
+        [ -z "$old" ] ||
+            APP_NOTE="The old desktop app at $old no longer works with this server; you can remove it."
+        return 0
+    fi
     [ "${MAHCODE_NO_SERVICE:-0}" != "1" ] || return 0
     [ "${MAHCODE_NO_APP:-0}" != "1" ] || return 0
     [ -z "$FOREIGN" ] || return 0
@@ -272,26 +263,7 @@ plan_app() {
 $(other_app_update)"
         return 0
     fi
-    if [ "$OS" = "Linux" ] && ! has_desktop; then
-        APP_NOTE="No desktop session here, so the desktop app was not installed."
-        return 0
-    fi
     WANT_APP=1
-}
-
-# The command that installs WebKitGTK 4.1 on this distribution. Never run here.
-webkit_hint() {
-    ids=""
-    if [ -r /etc/os-release ]; then
-        ids="$(sed -n 's/^ID=//p;s/^ID_LIKE=//p' /etc/os-release | tr -d "\"'" | tr '\n' ' ')"
-    fi
-    case " $ids " in
-        *" debian "* | *" ubuntu "*) say "sudo apt install libwebkit2gtk-4.1-0" ;;
-        *" fedora "* | *" rhel "*) say "sudo dnf install webkit2gtk4.1" ;;
-        *" arch "*) say "sudo pacman -S webkit2gtk-4.1" ;;
-        *suse*) say "sudo zypper install libwebkit2gtk-4_1-0" ;;
-        *) say "install the WebKitGTK 4.1 package of your distribution" ;;
-    esac
 }
 
 listed_sha() {
@@ -312,36 +284,17 @@ fetch_verified() {
 fetch_app() {
     APP_SRC=""
     [ "$WANT_APP" = "1" ] || return 0
-    if [ "$OS" = "Darwin" ]; then
-        app_asset="mahcode-app-${VER}-${TARGET}.zip"
-    else
-        app_asset="mahcode-gui-${VER}-${TARGET}.tar.gz"
-    fi
+    app_asset="mahcode-app-${VER}-${TARGET}.zip"
     if [ -z "$(listed_sha "$app_asset")" ]; then
-        APP_NOTE="Release ${TAG} has no desktop app; mahcode opens in your browser."
+        APP_NOTE="Release ${TAG} has no desktop app."
         return 0
     fi
     fetch_verified "$app_asset"
     mkdir "$WORK/app"
-    if [ "$OS" = "Darwin" ]; then
-        ditto -x -k "$WORK/$app_asset" "$WORK/app"
-        codesign --verify --strict "$WORK/app/mahcode.app" ||
-            die "the downloaded app failed its signature check"
-        APP_SRC="$WORK/app/mahcode.app"
-        return 0
-    fi
-    tar -xzf "$WORK/$app_asset" -C "$WORK/app"
-    gui="$WORK/app/mahcode-gui-${VER}-${TARGET}/mahcode-gui"
-    [ -f "$gui" ] || die "app not found in ${app_asset}"
-    if "$gui" --version >/dev/null 2>&1; then
-        APP_SRC="${gui%/*}"
-    elif ldd "$gui" 2>/dev/null | grep -q 'lib\(webkit2gtk\|javascriptcoregtk\|gtk-3\|soup\).*not found'; then
-        APP_NOTE="The desktop app needs WebKitGTK 4.1, which is missing, so mahcode opens in your browser.
-To add the app, install it and run this installer again:
-  $(webkit_hint)"
-    else
-        APP_NOTE="The desktop app does not run on this system, so mahcode opens in your browser."
-    fi
+    ditto -x -k "$WORK/$app_asset" "$WORK/app"
+    codesign --verify --strict "$WORK/app/mahcode.app" ||
+        die "the downloaded app failed its signature check"
+    APP_SRC="$WORK/app/mahcode.app"
 }
 
 download_and_install() {
@@ -386,60 +339,32 @@ download_and_install() {
     say "==> Installed ${VERSION_LINE} to ${BIN}"
 }
 
-desktop_escape_exec() {
-    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/`/\\`/g' -e 's/\$/\\$/g' -e 's/%/%%/g'
-}
-
 install_app() {
     [ -n "$APP_SRC" ] || return 0
-    if [ "$OS" = "Darwin" ]; then
-        apps="/Applications"
-        previous="$(recorded_app || true)"
-        if [ -n "$previous" ]; then
-            apps="${previous%/mahcode.app/*}"
-        elif [ ! -w "$apps" ]; then
-            apps="$HOME/Applications"
-        fi
-        mkdir -p "$apps"
-        APP_OPEN="$apps/mahcode.app"
-        rm -rf "$apps/.mahcode.app.new" "$apps/.mahcode.app.old"
-        ditto "$APP_SRC" "$apps/.mahcode.app.new"
-        if [ -d "$APP_OPEN" ]; then
-            mv "$APP_OPEN" "$apps/.mahcode.app.old"
-            if ! mv "$apps/.mahcode.app.new" "$APP_OPEN"; then
-                mv "$apps/.mahcode.app.old" "$APP_OPEN" 2>/dev/null || true
-                die "failed to move updated app into place at $APP_OPEN"
-            fi
-        else
-            mv "$apps/.mahcode.app.new" "$APP_OPEN"
-        fi
-        rm -rf "$apps/.mahcode.app.old"
-        app_exe="$APP_OPEN/Contents/MacOS/mahcode"
-    else
-        data="${XDG_DATA_HOME:-$HOME/.local/share}"
-        APP_OPEN="$INSTALL_DIR/mahcode-gui"
-        app_exe="$APP_OPEN"
-        cp "$APP_SRC/mahcode-gui" "$INSTALL_DIR/.mahcode-gui.new.$$"
-        chmod 0755 "$INSTALL_DIR/.mahcode-gui.new.$$"
-        mv -f "$INSTALL_DIR/.mahcode-gui.new.$$" "$APP_OPEN"
-        mkdir -p "$data/applications" "$data/icons/hicolor/256x256/apps"
-        cp "$APP_SRC/mahcode.png" "$data/icons/hicolor/256x256/apps/mahcode.png"
-        {
-            say "[Desktop Entry]"
-            say "Version=1.0"
-            say "Name=Mahcode"
-            say "Comment=mahcode desktop client (WebKitGTK)"
-            say "Exec=\"$(desktop_escape_exec "$APP_OPEN")\""
-            say "Terminal=false"
-            say "Type=Application"
-            say "Icon=mahcode"
-            say "StartupNotify=true"
-            say "StartupWMClass=dev.mahcode.app"
-        } >"$data/applications/Mahcode.desktop"
-        if command -v update-desktop-database >/dev/null 2>&1; then
-            update-desktop-database "$data/applications" >/dev/null 2>&1 || true
-        fi
+    apps="/Applications"
+    previous="$(recorded_app || true)"
+    if [ -n "$previous" ]; then
+        apps="${previous%/mahcode.app/*}"
+    elif [ ! -w "$apps" ]; then
+        apps="$HOME/Applications"
     fi
+    mkdir -p "$apps"
+    APP_OPEN="$apps/mahcode.app"
+    rm -rf "$apps/.mahcode.app.new" "$apps/.mahcode.app.old"
+    ditto "$APP_SRC" "$apps/.mahcode.app.new"
+    if [ -d "$APP_OPEN" ]; then
+        mv "$APP_OPEN" "$apps/.mahcode.app.old"
+        if ! mv "$apps/.mahcode.app.new" "$APP_OPEN"; then
+            mv "$apps/.mahcode.app.old" "$APP_OPEN" 2>/dev/null || true
+            die "failed to move updated app into place at $APP_OPEN"
+        fi
+    else
+        mv "$apps/.mahcode.app.new" "$APP_OPEN"
+    fi
+    rm -rf "$apps/.mahcode.app.old"
+    # Releases up to 1.12 named the program `mahcode`.
+    app_exe="$APP_OPEN/Contents/MacOS/mahcode-app"
+    [ -f "$app_exe" ] || app_exe="$APP_OPEN/Contents/MacOS/mahcode"
     mkdir -p "${APP_MARK%/*}"
     printf 'path=%s\nsha256=%s\nversion=%s\n' "$app_exe" "$(sha256_of "$app_exe")" "$VER" >"$APP_MARK"
     say "==> Installed the desktop app to ${APP_OPEN}"
@@ -469,27 +394,14 @@ app_finds_server() {
     [ "$OS" != "Darwin" ] || [ "$URL" = "http://127.0.0.1:4040" ]
 }
 
-# The desktop app when there is one, else the browser. Only called once the
-# server has answered its health check.
+# Open the desktop app. Only called once the server has answered its health
+# check.
 open_ui() {
     [ "${MAHCODE_NO_OPEN:-0}" = "1" ] && return 0
     has_desktop || return 0
     if [ -n "$APP_OPEN" ] && app_finds_server; then
-        if [ "$OS" = "Darwin" ]; then
-            open "$APP_OPEN" </dev/null >/dev/null 2>&1 || true
-        else
-            # The same address as printed above.
-            MAHCODE_URL="$URL" "$APP_OPEN" </dev/null >/dev/null 2>&1 &
-        fi
-        return 0
+        open "$APP_OPEN" </dev/null >/dev/null 2>&1 || true
     fi
-    if [ "$OS" = "Darwin" ]; then
-        opener="open"
-    else
-        opener="xdg-open"
-    fi
-    command -v "$opener" >/dev/null 2>&1 || return 0
-    "$opener" "$URL" </dev/null >/dev/null 2>&1 &
 }
 
 app_address_hint() {
@@ -539,14 +451,14 @@ start_by_hand() {
     say "mahcode is installed, but not running in the background: $1"
     say "Start it by hand:"
     say "  $serve"
-    say "Then open $URL"
+    say "It then answers at $URL"
 }
 
 running_summary() {
     say ""
     say "mahcode is running in the background and starts again when you log in."
     say ""
-    say "  Open:    $URL"
+    say "  Server:  $URL"
     [ -z "$APP_OPEN" ] || say "  App:     $APP_OPEN"
     say "  Stop:    $CMD server stop"
     say "  Update:  $(update_hint)"
@@ -591,7 +503,7 @@ existing_service() {
         *)
             say "It is not running. Start it with:"
             say "  $restart"
-            say "Then open $URL"
+            say "It then answers at $URL"
             ;;
     esac
 }
@@ -631,7 +543,7 @@ setup_service() {
             say "Port $PORT_NOW is already used by another program, so mahcode was not started."
             say "Free the port and run the installer again, or pick another port:"
             say "  PORT=4050 $CMD server install && $CMD server start"
-            say "Then open http://127.0.0.1:4050"
+            say "It then answers at http://127.0.0.1:4050"
             return 0
             ;;
     esac

@@ -121,7 +121,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
 [dry-run] would run: cargo test --workspace
 [dry-run] would run: cargo clippy --workspace -- -D warnings
 [dry-run] would run: ./scripts/check-naming.sh
-[dry-run] would stage version files: VERSION BUILD_NUMBER Cargo.toml Cargo.lock crates/*/Cargo.toml frontend/package.json frontend/package-lock.json website/package.json website/package-lock.json frontend/android/app/build.gradle frontend/ios/App/App.xcodeproj/project.pbxproj linux/Cargo.toml linux/Cargo.lock rune-app/Cargo.toml rune-app/Cargo.lock rune-app/AndroidManifest.xml
+[dry-run] would stage version files: VERSION BUILD_NUMBER Cargo.toml Cargo.lock crates/*/Cargo.toml website/package.json website/package-lock.json rune-app/Cargo.toml rune-app/Cargo.lock rune-app/AndroidManifest.xml
 [dry-run] would run: git commit -m "chore(release): ${TAG} (build ${NEW_BUILD})"
 [dry-run] would run: git tag -a "${TAG}" -m "Release ${TAG} (build ${NEW_BUILD})"
 [dry-run] would run: git push origin main "${TAG}"
@@ -145,14 +145,8 @@ git add \
     Cargo.toml \
     Cargo.lock \
     crates/*/Cargo.toml \
-    frontend/package.json \
-    frontend/package-lock.json \
     website/package.json \
     website/package-lock.json \
-    frontend/android/app/build.gradle \
-    frontend/ios/App/App.xcodeproj/project.pbxproj \
-    linux/Cargo.toml \
-    linux/Cargo.lock \
     rune-app/Cargo.toml \
     rune-app/Cargo.lock \
     rune-app/AndroidManifest.xml

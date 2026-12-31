@@ -1,14 +1,3 @@
-# Web UI build stage: produces frontend/dist, which the daemon embeds
-FROM node:22-alpine AS frontend
-
-WORKDIR /frontend
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
-COPY frontend ./
-# The list of 3D characters (the models themselves are downloaded on demand).
-COPY assets/avatars-3d/catalog.json /assets/avatars-3d/catalog.json
-RUN npm run build
-
 # Build stage using official Rust on Debian Bookworm for glibc compatibility with DonSeTch
 FROM rust:1-bookworm AS builder
 
@@ -22,13 +11,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /workspace
 
-# Copy dependency manifests, project code, and the Web UI bundle to embed
+# Copy dependency manifests and project code
 COPY Cargo.toml Cargo.lock ./
 # Build flags for the speech engine.
 COPY .cargo ./.cargo
 COPY crates ./crates
+# The list of 3D characters (the models themselves are downloaded on demand).
 COPY assets/avatars-3d/catalog.json ./assets/avatars-3d/catalog.json
-COPY --from=frontend /frontend/dist ./frontend/dist
 
 # Build optimized release binary
 RUN cargo build --release --bin mahcode

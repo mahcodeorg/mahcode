@@ -15,13 +15,8 @@ BUILD_FILE="$PROJECT_ROOT/BUILD_NUMBER"
 
 CARGO_TOML="$PROJECT_ROOT/Cargo.toml"
 CARGO_LOCK="$PROJECT_ROOT/Cargo.lock"
-LINUX_CARGO_TOML="$PROJECT_ROOT/linux/Cargo.toml"
-FRONTEND_PKG="$PROJECT_ROOT/frontend/package.json"
-FRONTEND_LOCK="$PROJECT_ROOT/frontend/package-lock.json"
 WEBSITE_PKG="$PROJECT_ROOT/website/package.json"
 WEBSITE_LOCK="$PROJECT_ROOT/website/package-lock.json"
-ANDROID_GRADLE="$PROJECT_ROOT/frontend/android/app/build.gradle"
-IOS_PBXPROJ="$PROJECT_ROOT/frontend/ios/App/App.xcodeproj/project.pbxproj"
 RUNE_APP_CARGO_TOML="$PROJECT_ROOT/rune-app/Cargo.toml"
 RUNE_APP_CARGO_LOCK="$PROJECT_ROOT/rune-app/Cargo.lock"
 RUNE_APP_MANIFEST="$PROJECT_ROOT/rune-app/AndroidManifest.xml"
@@ -83,20 +78,6 @@ sync_cargo_toml() {
     ' "$CARGO_TOML" | rewrite_file "$CARGO_TOML"
 }
 
-sync_linux_cargo_toml() {
-    local ver="$1"
-    [[ -f "$LINUX_CARGO_TOML" ]] || return 0
-    awk -v ver="$ver" '
-        /^\[package\]/ { in_pkg=1; print; next }
-        /^\[/ { in_pkg=0; print; next }
-        in_pkg && /^version[[:space:]]*=/ {
-            print "version = \"" ver "\""
-            next
-        }
-        { print }
-    ' "$LINUX_CARGO_TOML" | rewrite_file "$LINUX_CARGO_TOML"
-}
-
 sync_package_json() {
     local file="$1"
     local ver="$2"
@@ -124,34 +105,6 @@ sync_package_lock() {
         }
         { print }
     ' "$file" | rewrite_file "$file"
-}
-
-sync_android_gradle() {
-    local ver="$1"
-    local build="$2"
-    awk -v ver="$ver" -v build="$build" '
-        /^[[:space:]]*versionCode[[:space:]]+[0-9]+/ {
-            sub(/versionCode[[:space:]]+[0-9]+/, "versionCode " build)
-        }
-        /^[[:space:]]*versionName[[:space:]]+"[^"]*"/ {
-            sub(/versionName[[:space:]]+"[^"]*"/, "versionName \"" ver "\"")
-        }
-        { print }
-    ' "$ANDROID_GRADLE" | rewrite_file "$ANDROID_GRADLE"
-}
-
-sync_ios_pbxproj() {
-    local ver="$1"
-    local build="$2"
-    awk -v ver="$ver" -v build="$build" '
-        /MARKETING_VERSION = [^;]+;/ {
-            gsub(/MARKETING_VERSION = [^;]+;/, "MARKETING_VERSION = " ver ";")
-        }
-        /CURRENT_PROJECT_VERSION = [^;]+;/ {
-            gsub(/CURRENT_PROJECT_VERSION = [^;]+;/, "CURRENT_PROJECT_VERSION = " build ";")
-        }
-        { print }
-    ' "$IOS_PBXPROJ" | rewrite_file "$IOS_PBXPROJ"
 }
 
 # The native app has its own workspace. Its lock file is edited here: `cargo metadata` would
@@ -187,20 +140,12 @@ cmd_sync() {
     build="$(read_build)"
 
     sync_cargo_toml "$ver"
-    sync_linux_cargo_toml "$ver"
-    sync_package_json "$FRONTEND_PKG" "$ver"
-    sync_package_lock "$FRONTEND_LOCK" "$ver"
     sync_package_json "$WEBSITE_PKG" "$ver"
     sync_package_lock "$WEBSITE_LOCK" "$ver"
-    sync_android_gradle "$ver" "$build"
-    sync_ios_pbxproj "$ver" "$build"
     sync_rune_app "$ver" "$build"
 
     if command -v cargo >/dev/null 2>&1; then
         (cd "$PROJECT_ROOT" && cargo metadata --format-version 1 >/dev/null)
-        if [[ -f "$LINUX_CARGO_TOML" ]]; then
-            (cd "$PROJECT_ROOT/linux" && cargo metadata --format-version 1 >/dev/null)
-        fi
     fi
 
     echo "Synced version $ver (build $build)"
@@ -235,25 +180,6 @@ check_cargo_toml() {
         fi
     done
     return "$bad"
-}
-
-check_linux_cargo_toml() {
-    local ver="$1"
-    [[ -f "$LINUX_CARGO_TOML" ]] || return 0
-    local lv
-    lv="$(awk '
-        /^\[package\]/ { in_pkg=1; next }
-        /^\[/ { in_pkg=0; next }
-        in_pkg && /^version[[:space:]]*=/ {
-            gsub(/.*=[[:space:]]*"|".*/, "")
-            print
-            exit
-        }
-    ' "$LINUX_CARGO_TOML")"
-    if [[ "$lv" != "$ver" ]]; then
-        echo "OUT OF SYNC: linux/Cargo.toml version is '$lv' (expected '$ver')" >&2
-        return 1
-    fi
 }
 
 check_cargo_lock() {
@@ -313,51 +239,6 @@ check_package_lock() {
     return "$bad"
 }
 
-check_android_gradle() {
-    local ver="$1"
-    local build="$2"
-    local bad=0
-    local actual_code actual_name
-    actual_code="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]+([0-9]+).*/\1/p' "$ANDROID_GRADLE" | head -n 1)"
-    actual_name="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]+"([^"]*)".*/\1/p' "$ANDROID_GRADLE" | head -n 1)"
-    if [[ "$actual_code" != "$build" ]]; then
-        echo "OUT OF SYNC: frontend/android/app/build.gradle versionCode is '$actual_code' (expected '$build')" >&2
-        bad=1
-    fi
-    if [[ "$actual_name" != "$ver" ]]; then
-        echo "OUT OF SYNC: frontend/android/app/build.gradle versionName is '$actual_name' (expected '$ver')" >&2
-        bad=1
-    fi
-
-    return "$bad"
-}
-
-check_ios_pbxproj() {
-    local ver="$1"
-    local build="$2"
-    local bad=0
-    local line
-    while IFS= read -r line; do
-        local val
-        val="$(printf '%s' "$line" | sed -E 's/.*MARKETING_VERSION = ([^;]+);.*/\1/' | tr -d '[:space:]')"
-        if [[ "$val" != "$ver" ]]; then
-            echo "OUT OF SYNC: project.pbxproj MARKETING_VERSION is '$val' (expected '$ver')" >&2
-            bad=1
-        fi
-    done < <(grep 'MARKETING_VERSION =' "$IOS_PBXPROJ")
-
-    while IFS= read -r line; do
-        local val
-        val="$(printf '%s' "$line" | sed -E 's/.*CURRENT_PROJECT_VERSION = ([^;]+);.*/\1/' | tr -d '[:space:]')"
-        if [[ "$val" != "$build" ]]; then
-            echo "OUT OF SYNC: project.pbxproj CURRENT_PROJECT_VERSION is '$val' (expected '$build')" >&2
-            bad=1
-        fi
-    done < <(grep 'CURRENT_PROJECT_VERSION =' "$IOS_PBXPROJ")
-
-    return "$bad"
-}
-
 check_rune_app() {
     local ver="$1"
     local build="$2"
@@ -405,14 +286,9 @@ cmd_check() {
     build="$(read_build)"
 
     check_cargo_toml "$ver" || failed=1
-    check_linux_cargo_toml "$ver" || failed=1
     check_cargo_lock "$ver" || failed=1
-    check_package_json "$FRONTEND_PKG" "$ver" || failed=1
-    check_package_lock "$FRONTEND_LOCK" "$ver" || failed=1
     check_package_json "$WEBSITE_PKG" "$ver" || failed=1
     check_package_lock "$WEBSITE_LOCK" "$ver" || failed=1
-    check_android_gradle "$ver" "$build" || failed=1
-    check_ios_pbxproj "$ver" "$build" || failed=1
     check_rune_app "$ver" "$build" || failed=1
 
     if [[ "$failed" -ne 0 ]]; then

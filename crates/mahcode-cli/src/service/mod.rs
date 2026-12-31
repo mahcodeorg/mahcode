@@ -154,7 +154,7 @@ impl ServicePaths {
             self.home.join("Applications/mahcode.app").join(icon),
         ];
         if let Some(cwd) = cwd {
-            out.push(cwd.join("rune-app/target/rune-app/macos/mahcode.app").join(icon));
+            out.push(cwd.join("target/rune-app/macos/mahcode.app").join(icon));
         }
         out
     }
