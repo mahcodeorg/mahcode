@@ -100,15 +100,11 @@ pub fn project_card<M>(
     let mut inner = col()
         .w_full()
         .min_w(0.0)
-        .px(space::HAIR)
+        .px(space::HAIR + space::XS)
         .pb(space::S)
         .gap(space::HAIR)
-        .child(
-            el().w_full()
-                .h(1.0)
-                .mb(space::XS)
-                .fill(theme.sidebar_card_border),
-        )
+        // The web has no rule under the header; the room it took stays.
+        .child(el().w_full().h(1.0 + space::XS))
         .child(body);
     if !open {
         inner = inner.inert();

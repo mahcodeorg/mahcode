@@ -8,8 +8,7 @@ use super::super::State;
 use super::super::kit::{self, MenuAnchor, icons, radius};
 use super::rows::{Ctx, ring_state, workspace_opener, worktree_row_el};
 use super::space_menu::Target;
-use crate::model::sidebar::tree::{SidebarGroup, WorkspaceNode};
-use crate::model::sidebar::types::WorkspaceKind;
+use crate::model::sidebar::tree::{SidebarGroup, WorkspaceNode, inline_workspace};
 
 /// Whether the buttons of `id` show.
 fn shown(s: &State, id: &str, touch: bool) -> bool {
@@ -152,14 +151,15 @@ pub(super) struct HeaderTools {
 
 pub(super) fn header_tools(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> Option<HeaderTools> {
     let project = group.project.as_ref()?;
-    let primary = group
-        .workspaces
-        .iter()
-        .find(|n| n.workspace.kind == WorkspaceKind::Primary);
+    // The checkout the header absorbs: with several workspaces each has its own line instead.
+    let primary = inline_workspace(group);
     let visible = shown(s, &project.id, cx.touch)
         || primary.is_some_and(|n| shown(s, &n.workspace.id, false));
     let buttons = visible.then(|| {
-        let mut buttons = row().gap(2.0).shrink_by(0.0);
+        let mut buttons = row()
+            .key(format!("{}-tools", project.id))
+            .gap(2.0)
+            .shrink_by(0.0);
         if let Some(node) = primary {
             let id = node.workspace.id.clone();
             buttons = buttons.child(button(

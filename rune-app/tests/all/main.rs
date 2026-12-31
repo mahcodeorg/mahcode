@@ -139,6 +139,8 @@ mod preferences_telegram;
 mod processes_model;
 #[path = "../processes_ui.rs"]
 mod processes_ui;
+#[path = "../project_list.rs"]
+mod project_list;
 #[path = "../prompts.rs"]
 mod prompts;
 #[path = "../prompts_review.rs"]

@@ -29,13 +29,39 @@ fn active_workspace<'a>(s: &'a State, cx: &'a Ctx<'_>) -> Option<&'a str> {
 
 pub(super) fn fill(s: &State, group: &SidebarGroup, cx: &Ctx<'_>, body: El) -> El {
     let active = active_workspace(s, cx);
-    let cards = col().w_full().min_w(0.0).gap(BETWEEN).children(
-        group
-            .workspaces
-            .iter()
-            .map(|node| card(s, node, cx, active)),
-    );
+    let cards = col()
+        .key(format!("flat-list-{}", group.key))
+        .w_full()
+        .min_w(0.0)
+        .gap(BETWEEN)
+        .children(
+            group
+                .workspaces
+                .iter()
+                .map(|node| card(s, node, cx, active)),
+        );
     body.child(cards)
+}
+
+/// The one checkout a project header absorbs: no line of its own, its sessions straight away
+/// and its worktrees under them (`variant="inline"`).
+pub(super) fn fill_inline(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>, body: El) -> El {
+    let mut body = body.children(session_list(s, node, cx));
+    if !node.children.is_empty() {
+        body = body.child(children(s, node, cx, 0.0));
+    }
+    body
+}
+
+fn children(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>, indent: f32) -> El {
+    col()
+        .key(format!("flat-worktrees-{}", node.workspace.id))
+        .w_full()
+        .min_w(0.0)
+        .pl(indent)
+        .pt(space::XS)
+        .gap(space::HAIR)
+        .children(node.children.iter().map(|c| space_rows::worktree(s, c, cx)))
 }
 
 fn card(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>, active: Option<&str>) -> El {
@@ -45,10 +71,15 @@ fn card(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>, active: Option<&str>) -> 
     if sessions.is_empty() && node.children.is_empty() {
         return line;
     }
-    let mut out = col().w_full().min_w(0.0).child(line);
+    let mut out = col()
+        .key(format!("flat-{}", node.workspace.id))
+        .w_full()
+        .min_w(0.0)
+        .child(line);
     if !sessions.is_empty() {
         out = out.child(
             col()
+                .key(format!("flat-sessions-{}", node.workspace.id))
                 .w_full()
                 .min_w(0.0)
                 .pl(SESSIONS_IN)
@@ -58,15 +89,7 @@ fn card(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>, active: Option<&str>) -> 
         );
     }
     if !node.children.is_empty() {
-        out = out.child(
-            col()
-                .w_full()
-                .min_w(0.0)
-                .pl(CHILDREN_IN)
-                .pt(space::XS)
-                .gap(space::HAIR)
-                .children(node.children.iter().map(|c| space_rows::worktree(s, c, cx))),
-        );
+        out = out.child(children(s, node, cx, CHILDREN_IN));
     }
     out
 }

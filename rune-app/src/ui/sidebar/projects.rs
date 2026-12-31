@@ -17,7 +17,6 @@ use crate::model::sidebar::tree::{
     DEFAULT_VISIBLE_SESSIONS, SidebarGroup, WorkspaceNode, bots_collapsed_key, build_sidebar_tree,
     expanded_key, inline_workspace, partition_bots, pinned_first, split_visible,
 };
-use crate::model::sidebar::types::WorkspaceKind;
 use crate::model::types::Bot;
 
 pub fn ordered_session_ids(s: &State, groups: &[SidebarGroup]) -> Rc<[String]> {
@@ -223,13 +222,6 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
             body = bots_block(s, body, &project.id, &group.label, bots, cx);
         }
 
-        // The project's own checkout lists its sessions; every other workspace gets a row.
-        let (primary, others): (Vec<&WorkspaceNode>, Vec<&WorkspaceNode>) = group
-            .workspaces
-            .iter()
-            .partition(|n| n.workspace.kind == WorkspaceKind::Primary);
-        let others_empty =
-            others.is_empty() && group.workspaces.iter().all(|n| n.children.is_empty());
         if let Some(project) = &group.project {
             let id = project.id.clone();
             let add = kit::add_button(
@@ -241,30 +233,12 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
             let heading = kit::section_heading(theme, "Sessions");
             body = body.child(kit::heading_with_add(heading, add));
         }
-        if primary.iter().any(|n| !n.sessions.is_empty()) {
-            for node in &primary {
-                body = body.children(session_list(s, node, cx));
-            }
-        }
-        let nested = group.workspaces.iter().flat_map(|n| n.children.iter());
-        if !others.is_empty() || nested.clone().next().is_some() {
-            body = body.child(kit::section_heading(theme, "Worktrees"));
-            for node in others {
-                body = body.child(space_rows::worktree(s, node, cx));
-                let sessions = session_list(s, node, cx);
-                if !sessions.is_empty() {
-                    body = body.child(kit::indented(sessions));
-                }
-                for child in &node.children {
-                    body = body.child(kit::indented([space_rows::worktree(s, child, cx)]));
-                }
-            }
-            for node in &primary {
-                for child in &node.children {
-                    body = body.child(space_rows::worktree(s, child, cx));
-                }
-            }
-        }
+        // One checkout absorbed by the header lists its sessions straight under the heading;
+        // otherwise every workspace has its own line, as in a status list.
+        body = match inline {
+            Some(node) => flat_list::fill_inline(s, node, cx, body),
+            None => flat_list::fill(s, group, cx, body),
+        };
 
         for sub in &group.children {
             body = body.child(project_card_el(s, sub, cx));
@@ -272,7 +246,7 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
 
         if group.children.is_empty()
             && count == 0
-            && others_empty
+            && (inline.is_some() || group.workspaces.is_empty())
             && !group
                 .project
                 .as_ref()
