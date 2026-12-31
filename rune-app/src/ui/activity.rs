@@ -10,10 +10,12 @@ use crate::model::activity::{
 };
 use crate::model::types::Bot;
 
-/// Above the line, inside `chat::TAIL`: the web app's 20 px, less on a phone when the line is a
-/// 32 px button, so that its text stands in the same place.
-const LINE_TOP: f32 = 20.0;
-const BUTTON_TOP: f32 = 14.0;
+/// Above the line, inside the chat tail: close to the message above, and less on a phone when the
+/// line is a 32 px button, so that its text stands in the same place.
+const LINE_TOP: f32 = 10.0;
+const BUTTON_TOP: f32 = 6.0;
+/// Below the line, inside the chat tail: keeps it clear of the composer border and its focus glow.
+const LINE_BOTTOM: f32 = 14.0;
 /// How long "Working" waits for a status that may never come.
 const AWAIT_SECS: f64 = 5.0;
 const AWAIT_WAKE: WakeKey = WakeKey::new(0x6177_6169_7473_u64);
@@ -137,13 +139,14 @@ pub(super) fn view(
         ids,
     );
     let button = narrow && (expandable || act.kind == ActivityKind::Compacting);
-    let mut block = chat::column(narrow).child(line.pt(if button { BUTTON_TOP } else { LINE_TOP }));
+    let line_top = if button { BUTTON_TOP } else { LINE_TOP };
+    let mut block = chat::column(narrow)
+        .pb(if details_open { space::M } else { LINE_BOTTOM })
+        .child(line.pt(line_top));
     if details_open {
-        block = block
-            .child(details_drawer(
-                s, chat, session, theme, act.kind, narrow, now_ms,
-            ))
-            .pb(space::M);
+        block = block.child(details_drawer(
+            s, chat, session, theme, act.kind, narrow, now_ms,
+        ));
     }
     Some(row().w_full().justify_center().child(block))
 }

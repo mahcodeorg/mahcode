@@ -51,7 +51,7 @@ fn composers(g: &Gallery, theme: &Theme) -> Vec<El> {
             kit::Field {
                 key,
                 value,
-                placeholder: "Message Ada",
+                placeholder: "Ask Mahcode",
                 edit,
                 submit: |_, _| {},
                 changed: |_, _| {},

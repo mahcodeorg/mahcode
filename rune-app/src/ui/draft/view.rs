@@ -50,7 +50,7 @@ fn message_box(s: &State, key: &str, theme: &Theme) -> El {
             placeholder: if offline {
                 "Waiting for connection…"
             } else {
-                "Ask anything"
+                "Ask Mahcode"
             },
             edit: State::draft_edit,
             submit: |s: &mut State, _| s.send_draft(),

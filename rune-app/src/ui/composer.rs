@@ -16,7 +16,6 @@ pub(super) const BOX: &str = "composer-box";
 /// Which chat the composer writes to.
 pub struct Target<'a> {
     pub session_id: &'a str,
-    pub name: &'a str,
     pub selected_model: Option<&'a str>,
     pub private: bool,
     pub personal: bool,
@@ -28,7 +27,6 @@ impl<'a> Target<'a> {
     pub fn from_bot(bot: &'a Bot) -> Self {
         Self {
             session_id: &bot.session_id,
-            name: &bot.name,
             selected_model: bot.selected_model.as_deref(),
             private: bot.private,
             personal: bot.personal(),
@@ -37,14 +35,9 @@ impl<'a> Target<'a> {
         }
     }
 
-    pub fn from_session(
-        session_id: &'a str,
-        session: Option<&'a Session>,
-        fallback_name: &'a str,
-    ) -> Self {
+    pub fn from_session(session_id: &'a str, session: Option<&'a Session>) -> Self {
         Self {
             session_id,
-            name: fallback_name,
             selected_model: session.and_then(|x| x.selected_model.as_deref()),
             private: session.is_some_and(|x| x.private),
             personal: false,
@@ -122,23 +115,26 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     let uploading = s.has_pending_send(target.session_id);
     let preparing = s.has_preparing_attachments(target.session_id);
     let locked = s.handoff_locked(target.session_id);
+    // The web's order (`SessionPane.tsx`): the hand off's lock before the lost connection.
     let placeholder = if locked {
-        "Handing off\u{2026} chat is locked until it finishes".to_owned()
+        "Handing off\u{2026} chat is locked until it finishes"
+    } else if s.lost {
+        "Waiting for connection…"
     } else if summarizing {
-        "Message sends after the summary".to_owned()
+        "Message sends after the summary"
     } else if compacting {
-        "Message sends after compaction".to_owned()
+        "Message sends after compaction"
     } else if running {
-        format!("Add to what {} is doing", target.name)
+        "Steer current run"
     } else {
-        format!("Message {}", target.name)
+        "Ask Mahcode"
     };
     let field = kit::field(
         theme,
         kit::Field {
             key: "draft",
             value: &s.draft,
-            placeholder: &placeholder,
+            placeholder,
             edit: |s: &mut State| &mut s.draft,
             submit: |s: &mut State, tx| s.send_and_follow(tx),
             changed: |s: &mut State, tx| {

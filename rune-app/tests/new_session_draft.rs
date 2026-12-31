@@ -178,3 +178,37 @@ fn no_request_and_no_command_names_the_draft() {
         assert!(!matches!(command, Command::Cancel { .. }), "{words}");
     }
 }
+
+#[test]
+fn a_draft_placeholder_says_ask_mahcode_and_waits_while_offline() {
+    fn placeholder(rt: &rune::Runtime<mahcode_app::ui::State>) -> String {
+        fn find(v: &serde_json::Value) -> Option<String> {
+            match v {
+                serde_json::Value::Object(map) => {
+                    if map.get("key").and_then(serde_json::Value::as_str)
+                        == Some("new-session-text")
+                    {
+                        return map
+                            .get("placeholder")
+                            .and_then(serde_json::Value::as_str)
+                            .map(|s| s.trim_start_matches('\u{2009}').to_owned());
+                    }
+                    map.values().find_map(find)
+                }
+                serde_json::Value::Array(items) => items.iter().find_map(find),
+                _ => None,
+            }
+        }
+        let tree: serde_json::Value =
+            serde_json::from_str(&rt.accessibility_json().to_string()).expect("valid a11y json");
+        find(&tree).expect("new-session-text placeholder")
+    }
+
+    let server = Server::start();
+    let mut w = draft(&server);
+    assert_eq!(placeholder(&w.rt), "Ask Mahcode");
+    w.update(|s| s.lost = true);
+    assert_eq!(placeholder(&w.rt), "Waiting for connection…");
+    w.update(|s| s.lost = false);
+    assert_eq!(placeholder(&w.rt), "Ask Mahcode");
+}

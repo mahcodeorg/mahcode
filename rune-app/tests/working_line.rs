@@ -1,5 +1,5 @@
-//! "Working" appears and goes without moving what is already on screen, also while the message
-//! that was just sent is still sliding in.
+//! "Working" appears and goes without moving a message that is already on screen, and the chat
+//! bottom stays tight when idle and gives the line room above and below when it is shown.
 
 use mahcode_app::model::wire::Event;
 use mahcode_app::ui::transcript::{bubble_key, entrance};
@@ -19,6 +19,66 @@ fn status(status: &str) -> Event {
 
 fn top(h: &Harness, key: &str) -> f32 {
     h.rect(key).unwrap_or_else(|| panic!("{key} is mounted")).0[1]
+}
+
+fn bottom(h: &Harness, key: &str) -> f32 {
+    let (r, _) = h.rect(key).unwrap_or_else(|| panic!("{key} is mounted"));
+    r[1] + r[3]
+}
+
+/// The height of the tail under the last row: the breathing room when idle, the activity line
+/// and its padding when a turn is running.
+fn tail_height(h: &Harness) -> f32 {
+    h.rect("tail")
+        .unwrap_or_else(|| panic!("tail is mounted"))
+        .0[3]
+}
+
+/// The gap between the activity line and the bottom of the chat viewport, where the composer sits.
+fn below_activity(h: &Harness) -> f32 {
+    bottom(h, CHAT) - bottom(h, "activity-line")
+}
+
+/// When idle the tail is only a small breathing margin, not a reserved activity slot.
+fn assert_tight_idle_tail(h: &Harness, title: &str) {
+    let tail = tail_height(h);
+    assert!(
+        tail <= 16.0,
+        "{title}: idle tail is {tail} px, want a tight margin"
+    );
+    let gap = bottom(h, CHAT) - bottom(h, "tail");
+    assert!(
+        gap.abs() <= 0.5,
+        "{title}: the tail stops {gap} px short of the composer edge"
+    );
+}
+
+/// When "Working" is shown it has comfortable room above the line and clear space below it.
+fn assert_balanced_activity(h: &Harness, title: &str) {
+    let below = below_activity(h);
+    assert!(
+        below >= 12.0,
+        "{title}: activity line hugs the composer, only {below} px below it"
+    );
+    let (tail, _) = h.rect("tail").expect("tail");
+    let (line, _) = h.rect("activity-line").expect("activity-line");
+    let tail_bottom = tail[1] + tail[3];
+    assert!(
+        (tail_bottom - bottom(h, CHAT)).abs() <= 0.5,
+        "{title}: tail stops short of the chat edge"
+    );
+    // Above: the line sits just under the last row, inside the tail's top padding.
+    let above = line[1] - tail[1];
+    assert!(
+        (4.0..=12.0).contains(&above),
+        "{title}: activity line is pushed {above} px below the last row"
+    );
+    // Below: it stays clear of the composer by the bottom padding.
+    let gap_below = tail_bottom - (line[1] + line[3]);
+    assert!(
+        (12.0..=16.0).contains(&gap_below),
+        "{title}: {gap_below} px between the activity line and the chat edge"
+    );
 }
 
 /// Sends with Enter, lets the daemon store the message and mark the bot running `after` frames
@@ -94,31 +154,59 @@ fn without_motion_working_does_not_move_the_message_at_all() {
     }
 }
 
+/// When the turn ends, "Working" goes and the chat bottom tightens back to the idle margin
+/// without pushing the last message under the composer edge or leaving it where the line was.
 #[test]
-fn the_end_of_a_turn_moves_nothing() {
+fn the_end_of_a_turn_tightens_the_tail_back() {
     for (size, at) in [(WIDE, "wide"), (PHONE, "phone")] {
         let mut h = Harness::new(&format!("working_end_{at}"), size, 40);
         h.type_text("Water the basil please.");
         let (key, _) = send(&mut h, 6);
         h.wait(0.5);
-        let (place, scroll) = (top(&h, &key), h.rt.scroll_offset_f64(CHAT));
+        assert_balanced_activity(&h, at);
+        let running_tail = tail_height(&h);
+        let place = top(&h, &key);
         h.live(status("idle"));
         h.wait(0.5);
         assert!(h.rect("activity-line").is_none(), "{at}: still working");
-        assert_eq!(h.rt.scroll_offset_f64(CHAT), scroll, "{at}");
-        assert!((top(&h, &key) - place).abs() < 0.05, "{at}");
+        assert!(
+            h.rt.state.chats["s1"].at_bottom,
+            "{at}: the chat stayed at its bottom"
+        );
+        assert_tight_idle_tail(&h, at);
+        let shrunk = running_tail - tail_height(&h);
+        assert!(shrunk >= 10.0, "{at}: the tail barely shrank ({shrunk} px)");
+        // The message comes down by the room the line gave back, and stays above the edge.
+        let moved = top(&h, &key) - place;
+        assert!(
+            (moved - shrunk).abs() < 0.5,
+            "{at}: the message moved {moved} px while the tail shrank {shrunk} px"
+        );
+        assert!(
+            bottom(&h, &key) <= bottom(&h, CHAT) + 0.5,
+            "{at}: the message went below the chat edge"
+        );
     }
 }
 
-/// A chat that is opened while its bot works shows the line at once.
+/// A chat that is opened while its bot works shows the line at once, with the last message
+/// lifted only by the tail's growth over the tight idle margin.
 #[test]
 fn a_bot_that_is_already_working_says_so_at_once() {
     let mut h = Harness::new("working_open", WIDE, 40);
+    assert_tight_idle_tail(&h, "idle");
+    let idle_tail = tail_height(&h);
     let before = top(&h, &bubble_key("m38"));
     h.live(status("running"));
     h.rt.frame(0.0);
     assert!(h.rect("activity-line").is_some());
-    assert!((top(&h, &bubble_key("m38")) - before).abs() < 0.05);
+    assert_balanced_activity(&h, "running");
+    let grew = (tail_height(&h) - idle_tail).max(0.0);
+    let moved = before - top(&h, &bubble_key("m38"));
+    assert!(
+        (moved - grew).abs() < 0.05,
+        "the message moved {moved} px when the tail grew by {grew} px"
+    );
 }
 
 fn added(id: &str) -> Event {
@@ -170,19 +258,31 @@ fn a_message_stored_by_someone_else_leaves_the_bot_idle() {
 }
 
 #[test]
-fn without_any_event_working_ends_after_the_limit_and_nothing_moves() {
+fn without_any_event_working_ends_after_the_limit_and_the_tail_tightens() {
     for (size, at) in [(WIDE, "wide"), (PHONE, "phone")] {
         let mut h = Harness::new(&format!("working_limit_{at}"), size, 40);
         let key = stored(&mut h);
         assert!(working(&h), "{at}");
+        assert_balanced_activity(&h, at);
         assert!(!h.rt.state.bots[0].running(), "{at}: only the line says it");
-        let (place, scroll) = (top(&h, &key), h.rt.scroll_offset_f64(CHAT));
+        let running_tail = tail_height(&h);
+        let place = top(&h, &key);
         h.wait(4.0);
         assert!(working(&h), "{at}: ended early");
         h.wait(1.0);
         assert!(!working(&h), "{at}: still working");
-        assert_eq!(h.rt.scroll_offset_f64(CHAT), scroll, "{at}");
-        assert!((top(&h, &key) - place).abs() < 0.05, "{at}");
+        assert_tight_idle_tail(&h, at);
+        let shrunk = running_tail - tail_height(&h);
+        assert!(shrunk >= 10.0, "{at}: the tail barely shrank ({shrunk} px)");
+        let moved = top(&h, &key) - place;
+        assert!(
+            (moved - shrunk).abs() < 0.5,
+            "{at}: the message moved {moved} px while the tail shrank {shrunk} px"
+        );
+        assert!(
+            bottom(&h, &key) <= bottom(&h, CHAT) + 0.5,
+            "{at}: the message went below the chat edge"
+        );
         h.wait(1.0);
         assert!(!h.rt.animating(), "{at}: animates at rest");
         assert!(h.rt.wake_deadline().is_none(), "{at}: asks for frames");
@@ -275,5 +375,47 @@ fn a_sent_message_is_never_below_the_edge_of_the_chat() {
             );
             assert_continuous(&title, &places);
         }
+    }
+}
+
+/// When idle the tail is a tight breathing margin; when "Working" shows, the line gets room
+/// between the turn above and the composer below instead of hugging either.
+#[test]
+fn idle_tail_is_tight_and_the_activity_line_is_balanced() {
+    for (size, at) in [(WIDE, "wide"), (PHONE, "phone")] {
+        let mut h = Harness::new(&format!("balanced_{at}"), size, 40);
+        assert_tight_idle_tail(&h, at);
+        let idle = tail_height(&h);
+        assert!(idle <= 16.0, "{at}: idle tail {idle}");
+        h.live(status("running"));
+        h.rt.frame(0.0);
+        h.wait(0.3);
+        assert_balanced_activity(&h, at);
+        let running = tail_height(&h);
+        assert!(
+            running > idle + 10.0,
+            "{at}: the tail did not grow for the line ({idle} -> {running})"
+        );
+        // Details stay inside the viewport, not below the composer edge.
+        h.live(Event::ToolStarted {
+            session_id: "s1".into(),
+            message_id: "a1".into(),
+            call_id: "c1".into(),
+            tool_name: "shell".into(),
+            arguments: Some(serde_json::json!({ "command": "cargo test" })),
+        });
+        h.wait(0.2);
+        h.rt.click("activity-line");
+        h.wait(1.0);
+        let details = h.rect("activity-details").expect("details open");
+        assert!(
+            details.0[1] + details.0[3] <= bottom(&h, CHAT) + 0.5,
+            "{at}: details go below the chat edge"
+        );
+        // Back to idle: tight again.
+        h.live(status("idle"));
+        h.wait(0.6);
+        assert!(!working(&h), "{at}: still working");
+        assert_tight_idle_tail(&h, at);
     }
 }
