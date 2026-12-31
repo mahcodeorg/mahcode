@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionRecord } from '../api/types';
-import { createDraftSession } from './createDraftSession';
+import { createDraftSession, DraftPermissionModeError } from './createDraftSession';
 
 const record = (over: Partial<SessionRecord> = {}) => ({ id: 's1', selected_model: null, ...over }) as unknown as SessionRecord;
 
@@ -25,6 +25,12 @@ describe('createDraftSession', () => {
     expect(request).toHaveBeenCalledWith('POST', '/api/workspaces/w1/sessions', { model: 'm1' });
     expect((api as { updateSession: ReturnType<typeof vi.fn> }).updateSession).toHaveBeenCalledWith('s1', { permission_mode: 'ask' });
     expect(out.id).toBe('s1');
+  });
+  it('rejects with the created session when the permission mode cannot be set', async () => {
+    const { api } = fakeApi({ updateSession: vi.fn().mockRejectedValue(new Error('boom')) });
+    const failure = await createDraftSession(api, { workspaceId: 'w1', projectId: 'p1' }, { model: null, permissionMode: 'ask' }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(DraftPermissionModeError);
+    expect(failure).toMatchObject({ record: { id: 's1' }, mode: 'ask', message: 'boom' });
   });
   it('does not touch permissions when inheriting the default', async () => {
     const { api } = fakeApi({ getSession: vi.fn().mockResolvedValue(record({ selected_model: 'm1' })) });
