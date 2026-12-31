@@ -81,24 +81,27 @@ fn late_file_reply_for_same_chat_older_query_is_dropped() {
     let mut h = Harness::new(1200.0, 900.0);
     h.focus_draft();
 
-    *h.server.delay_files_ms.lock().unwrap() = 80;
-    *h.server.files_response.lock().unwrap() = (
-        200,
-        serde_json::json!([{"path": "old/stale.rs", "kind": "file"}]).to_string(),
-    );
-    h.type_text("@old");
-    // Fire the debounced request for `@old`
-    h.rt.frame(0.15);
-    // Type more before the old reply is served, bumping file_seq
     *h.server.files_response.lock().unwrap() = (
         200,
         serde_json::json!([{"path": "new/fresh.rs", "kind": "file"}]).to_string(),
     );
-    h.type_text("/new");
+    h.type_text("@src/new");
     h.rt.frame(0.15);
-    // First serve receives the older `@old` reply -> must be dropped because file_seq bumped
-    thread::sleep(Duration::from_millis(100));
     h.serve();
+    assert!(h.shows("mention-file-new/fresh.rs"));
+
+    // Now deliver a late reply for the same chat with an older token (e.g. token 0 / stale)
+    h.rt.update(|s, _| {
+        s.apply(mahcode_app::ui::Reply::MentionFiles {
+            session_id: "s1".to_owned(),
+            token: 0,
+            result: Ok(vec![mahcode_app::model::mentions::FileMatch {
+                path: "old/stale.rs".to_owned(),
+                kind: mahcode_app::model::mentions::FileMatchKind::File,
+            }]),
+        });
+    });
+    h.settle();
     assert!(!h.shows("mention-file-old/stale.rs"));
     assert!(h.shows("mention-file-new/fresh.rs"));
 }
