@@ -3,9 +3,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde_json::Value;
-
 use super::diff::{FileDiffModel, tool_diff_for};
+use super::subagent::{ChildLink, SubagentCall, completed_reports, resolve_call};
 use super::tool_label::is_subagent_tool_name;
 use super::types::{Message, ToolCall};
 
@@ -20,23 +19,6 @@ pub struct FileChange {
     pub last_call: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChildState {
-    Running,
-    Completed,
-    Failed,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Subagent {
-    pub call_id: String,
-    pub agent: String,
-    pub task: String,
-    pub state: ChildState,
-    /// The child session, once the daemon has named it.
-    pub session: Option<String>,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
     /// In the order each file was first edited.
@@ -46,7 +28,7 @@ pub struct Summary {
     pub edits: usize,
     pub last_call: Option<String>,
     /// In transcript order.
-    pub subagents: Vec<Subagent>,
+    pub subagents: Vec<SubagentCall>,
 }
 
 /// Lines per file of one finished call.
@@ -97,79 +79,34 @@ fn display_path(path: &str) -> &str {
     }
 }
 
-fn record(args: &Value) -> Option<serde_json::Map<String, Value>> {
-    match args {
-        Value::Object(map) => Some(map.clone()),
-        Value::String(raw) => serde_json::from_str(raw).ok(),
-        _ => None,
-    }
-}
-
-fn first(record: Option<&serde_json::Map<String, Value>>, keys: &[&str]) -> Option<String> {
-    keys.iter().find_map(|key| {
-        let text = record?.get(*key)?.as_str()?;
-        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        (!line.is_empty()).then_some(line)
-    })
-}
-
-/// The child a background spawn answered with.
-fn background_child(result: Option<&str>) -> Option<String> {
-    let parsed: Value = serde_json::from_str(result?).ok()?;
-    if parsed.get("status")?.as_str()? != "spawned" || parsed.get("mode")?.as_str()? != "background"
-    {
-        return None;
-    }
-    ["child_session_id", "conversationId"]
-        .iter()
-        .find_map(|k| parsed.get(*k)?.as_str().map(str::to_owned))
-}
-
-fn subagent(call: &ToolCall) -> Subagent {
-    let args = record(&call.arguments);
-    let background = background_child(call.result.as_deref());
-    let state = if call.is_error {
-        ChildState::Failed
-    } else if call.result.is_none() {
-        ChildState::Running
-    } else {
-        ChildState::Completed
-    };
-    Subagent {
-        call_id: call.id.clone(),
-        agent: first(
-            args.as_ref(),
-            &[
-                "Role",
-                "role",
-                "display_name",
-                "name",
-                "agent",
-                "subagent_type",
-                "TypeName",
-                "type_name",
-            ],
-        )
-        .unwrap_or_else(|| "agent".to_owned()),
-        task: first(args.as_ref(), &["description", "prompt", "task", "Prompt"])
-            .unwrap_or_default(),
-        state,
-        session: background.or_else(|| call.child_session_id.clone()),
-    }
-}
-
 /// `files` is off while no card is on screen: a phone's bar asks only about subagents, and parsing
 /// every edit for that would slow the chat down.
-pub fn summary(messages: &[Message], memo: &mut Memo, files: bool) -> Summary {
+pub fn summary<'a>(
+    messages: &[Message],
+    memo: &mut Memo,
+    files: bool,
+    live_subagents: &HashMap<String, ChildLink>,
+    live_calls: &HashMap<String, String>,
+    store_status: &dyn Fn(&str) -> Option<&'a str>,
+    parent_running: bool,
+) -> Summary {
     let mut out = Summary::default();
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut seen: HashSet<&str> = HashSet::new();
+    let reports = completed_reports(messages);
     for call in messages.iter().flat_map(|m| &m.tool_calls) {
         if !seen.insert(call.id.as_str()) {
             continue;
         }
         if is_subagent_tool_name(&call.tool_name) {
-            out.subagents.push(subagent(call));
+            out.subagents.push(resolve_call(
+                call,
+                &reports,
+                live_subagents,
+                live_calls,
+                store_status,
+                parent_running,
+            ));
             continue;
         }
         if !files || !counted(call) {

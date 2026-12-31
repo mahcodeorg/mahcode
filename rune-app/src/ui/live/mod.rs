@@ -487,6 +487,76 @@ impl State {
                     session.compacting &= running;
                     session.summarizing &= running;
                 }
+                for (parent_id, chat) in &mut self.chats {
+                    if parent_id == &session_id {
+                        continue;
+                    }
+                    let known = chat.subagents.contains_key(&session_id)
+                        || chat.transcript.messages.iter().any(|m| {
+                            m.tool_calls.iter().any(|c| {
+                                c.child_session_id.as_deref() == Some(session_id.as_str())
+                                    || crate::model::subagent::background_child_id(
+                                        &c.tool_name,
+                                        c.result.as_deref(),
+                                    )
+                                    .as_deref()
+                                        == Some(session_id.as_str())
+                            })
+                        });
+                    if !known {
+                        continue;
+                    }
+                    use crate::model::subagent::{ChildLink, ChildStatus};
+                    if running {
+                        let entry =
+                            chat.subagents
+                                .entry(session_id.clone())
+                                .or_insert_with(|| ChildLink {
+                                    session_id: session_id.clone(),
+                                    agent: None,
+                                    model: None,
+                                    status: ChildStatus::Running,
+                                    summary: None,
+                                    started_at_ms: Some(now_ms),
+                                    ended_at_ms: None,
+                                });
+                        entry.status = ChildStatus::Running;
+                        if entry.started_at_ms.is_none() {
+                            entry.started_at_ms = Some(now_ms);
+                        }
+                        entry.ended_at_ms = None;
+                        after.rebuild.insert(parent_id.clone());
+                    } else {
+                        let prior_status = chat.subagents.get(&session_id).map(|l| l.status);
+                        if matches!(
+                            prior_status,
+                            None | Some(ChildStatus::Running | ChildStatus::Unknown)
+                        ) {
+                            let child_status = if status == "faulted" {
+                                ChildStatus::Failed
+                            } else {
+                                ChildStatus::Completed
+                            };
+                            let entry =
+                                chat.subagents
+                                    .entry(session_id.clone())
+                                    .or_insert_with(|| ChildLink {
+                                        session_id: session_id.clone(),
+                                        agent: None,
+                                        model: None,
+                                        status: child_status,
+                                        summary: None,
+                                        started_at_ms: None,
+                                        ended_at_ms: Some(now_ms),
+                                    });
+                            entry.status = child_status;
+                            if entry.ended_at_ms.is_none() {
+                                entry.ended_at_ms = Some(now_ms);
+                            }
+                            after.rebuild.insert(parent_id.clone());
+                        }
+                    }
+                }
                 if !running {
                     self.mark_read_if_open(&session_id);
                 }

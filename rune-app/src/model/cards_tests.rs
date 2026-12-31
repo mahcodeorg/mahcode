@@ -190,6 +190,7 @@ fn sent_mail_and_its_states() {
         is_error,
         duration_ms: None,
         child_session_id: None,
+        child_status: None,
     };
     let to_bot = call(
         "mcp__local-mahcode__message_bot",

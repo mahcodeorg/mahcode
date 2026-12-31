@@ -24,6 +24,7 @@ fn call(id: &str, result: Option<&str>, is_error: bool) -> ToolCall {
         is_error,
         duration_ms: None,
         child_session_id: None,
+        child_status: None,
     }
 }
 
@@ -329,6 +330,7 @@ fn tool_group_leaves_single_call_alone_and_splits_on_reply_or_edit() {
             is_error: false,
             duration_ms: None,
             child_session_id: None,
+            child_status: None,
         },
         call("t2", Some("ok"), false),
     ];

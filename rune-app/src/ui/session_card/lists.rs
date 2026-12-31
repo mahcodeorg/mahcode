@@ -5,7 +5,8 @@ use rune::{Color, El, ScrollSpec, col, row, text};
 use super::super::State;
 use super::super::kit::{self, Theme, Tone, icons, radius, size, space};
 use super::info::{line_h, meta, pressable};
-use crate::model::session_card::{ChildState, Summary};
+use crate::model::session_card::Summary;
+use crate::model::subagent::ChildStatus;
 
 fn diff_words(theme: &Theme, added: usize, removed: usize) -> Vec<El> {
     vec![
@@ -165,7 +166,7 @@ pub(super) fn subagents(
     let agents = &summary.subagents;
     let running = agents
         .iter()
-        .filter(|a| super::subagent_state(s, a) == ChildState::Running)
+        .filter(|a| super::subagent_state(s, a) == ChildStatus::Running)
         .count();
     let open = s.session_card.agents_open && !agents.is_empty();
     let words = if agents.is_empty() {
@@ -193,26 +194,31 @@ pub(super) fn subagents(
     }
     // Newest first; running ones float to the top.
     let mut ordered: Vec<_> = agents.iter().rev().collect();
-    ordered.sort_by_key(|a| super::subagent_state(s, a) != ChildState::Running);
+    ordered.sort_by_key(|a| super::subagent_state(s, a) != ChildStatus::Running);
     let rows = ordered
         .into_iter()
         .map(|agent| {
             let state = super::subagent_state(s, agent);
             let (mark, color, words) = match state {
-                ChildState::Running => (
+                ChildStatus::Running => (
                     kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion),
                     theme.fg,
-                    "running",
+                    "Working",
                 ),
-                ChildState::Failed => (
+                ChildStatus::Failed => (
                     icons::view(&icons::CLOSE, 12.0, theme.danger),
                     theme.danger,
-                    "failed",
+                    "Failed",
                 ),
-                ChildState::Completed => (
+                ChildStatus::Completed => (
                     icons::view(&icons::TICK, 12.0, theme.success),
                     theme.chat_fg,
-                    "completed",
+                    "Done",
+                ),
+                ChildStatus::Unknown => (
+                    icons::view(&icons::CIRCLE_DASHED, 12.0, theme.faint),
+                    theme.chat_fg,
+                    "Status unknown",
                 ),
             };
             let task = text(agent.task.clone())
@@ -232,7 +238,7 @@ pub(super) fn subagents(
             );
             // Only a child the daemon has named can be opened.
             match agent
-                .session
+                .session_id
                 .clone()
                 .filter(|id| s.overview.store.session(id).is_some())
             {

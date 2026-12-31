@@ -165,6 +165,34 @@ impl State {
                         .transcript
                         .complete_tool(&call_id, is_error, output.as_deref())
                     {
+                        if !is_error
+                            && let Some(call) = chat
+                                .transcript
+                                .messages
+                                .iter_mut()
+                                .rev()
+                                .flat_map(|m| m.tool_calls.iter_mut())
+                                .find(|c| c.id == call_id)
+                            && let Some(child_id) = crate::model::subagent::background_child_id(
+                                &call.tool_name,
+                                output.as_deref(),
+                            )
+                        {
+                            if call.child_session_id.is_none() {
+                                call.child_session_id = Some(child_id.clone());
+                            }
+                            chat.subagents.entry(child_id.clone()).or_insert(
+                                crate::model::subagent::ChildLink {
+                                    session_id: child_id,
+                                    agent: None,
+                                    model: None,
+                                    status: crate::model::subagent::ChildStatus::Running,
+                                    summary: None,
+                                    started_at_ms: Some(now_ms),
+                                    ended_at_ms: None,
+                                },
+                            );
+                        }
                         after.rebuild.insert(session_id);
                     }
                 }
@@ -210,28 +238,92 @@ impl State {
             Event::SubagentSpawned {
                 parent_session_id,
                 child_session_id,
+                call_id,
                 agent,
-                ..
+                model_id,
             } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&parent_session_id) {
                     chat.background_subagents
                         .retain(|s| s.child_session_id != child_session_id);
                     chat.background_subagents
                         .push(crate::model::activity::BackgroundSubagent {
-                            child_session_id,
-                            agent,
-                            started_at_ms: Some(chrono::Utc::now().timestamp_millis()),
+                            child_session_id: child_session_id.clone(),
+                            agent: agent.clone(),
+                            started_at_ms: Some(now_ms),
                         });
+                    let entry = chat
+                        .subagents
+                        .entry(child_session_id.clone())
+                        .or_insert_with(|| crate::model::subagent::ChildLink {
+                            session_id: child_session_id.clone(),
+                            agent: None,
+                            model: None,
+                            status: crate::model::subagent::ChildStatus::Running,
+                            summary: None,
+                            started_at_ms: Some(now_ms),
+                            ended_at_ms: None,
+                        });
+                    if !agent.trim().is_empty() {
+                        entry.agent = Some(agent);
+                    }
+                    if model_id.is_some() {
+                        entry.model = model_id;
+                    }
+                    entry.status = crate::model::subagent::ChildStatus::Running;
+                    if entry.started_at_ms.is_none() {
+                        entry.started_at_ms = Some(now_ms);
+                    }
+                    entry.ended_at_ms = None;
+                    if let Some(cid) = call_id {
+                        chat.subagent_calls
+                            .insert(cid.clone(), child_session_id.clone());
+                        if let Some(call) = chat
+                            .transcript
+                            .messages
+                            .iter_mut()
+                            .rev()
+                            .flat_map(|m| m.tool_calls.iter_mut())
+                            .find(|c| c.id == cid)
+                        {
+                            call.child_session_id = Some(child_session_id);
+                        }
+                    }
+                    after.rebuild.insert(parent_session_id);
                 }
             }
             Event::SubagentCompleted {
                 parent_session_id,
                 child_session_id,
-                ..
+                success,
+                summary,
             } => {
+                let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&parent_session_id) {
                     chat.background_subagents
                         .retain(|s| s.child_session_id != child_session_id);
+                    let entry = chat
+                        .subagents
+                        .entry(child_session_id.clone())
+                        .or_insert_with(|| crate::model::subagent::ChildLink {
+                            session_id: child_session_id,
+                            agent: None,
+                            model: None,
+                            status: crate::model::subagent::ChildStatus::Unknown,
+                            summary: None,
+                            started_at_ms: None,
+                            ended_at_ms: None,
+                        });
+                    entry.status = if success {
+                        crate::model::subagent::ChildStatus::Completed
+                    } else {
+                        crate::model::subagent::ChildStatus::Failed
+                    };
+                    if summary.is_some() {
+                        entry.summary = summary;
+                    }
+                    entry.ended_at_ms = Some(now_ms);
+                    after.rebuild.insert(parent_session_id);
                 }
             }
             Event::ProcessStarted {

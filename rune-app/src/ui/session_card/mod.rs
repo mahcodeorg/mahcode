@@ -17,6 +17,7 @@ use super::kit::diff::PreparedFileDiff;
 use super::kit::{self, Theme, icons, radius, size};
 use super::overview::{MARGIN, Place};
 use crate::model::session_card::{self as model, Memo, Summary};
+use crate::model::subagent::{ChildStatus, SubagentCall};
 use crate::model::types::Bot;
 
 pub use card::{menu, view};
@@ -109,24 +110,16 @@ fn dot(color: rune::Color) -> El {
 }
 
 /// A spawned child's own entry knows best whether it still works.
-pub(crate) fn subagent_state(s: &State, agent: &model::Subagent) -> model::ChildState {
-    match agent
-        .session
-        .as_deref()
-        .and_then(|id| s.overview.store.session(id))
-    {
-        Some(child) if child.running() => model::ChildState::Running,
-        Some(child) if child.status == "faulted" => model::ChildState::Failed,
-        _ => agent.state,
-    }
+pub(crate) fn subagent_state(_s: &State, agent: &SubagentCall) -> ChildStatus {
+    agent.status
 }
 
-/// Running subagents of `session_id` (using the child session's own status when known).
+/// Running subagents of `session_id` (using the unified subagent state).
 pub(crate) fn running_subagents(s: &State, session_id: &str) -> usize {
     s.session_card.summary(session_id).map_or(0, |x| {
         x.subagents
             .iter()
-            .filter(|a| subagent_state(s, a) == model::ChildState::Running)
+            .filter(|a| subagent_state(s, a) == ChildStatus::Running)
             .count()
     })
 }
@@ -251,7 +244,15 @@ impl State {
             card.memo = Memo::default();
         }
         card.summary = match self.chats.get(session_id) {
-            Some(chat) => model::summary(&chat.transcript.messages, &mut card.memo, card.cards > 0),
+            Some(chat) => model::summary(
+                &chat.transcript.messages,
+                &mut card.memo,
+                card.cards > 0,
+                &chat.subagents,
+                &chat.subagent_calls,
+                &|id| self.overview.store.session(id).map(|s| s.status.as_str()),
+                chat.running,
+            ),
             None => Summary::default(),
         };
     }

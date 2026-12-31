@@ -17,6 +17,7 @@ mod app_id_tests;
 pub mod app_prefs;
 pub mod attachments;
 pub mod auth;
+pub mod attached_session;
 pub mod automations;
 pub mod cards;
 pub mod commands;
@@ -67,6 +68,7 @@ pub mod source;
 pub mod status_bar;
 pub mod steps;
 pub mod store;
+pub mod subagent;
 pub mod telemetry;
 pub mod tool_label;
 #[cfg(test)]

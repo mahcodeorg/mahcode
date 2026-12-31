@@ -60,6 +60,12 @@ pub struct Chat {
     pub running_tools: Vec<crate::model::activity::RunningTool>,
     /// Running background subagent sessions reported via `subagent_spawned` / `subagent_completed`.
     pub background_subagents: Vec<crate::model::activity::BackgroundSubagent>,
+    /// Live subagent child states keyed by `child_session_id`.
+    pub subagents: HashMap<String, crate::model::subagent::ChildLink>,
+    /// Mapping from parent tool `call_id` to `child_session_id` (from `subagent_spawned`).
+    pub subagent_calls: HashMap<String, String>,
+    /// Resolved subagent links keyed by `call_id`, rebuilt in `Chat::rebuild`.
+    pub resolved_subagents: HashMap<String, crate::model::subagent::SubagentCall>,
     /// Running background processes reported via `process_started` / `process_finished`.
     pub background_processes: Vec<crate::model::activity::BackgroundProcess>,
     /// All known background processes and their latest live output tails.
@@ -139,6 +145,9 @@ impl Default for Chat {
             turn_started_at_ms: None,
             running_tools: Vec::new(),
             background_subagents: Vec::new(),
+            subagents: HashMap::new(),
+            subagent_calls: HashMap::new(),
+            resolved_subagents: HashMap::new(),
             background_processes: Vec::new(),
             processes: crate::model::processes::Processes::default(),
             processes_requested_at_ms: None,
@@ -318,9 +327,40 @@ impl Chat {
         };
         self.rows = rows::rows(&self.transcript.messages, &context, time::day_key);
         self.rail = rail::turns(&self.rows);
+        self.refresh_subagents(store);
         debug_assert_eq!(self.transcript.messages.len(), held + pending);
         self.transcript.messages.truncate(held);
         self.revision += 1;
+    }
+
+    /// Recomputes `resolved_subagents` from the transcript, live child events, and session store.
+    /// Returns `true` if any resolved subagent changed.
+    pub(in crate::ui) fn refresh_subagents(&mut self, store: &Store) -> bool {
+        let reports = crate::model::subagent::completed_reports(&self.transcript.messages);
+        let mut resolved = HashMap::new();
+        for call in self
+            .transcript
+            .messages
+            .iter()
+            .flat_map(|m| &m.tool_calls)
+        {
+            if crate::model::tool_label::is_subagent_tool_name(&call.tool_name) {
+                let link = crate::model::subagent::resolve_call(
+                    call,
+                    &reports,
+                    &self.subagents,
+                    &self.subagent_calls,
+                    &|id| store.session(id).map(|s| s.status.as_str()),
+                    self.running,
+                );
+                resolved.insert(call.id.clone(), link);
+            }
+        }
+        if resolved == self.resolved_subagents {
+            return false;
+        }
+        self.resolved_subagents = resolved;
+        true
     }
 }
 
