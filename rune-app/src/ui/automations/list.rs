@@ -34,7 +34,12 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
     let header = pane_header(theme, "Automations", None, false, new_btn, PAGE_MAX, narrow);
     let body = match &page.status {
         LoadStatus::Unsupported => unsupported(theme),
-        LoadStatus::Loading => kit::centered_note(theme, "Loading automations…", ""),
+        LoadStatus::Loading => kit::loading_pane(
+            theme,
+            "automations-loading",
+            "Loading automations…",
+            !theme.avatar_motion,
+        ),
         LoadStatus::Error(err) => error_view(theme, err),
         LoadStatus::Ready if page.items.is_empty() => empty_view(theme, narrow),
         LoadStatus::Ready => ready_view(s, theme, narrow),

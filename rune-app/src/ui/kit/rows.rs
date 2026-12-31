@@ -236,24 +236,28 @@ const SKELETON_STAGGER: f32 = 0.12;
 
 /// Placeholder bars while the first answer is on its way. Each bar's own fill breathes (no
 /// layer); under reduced motion the bars stand still.
-pub fn skeleton(theme: &Theme, lines: usize) -> El {
+pub fn skeleton(theme: &Theme, lines: usize, animate: bool) -> El {
     let mut block = col().w_full().gap(space::S).py(space::XS).label("Loading");
     for i in 0..lines {
         let width = [0.85, 0.6, 0.72][i % 3];
-        block = block.child(
-            el().h(9.0)
-                .w_frac(width)
-                .radius(radius::PILL)
-                .fill(theme.raised)
-                .a11y_hidden()
-                .cycle(Cycle {
-                    period: SHIMMER_SECS as f32,
-                    phase: i as f32 * SKELETON_STAGGER,
-                    stops: SKELETON_BREATH,
-                    still: 1.0,
-                    fps: Cycle::DISPLAY_RATE,
-                }),
-        );
+        let bar = el()
+            .h(9.0)
+            .w_frac(width)
+            .radius(radius::PILL)
+            .fill(theme.raised)
+            .a11y_hidden();
+        let bar = if animate && theme.avatar_motion {
+            bar.cycle(Cycle {
+                period: SHIMMER_SECS as f32,
+                phase: i as f32 * SKELETON_STAGGER,
+                stops: SKELETON_BREATH,
+                still: 1.0,
+                fps: Cycle::DISPLAY_RATE,
+            })
+        } else {
+            bar
+        };
+        block = block.child(bar);
     }
     block
 }

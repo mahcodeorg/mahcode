@@ -45,7 +45,9 @@ fn view(st: &St, cx: &mut Cx<St>) -> El {
             Look::Pane => loading_pane(&theme, "ld", LABEL, rm),
             Look::Block => col().w(220.0).child(loading_block(&theme, "ld", LABEL, rm)),
             Look::Line => loading_line(&theme, "ld", LABEL, rm),
-            Look::Skeleton => col().w(240.0).child(kit::skeleton(&theme, 3).key("ld")),
+            Look::Skeleton => col()
+                .w(240.0)
+                .child(kit::skeleton(&theme, 3, true).key("ld")),
         },
     };
     let panel = col()

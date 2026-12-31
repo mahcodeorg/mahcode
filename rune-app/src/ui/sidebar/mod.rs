@@ -510,7 +510,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
             .w_full()
             .px(space::L)
             .py(space::M)
-            .child(kit::skeleton(theme, 5))
+            .child(kit::skeleton(theme, 5, !reduced_motion))
     } else if is_empty {
         match s.sidebar.tab {
             Tab::Projects => empty::no_projects(theme),

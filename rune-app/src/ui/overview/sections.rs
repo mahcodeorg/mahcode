@@ -31,6 +31,7 @@ pub(super) fn loaded<T: ?Sized>(
     key: &str,
     section: &Section<'_, T>,
     retry: Want,
+    reduced_motion: bool,
     body: impl FnOnce(&T) -> El,
 ) -> El {
     let failed = section.error.map(|error| {
@@ -47,7 +48,10 @@ pub(super) fn loaded<T: ?Sized>(
             .gap(space::XS)
             .children(failed)
             .child(body(data).key(format!("{key}-content"))),
-        None => failed.unwrap_or_else(|| kit::skeleton(theme, 3).key(format!("{key}-loading"))),
+        None => failed.unwrap_or_else(|| {
+            kit::skeleton(theme, 3, section.loading && !reduced_motion)
+                .key(format!("{key}-loading"))
+        }),
     }
 }
 
@@ -457,13 +461,21 @@ pub fn bot_context(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
     } else {
         ("Loading…".to_owned(), theme.faint)
     };
-    let mut inner = col().w_full().gap(2.0).child(header).child(
+    let summary = if data.data.is_none() && data.error.is_none() && data.loading {
+        kit::loading_line(
+            theme,
+            "bot-context-summary-loading",
+            &summary.0,
+            !theme.avatar_motion,
+        )
+    } else {
         rune::text(summary.0)
             .font(theme.text(size::SMALL, 400.0))
             .color(summary.1)
             .truncate()
-            .w_full(),
-    );
+            .w_full()
+    };
+    let mut inner = col().w_full().gap(2.0).child(header).child(summary);
     if let Some(context) = data.data {
         if context.building {
             let mut words =

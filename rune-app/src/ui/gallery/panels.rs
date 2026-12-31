@@ -186,7 +186,7 @@ fn states(g: &Gallery, theme: &Theme) -> El {
     let body = col()
         .w_full()
         .gap(space::S)
-        .child(kit::skeleton(theme, 3))
+        .child(kit::skeleton(theme, 3, false))
         .child(kit::note(theme, "Nothing here yet.", theme.faint))
         .child(kit::error(
             theme,

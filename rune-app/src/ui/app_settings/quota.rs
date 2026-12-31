@@ -447,12 +447,15 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
     let loading = (s.app_settings.usage_loading && s.app_settings.usage_overview.is_none())
         || (s.app_settings.warmup_loading && !s.app_settings.warmup_loaded);
     if loading {
-        return page.child(kit::notice(
-            theme,
-            "app-settings-quota-loading",
-            Tone::Neutral,
-            "Loading quota settings…",
-        ));
+        return page.child(
+            kit::loading_line(
+                theme,
+                "app-settings-quota-loading",
+                "Loading quota settings…",
+                !theme.avatar_motion,
+            )
+            .py(space::S),
+        );
     }
 
     if let Some(err) = s

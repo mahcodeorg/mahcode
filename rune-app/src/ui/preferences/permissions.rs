@@ -43,12 +43,15 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) -> El
         ));
     }
     if ps.loading && !ps.loaded {
-        return out.child(kit::notice(
-            theme,
-            "prefs-perm-loading",
-            Tone::Neutral,
-            "Loading permissions…",
-        ));
+        return out.child(
+            kit::loading_line(
+                theme,
+                "prefs-perm-loading",
+                "Loading permissions…",
+                !theme.avatar_motion,
+            )
+            .py(space::S),
+        );
     }
     if ps.items.is_empty() {
         return out.child(kit::notice(

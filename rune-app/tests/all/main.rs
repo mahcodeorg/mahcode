@@ -87,6 +87,8 @@ mod live_rows;
 mod living_avatars;
 #[path = "../loading_motion.rs"]
 mod loading_motion;
+#[path = "../loading_pictures.rs"]
+mod loading_pictures;
 #[path = "../macos_chrome.rs"]
 mod macos_chrome;
 #[path = "../mail_card_live.rs"]

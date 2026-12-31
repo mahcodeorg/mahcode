@@ -147,39 +147,46 @@ pub fn sessions(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> Op
                 .shrink_by(0.0),
         );
     }
-    let body = loaded(theme, "sessions", &data, Want::Sessions, |_| {
-        if managed.is_empty() {
-            return kit::note(theme, "No worker sessions yet.", theme.faint).px(4.0);
-        }
-        let mut body = col().w_full().gap(space::HAIR);
-        if let Some((about, said, true)) = &s.overview.said
-            && managed.iter().any(|x| &x.id == about)
-        {
-            body = body.child(
-                kit::note(theme, said, theme.danger)
-                    .px(4.0)
-                    .key("sessions-said"),
-            );
-        }
-        for session in managed.iter().take(SESSIONS_SHOWN) {
-            let entry = session_entry(s, theme, session, "", reduced_motion, true);
-            body = body.child(entry.key(format!("entry-{}", session.id)));
-        }
-        if managed.len() > SESSIONS_SHOWN {
-            body = body.child(kit::small_button(
-                theme,
-                "sessions-all",
-                None,
-                &format!("Show all ({})", managed.len()),
-                Look::Quiet,
-                |s: &mut State| {
-                    s.overview.query = Default::default();
-                    s.overview.list_open = true;
-                },
-            ));
-        }
-        body
-    });
+    let body = loaded(
+        theme,
+        "sessions",
+        &data,
+        Want::Sessions,
+        reduced_motion,
+        |_| {
+            if managed.is_empty() {
+                return kit::note(theme, "No worker sessions yet.", theme.faint).px(4.0);
+            }
+            let mut body = col().w_full().gap(space::HAIR);
+            if let Some((about, said, true)) = &s.overview.said
+                && managed.iter().any(|x| &x.id == about)
+            {
+                body = body.child(
+                    kit::note(theme, said, theme.danger)
+                        .px(4.0)
+                        .key("sessions-said"),
+                );
+            }
+            for session in managed.iter().take(SESSIONS_SHOWN) {
+                let entry = session_entry(s, theme, session, "", reduced_motion, true);
+                body = body.child(entry.key(format!("entry-{}", session.id)));
+            }
+            if managed.len() > SESSIONS_SHOWN {
+                body = body.child(kit::small_button(
+                    theme,
+                    "sessions-all",
+                    None,
+                    &format!("Show all ({})", managed.len()),
+                    Look::Quiet,
+                    |s: &mut State| {
+                        s.overview.query = Default::default();
+                        s.overview.list_open = true;
+                    },
+                ));
+            }
+            body
+        },
+    );
     Some(
         col()
             .key("section-sessions")
@@ -348,7 +355,7 @@ pub(crate) fn mcp_parts(
         session: session_id.to_owned(),
         mode: crate::model::overview::api::McpMode::Cached,
     };
-    let body = loaded(theme, "mcp", &data, retry, |_| {
+    let body = loaded(theme, "mcp", &data, retry, reduced_motion, |_| {
         if rows.is_empty() {
             return kit::note(theme, "No servers configured", theme.faint).px(4.0);
         }
@@ -395,7 +402,9 @@ pub(crate) fn mcp_of(
     theme: &Theme,
     reduced_motion: bool,
 ) -> El {
-    let (note, action, body) = mcp_parts(s, session_id, theme, reduced_motion);
+    let open = s.overview.is_open(fold);
+    let (note, action, body) = mcp_parts(s, session_id, theme, reduced_motion || !open);
+    let loading = s.overview.store.mcp(session_id).loading && note.0 == "Loading…";
     section(
         s,
         theme,
@@ -404,9 +413,16 @@ pub(crate) fn mcp_of(
             icon: &icons::PLUG,
             title: "MCP servers",
             count: None,
-            extra: None,
+            extra: loading.then(|| {
+                kit::loading_line(
+                    theme,
+                    &format!("section-{fold}-loading"),
+                    &note.0,
+                    reduced_motion,
+                )
+            }),
             note: None,
-            summary: Some(note),
+            summary: (!loading).then_some(note),
         },
         action,
         body,
@@ -458,110 +474,117 @@ pub fn quota(s: &State, model: &str, theme: &Theme) -> Option<El> {
             .size(24.0, 24.0)
         }
     };
-    let body = loaded(theme, "quota", &data, want.clone(), |figures| {
-        if !figures.available || figures.groups.is_empty() {
-            return kit::note(theme, "No quota figures available.", theme.faint).px(4.0);
-        }
-        let stale = figures.stale;
-        let mut body = col().w_full().px(4.0).gap(10.0);
-        if let Some(error) = figures
-            .error
-            .as_deref()
-            .filter(|e| stale && e.to_lowercase().contains("expired"))
-        {
-            body = body.child(kit::note(theme, error, warn));
-        }
-        for group in &figures.groups {
-            if group.buckets.is_empty() {
-                continue;
+    let body = loaded(
+        theme,
+        "quota",
+        &data,
+        want.clone(),
+        !theme.avatar_motion,
+        |figures| {
+            if !figures.available || figures.groups.is_empty() {
+                return kit::note(theme, "No quota figures available.", theme.faint).px(4.0);
             }
-            let mut block = col().w_full().gap(6.0).child(
-                words(group.display_name.to_uppercase())
-                    .font(theme.text(size::TINY, 650.0))
-                    .color(theme.faint),
-            );
-            for bucket in &group.buckets {
-                let line = quota::row(bucket, now);
-                // Exhausted, but the reset has passed and the figures are old.
-                let passed = stale && line.reset_passed && line.fraction >= 1.0;
-                let (ink, fill) = match line.level {
-                    _ if passed => (theme.muted, warn.alpha(0.6)),
-                    Level::Good => (theme.fg, theme.accent),
-                    Level::Warn => (warn, warn),
-                    Level::Low => (theme.danger, theme.danger),
-                };
-                block = block.child(
-                    kit::meter_compact(
-                        theme,
-                        kit::Meter {
-                            label: &line.label,
-                            mark: line.multiplier.as_deref(),
-                            aside: if passed {
-                                Some("reset passed".to_owned())
-                            } else {
-                                line.reset_in.as_deref().map(|t| format!("resets {t}"))
+            let stale = figures.stale;
+            let mut body = col().w_full().px(4.0).gap(10.0);
+            if let Some(error) = figures
+                .error
+                .as_deref()
+                .filter(|e| stale && e.to_lowercase().contains("expired"))
+            {
+                body = body.child(kit::note(theme, error, warn));
+            }
+            for group in &figures.groups {
+                if group.buckets.is_empty() {
+                    continue;
+                }
+                let mut block = col().w_full().gap(6.0).child(
+                    words(group.display_name.to_uppercase())
+                        .font(theme.text(size::TINY, 650.0))
+                        .color(theme.faint),
+                );
+                for bucket in &group.buckets {
+                    let line = quota::row(bucket, now);
+                    // Exhausted, but the reset has passed and the figures are old.
+                    let passed = stale && line.reset_passed && line.fraction >= 1.0;
+                    let (ink, fill) = match line.level {
+                        _ if passed => (theme.muted, warn.alpha(0.6)),
+                        Level::Good => (theme.fg, theme.accent),
+                        Level::Warn => (warn, warn),
+                        Level::Low => (theme.danger, theme.danger),
+                    };
+                    block = block.child(
+                        kit::meter_compact(
+                            theme,
+                            kit::Meter {
+                                label: &line.label,
+                                mark: line.multiplier.as_deref(),
+                                aside: if passed {
+                                    Some("reset passed".to_owned())
+                                } else {
+                                    line.reset_in.as_deref().map(|t| format!("resets {t}"))
+                                },
+                                figure: &line.percent,
+                                figure_color: ink,
+                                fraction: Some(line.fraction),
+                                color: fill,
                             },
-                            figure: &line.percent,
-                            figure_color: ink,
-                            fraction: Some(line.fraction),
-                            color: fill,
-                        },
-                    )
-                    .help(line.description.unwrap_or(line.name)),
+                        )
+                        .help(line.description.unwrap_or(line.name)),
+                    );
+                }
+                body = body.child(block);
+            }
+            for note in &figures.notes {
+                let detail = note.detail.as_deref().unwrap_or("");
+                let expires = note
+                    .expires_at
+                    .as_deref()
+                    .and_then(text::parse_time)
+                    .filter(|at| *at > now)
+                    .map(|at| text::duration_left(at, now))
+                    .unwrap_or_default();
+                body = body.child(kit::info_row(
+                    theme,
+                    &icons::GAUGE,
+                    format!("{} {detail}", note.label).trim(),
+                    &expires,
+                    theme.muted,
+                ));
+            }
+            if provider == quota::Provider::Claude {
+                let link_color = if s.overview.quota_link_hovered {
+                    theme.accent
+                } else {
+                    theme.faint
+                };
+                body = body.child(
+                    row().w_full().pt(2.0).child(
+                        kit::focusable(row(), theme)
+                            .key("claude-usage")
+                            .gap(4.0)
+                            .center_y()
+                            .cursor(rune::Cursor::Pointer)
+                            .role("link")
+                            .label("claude.ai/settings/usage")
+                            .on_hover_change(|s: &mut State, hovered, _| {
+                                s.overview.quota_link_hovered = hovered;
+                            })
+                            .on_press(|_: &mut State, tx: &mut rune::Tx| {
+                                // Without a browser to hand it to there is nothing to say.
+                                let _ = tx.open_url("https://claude.ai/settings/usage");
+                            })
+                            .child(
+                                words("claude.ai/settings/usage")
+                                    .font(theme.text(size::MICRO, 450.0))
+                                    .color(link_color),
+                            )
+                            .child(icons::view(&icons::EXTERNAL, 11.0, link_color)),
+                    ),
                 );
             }
-            body = body.child(block);
-        }
-        for note in &figures.notes {
-            let detail = note.detail.as_deref().unwrap_or("");
-            let expires = note
-                .expires_at
-                .as_deref()
-                .and_then(text::parse_time)
-                .filter(|at| *at > now)
-                .map(|at| text::duration_left(at, now))
-                .unwrap_or_default();
-            body = body.child(kit::info_row(
-                theme,
-                &icons::GAUGE,
-                format!("{} {detail}", note.label).trim(),
-                &expires,
-                theme.muted,
-            ));
-        }
-        if provider == quota::Provider::Claude {
-            let link_color = if s.overview.quota_link_hovered {
-                theme.accent
-            } else {
-                theme.faint
-            };
-            body = body.child(
-                row().w_full().pt(2.0).child(
-                    kit::focusable(row(), theme)
-                        .key("claude-usage")
-                        .gap(4.0)
-                        .center_y()
-                        .cursor(rune::Cursor::Pointer)
-                        .role("link")
-                        .label("claude.ai/settings/usage")
-                        .on_hover_change(|s: &mut State, hovered, _| {
-                            s.overview.quota_link_hovered = hovered;
-                        })
-                        .on_press(|_: &mut State, tx: &mut rune::Tx| {
-                            // Without a browser to hand it to there is nothing to say.
-                            let _ = tx.open_url("https://claude.ai/settings/usage");
-                        })
-                        .child(
-                            words("claude.ai/settings/usage")
-                                .font(theme.text(size::MICRO, 450.0))
-                                .color(link_color),
-                        )
-                        .child(icons::view(&icons::EXTERNAL, 11.0, link_color)),
-                ),
-            );
-        }
-        body
-    });
+            body
+        },
+    );
     let header_icon = kit::provider_icon(theme, provider.key(), 14.0)
         .unwrap_or_else(|| icons::view(&icons::GAUGE, 14.0, theme.muted));
     let mut header = row()

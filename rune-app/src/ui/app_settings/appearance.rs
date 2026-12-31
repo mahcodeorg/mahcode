@@ -232,12 +232,15 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
         .as_deref());
 
     if s.app_settings.ui_state_loading && !s.sidebar.store.ui_state_loaded {
-        page = page.child(kit::notice(
-            theme,
-            "app-settings-appearance-loading",
-            Tone::Neutral,
-            "Loading layout preferences…",
-        ));
+        page = page.child(
+            kit::loading_line(
+                theme,
+                "app-settings-appearance-loading",
+                "Loading layout preferences…",
+                !theme.avatar_motion,
+            )
+            .py(space::S),
+        );
         return page.child(chat_group);
     }
 

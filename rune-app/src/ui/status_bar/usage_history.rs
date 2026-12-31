@@ -87,11 +87,12 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32, narrow: bool) -> 
             .radius(radius::M)
             .border(1.0, theme.border)
             .fill(theme.fg.alpha(0.03))
-            .child(
-                text("Loading usage history…")
-                    .font(theme.text(size::SMALL, 400.0))
-                    .color(theme.muted),
-            )
+            .child(kit::loading_line(
+                theme,
+                "usage-history-loading",
+                "Loading usage history…",
+                !theme.avatar_motion,
+            ))
     } else if let Some(err) = &s.status_bar.history_error {
         row()
             .w_full()

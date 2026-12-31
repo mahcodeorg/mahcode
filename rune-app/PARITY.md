@@ -69,6 +69,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 ## In work or waiting
 
 - [x] Background processes in the overview, with a log viewer.
+- [x] Shared loading indicators and animated skeletons with reduced-motion support (mailbox #424).
 - [ ] Model stats from Artificial Analysis (Алёна, changes asked in mailbox #253).
 - [ ] Preview builds for macOS, iOS and Android (Алёна, mailbox #246).
 - Push notifications: on hold, not approved.

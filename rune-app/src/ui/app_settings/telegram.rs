@@ -552,23 +552,12 @@ fn telegram_view(theme: &Theme, props: TelegramViewProps<'_>) -> El {
                         .child(retry),
                 );
         }
-        return section.child(
-            row()
-                .key(format!("{prefix}-loading"))
-                .gap(space::S)
-                .center_y()
-                .child(kit::spinner_ring(
-                    theme,
-                    14.0,
-                    theme.muted,
-                    !theme.avatar_motion,
-                ))
-                .child(
-                    text("Loading…")
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(theme.muted),
-                ),
-        );
+        return section.child(kit::loading_line(
+            theme,
+            &format!("{prefix}-loading"),
+            "Loading…",
+            !theme.avatar_motion,
+        ));
     };
 
     if let Some(err) = failure {
@@ -643,20 +632,12 @@ fn telegram_view(theme: &Theme, props: TelegramViewProps<'_>) -> El {
         && status.state != "not_connected"
     {
         let status_el = if status.state == "connecting" {
-            row()
-                .gap(space::S)
-                .center_y()
-                .child(kit::spinner_ring(
-                    theme,
-                    13.0,
-                    theme.muted,
-                    !theme.avatar_motion,
-                ))
-                .child(
-                    text("Connecting to Telegram…")
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(theme.muted),
-                )
+            kit::loading_line(
+                theme,
+                &format!("{prefix}-connecting"),
+                "Connecting to Telegram…",
+                !theme.avatar_motion,
+            )
         } else {
             let label = if !status.enabled {
                 "Switched off"
