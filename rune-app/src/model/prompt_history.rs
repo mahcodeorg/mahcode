@@ -88,6 +88,11 @@ pub fn load_file(path: &Path) -> HistoryStore {
 
 static SAVING_HISTORY: Mutex<()> = Mutex::new(());
 
+/// Writes through a temporary file, readable by this user only, serialized with [`save_unless`].
+pub fn save(path: &Path, store: &HistoryStore) -> std::io::Result<()> {
+    save_unless(path, store, &AtomicBool::new(false))
+}
+
 pub fn save_unless(path: &Path, store: &HistoryStore, stop: &AtomicBool) -> std::io::Result<()> {
     let _one = SAVING_HISTORY
         .lock()
