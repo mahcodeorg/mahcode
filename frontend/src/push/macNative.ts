@@ -22,7 +22,7 @@ function channel<T>() {
     },
     listen(next: (value: T) => void) {
       listener = next;
-      waiting.splice(0).forEach(next);
+      waiting.splice(0).forEach((value) => next(value));
     },
   };
 }

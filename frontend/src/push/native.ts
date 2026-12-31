@@ -1,6 +1,7 @@
-// The phone side of notifications: the Capacitor push plugin plus the app's own
-// `PushSupport` plugin (`ios/App/App/PushSupport.swift`,
-// `android/.../PushSupportPlugin.java`). Tests use a fake of `PushNative`.
+// The device side of notifications. On a phone: the Capacitor push plugin plus
+// the app's own `PushSupport` plugin (`ios/App/App/PushSupport.swift`,
+// `android/.../PushSupportPlugin.java`). In the Mac app: `macNative.ts`. Tests
+// use a fake of `PushNative`.
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { isCapacitorNative } from '../lib/platform';
@@ -73,10 +74,15 @@ function capacitorPush(): PushNative {
   };
 }
 
-let native: PushNative | null | undefined;
+let native: PushNative | null = null;
 
-/** The phone's push support; null on the web and in the Mac app. */
+/** This app's push support; null on the web, and in the Mac app until it is found. */
 export function pushNative(): PushNative | null {
-  if (native === undefined) native = isCapacitorNative() ? capacitorPush() : null;
+  if (!native && isCapacitorNative()) native = capacitorPush();
   return native;
+}
+
+/** The Mac app's, once its shell has said it has push (`availability.ts`). */
+export function setMacPush(found: PushNative | null): void {
+  native = found;
 }

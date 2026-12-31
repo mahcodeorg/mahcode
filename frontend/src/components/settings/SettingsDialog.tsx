@@ -3,7 +3,7 @@ import { useMemo, useState, type KeyboardEvent } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, ProjectRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
-import { isCapacitorNative } from '../../lib/platform';
+import { usePushAvailable } from '../../push/availability';
 import type { ServerConfig } from '../../store/servers';
 import { QuotaTab } from './quota/QuotaTab';
 import { AboutSection } from './sections/AboutSection';
@@ -48,7 +48,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const { server, version, connection, onClose, onManageServers, api, models, ui } = props;
   const [section, setSection] = useSettingsSection(props.initialSection);
   const [query, setQuery] = useState('');
-  const filteredGroups = useMemo(() => filterNav(query, platformNav(isCapacitorNative())), [query]);
+  const pushAvailable = usePushAvailable();
+  const filteredGroups = useMemo(() => filterNav(query, platformNav(pushAvailable)), [query, pushAvailable]);
   const shellGroups = useMemo<SettingsNavGroup<SettingsSectionId>[]>(
     () => filteredGroups.map((group) => ({ heading: group.heading, items: group.sections })),
     [filteredGroups],

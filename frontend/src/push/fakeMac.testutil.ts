@@ -17,6 +17,8 @@ export function fakeMacShell(options: { old?: boolean; early?: Record<string, un
       if (op === 'push.permission') return state;
       if (op === 'push.requestPermission') return (state = 'granted');
       if (op === 'push.drain') return { taps: [], ...options.early };
+      // As the app does: the token follows the call as an event.
+      if (op === 'push.register') queueMicrotask(() => target.dispatchEvent(new CustomEvent('mahcode:push-token', { detail: 'mac-token' })));
       return true;
     },
   };

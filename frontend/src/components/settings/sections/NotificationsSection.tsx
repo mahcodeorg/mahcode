@@ -1,9 +1,11 @@
-// Notifications of one server on this phone (phone apps only).
+// Notifications of one server on this device (phone and Mac apps).
 
 import { useEffect, useState } from 'react';
 import { ApiError } from '../../../api/errors';
+import { deviceWord, macBridge } from '../../../lib/platform';
 import { PUSH_KINDS, type PushKind, type PushServerStatus, type PushTestResult } from '../../../api/push';
 import { pushController, usePushState } from '../../../push';
+import { usePushAvailable } from '../../../push/availability';
 import { OLD_SERVER_MESSAGE, type PushController, type PushSnapshot } from '../../../push/controller';
 import type { ServerConfig } from '../../../store/servers';
 import { Button, Spinner } from '../../ui/primitives';
@@ -56,7 +58,7 @@ export function testMessage({ status, reason }: PushTestResult): { text: string;
     case 'sent':
       return { text: 'Test notification sent.', failed: false };
     case 'invalid_token':
-      return { text: 'This phone’s address was refused. Turn notifications off and on again.', failed: true };
+      return { text: `This ${deviceWord()}’s address was refused. Turn notifications off and on again.`, failed: true };
     case 'unconfigured':
       return { text: 'The relay of this computer has no keys for sending notifications.', failed: true };
     case 'failed':
@@ -68,19 +70,21 @@ export function NotificationsView(p: NotificationsViewProps) {
   const { prefs, info, error } = p.snapshot;
   const reason = unavailableReason(p.snapshot, p.server);
   const hint = askAgainHint(p.snapshot);
+  const device = deviceWord();
+  const stores = device === 'Mac' ? 'Apple' : 'Apple or Google';
   const loading = info === null || p.server === 'loading';
   // Turning off always works; turning on needs everything in place.
   const locked = p.busy || (!prefs.enabled && (loading || reason !== null));
   return (
     <div className="space-y-6">
-      <SectionHeader title="Notifications" description={`Alerts on this phone when a session on ${p.serverName} finishes or needs you.`} />
+      <SectionHeader title="Notifications" description={`Alerts on this ${device} when a session on ${p.serverName} finishes or needs you.`} />
       {reason && <Notice>{reason}</Notice>}
       {!reason && hint && <Notice>{hint}</Notice>}
       {!reason && prefs.enabled && error && <Notice tone="danger">{`Not registered yet: ${error}`}</Notice>}
       {p.notice && <Notice tone={p.notice.failed ? 'danger' : 'muted'}>{p.notice.text}</Notice>}
 
       <SettingsGroup title="This server">
-        <SettingRow title="Notifications" hint={`Send alerts from ${p.serverName} to this phone.`}>
+        <SettingRow title="Notifications" hint={`Send alerts from ${p.serverName} to this ${device}.`}>
           {loading && <Spinner className="h-3.5 w-3.5" />}
           <Switch label="Notifications" checked={prefs.enabled} disabled={locked} onChange={p.onToggle} />
         </SettingRow>
@@ -104,7 +108,7 @@ export function NotificationsView(p: NotificationsViewProps) {
           <SettingsGroup title="Content">
             <SettingRow
               title="Show the session title"
-              hint="The title then passes through the relay and Apple or Google. Message text is never sent."
+              hint={`The title then passes through the relay and ${stores}. Message text is never sent.`}
             >
               <Switch label="Show the session title" checked={prefs.includeTitle} onChange={(includeTitle) => p.onConfigure({ includeTitle })} />
             </SettingRow>
@@ -138,9 +142,12 @@ function Loaded({ push, server }: { push: PushController; server: ServerConfig }
     };
     read();
     document.addEventListener('visibilitychange', read);
+    const mac = macBridge() !== null;
+    if (mac) window.addEventListener('focus', read);
     return () => {
       cancelled = true;
       document.removeEventListener('visibilitychange', read);
+      if (mac) window.removeEventListener('focus', read);
     };
   }, [push, server]);
 
@@ -171,7 +178,8 @@ function Loaded({ push, server }: { push: PushController; server: ServerConfig }
 }
 
 export function NotificationsSection({ server }: { server: ServerConfig }) {
+  usePushAvailable();
   const push = pushController();
-  if (!push) return <Notice>Notifications are available in the phone app.</Notice>;
+  if (!push) return <Notice>Notifications are available in the phone and Mac apps.</Notice>;
   return <Loaded key={server.id} push={push} server={server} />;
 }

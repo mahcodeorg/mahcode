@@ -1,7 +1,8 @@
 // The open workspace's part in notifications: show the session of a tapped one,
-// and tell the phone which session is on screen.
+// and tell the device which session is on screen.
 
 import { useEffect, useRef, useState } from 'react';
+import { usePushAvailable } from './availability';
 import { pushNative } from './native';
 import { dropOpenSession, OPEN_SESSION_EVENT, pendingOpenSession } from './tap';
 
@@ -20,6 +21,7 @@ export function useWorkspacePush(
   const [asked, setAsked] = useState(0);
   const running = useRef<string | null>(null);
   const alive = useRef(true);
+  const available = usePushAvailable();
 
   useEffect(() => {
     alive.current = true;
@@ -46,5 +48,5 @@ export function useWorkspacePush(
     if (!push) return;
     void push.setOpenSession(visibleSessionId).catch(() => undefined);
     return () => void push.setOpenSession(null).catch(() => undefined);
-  }, [visibleSessionId]);
+  }, [visibleSessionId, available]);
 }

@@ -45,8 +45,8 @@ export interface SettingsSectionDef {
   icon: LucideIcon;
   /** Theme-aware soft tinted background + foreground classes for the icon tile. */
   iconClass: string;
-  /** Listed in the iPhone and Android apps only. */
-  phoneOnly?: boolean;
+  /** Listed only where push can work: the phone apps and the Mac app. */
+  needsPush?: boolean;
 }
 
 export interface SettingsNavGroup {
@@ -78,7 +78,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
         keywords: 'push alerts finished questions permission banner test',
         icon: Bell,
         iconClass: 'bg-yellow-500/15 text-yellow-700 ring-yellow-500/25 dark:text-yellow-300',
-        phoneOnly: true,
+        needsPush: true,
       },
       {
         id: 'keyboard',
@@ -200,10 +200,10 @@ export function sectionLabel(id: SettingsSectionId): string {
   return ALL_SECTIONS.find((s) => s.id === id)?.label ?? id;
 }
 
-/** The nav of this platform: phone-only sections are left out elsewhere. */
-export function platformNav(phoneApp: boolean, groups: SettingsNavGroup[] = SETTINGS_NAV): SettingsNavGroup[] {
-  if (phoneApp) return groups;
-  return groups.map((g) => ({ ...g, sections: g.sections.filter((s) => !s.phoneOnly) }));
+/** The nav of this platform: without push its section is left out. */
+export function platformNav(hasPush: boolean, groups: SettingsNavGroup[] = SETTINGS_NAV): SettingsNavGroup[] {
+  if (hasPush) return groups;
+  return groups.map((g) => ({ ...g, sections: g.sections.filter((s) => !s.needsPush) }));
 }
 
 /** Hide sections not matching `query` (label or keywords); drops empty groups. */

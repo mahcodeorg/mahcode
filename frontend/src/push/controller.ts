@@ -4,6 +4,7 @@
 // the server was removed, and tries an unreachable server again later.
 
 import { ApiError } from '../api/errors';
+import { deviceWord } from '../lib/platform';
 import type { ApiClient } from '../api/http';
 import { pushApi, TOKEN_SUFFIX_LENGTH, type PushServerStatus, type PushTestResult } from '../api/push';
 import { getAuthState } from '../store/authState';
@@ -240,7 +241,7 @@ export class PushController {
 
   async test(server: ServerConfig): Promise<PushTestResult> {
     const deviceId = this.state().servers[server.id]?.deviceId;
-    if (!deviceId) throw new Error('This phone is not registered with the server yet.');
+    if (!deviceId) throw new Error(`This ${deviceWord()} is not registered with the server yet.`);
     return this.call(server, (api) => api.test(deviceId));
   }
 

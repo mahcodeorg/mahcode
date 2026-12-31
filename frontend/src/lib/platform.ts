@@ -4,7 +4,7 @@
 //   storage, QR scanner, App deep links).
 // - 'macos': the native macOS thin client (`macos/`), a WKWebView that exposes
 //   the `mahcodeMac` script-message bridge (Keychain storage, external links,
-//   buffered `mahcode://pair` links). No Capacitor plugins exist there.
+//   buffered `mahcode://pair` links, push). No Capacitor plugins exist there.
 // - 'web': a plain browser (daemon-served UI or Vite dev server).
 
 import { Capacitor } from '@capacitor/core';
@@ -47,6 +47,11 @@ export function currentPlatform(): Platform {
   if (isCapacitorNative()) return Capacitor.getPlatform() === 'ios' ? 'ios' : 'android';
   if (macBridge()) return 'macos';
   return 'web';
+}
+
+/** What the person holds or sits at, for texts about this device. */
+export function deviceWord(): 'Mac' | 'phone' {
+  return currentPlatform() === 'macos' ? 'Mac' : 'phone';
 }
 
 /** Whether tokens can live in OS-protected storage (Keystore / Keychain). */

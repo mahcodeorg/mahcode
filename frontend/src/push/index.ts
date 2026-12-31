@@ -1,21 +1,21 @@
-// The app's one push controller (phone apps only).
+// The app's one push controller (phone and Mac apps).
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { borrowApiClient } from '../api/transportFor';
+import { macBridge } from '../lib/platform';
 import { platformVault } from '../store/platformVault';
 import { browserStore, type ServerConfig } from '../store/servers';
+import { usePushAvailable } from './availability';
 import { PushController } from './controller';
 import { pushNative } from './native';
 import { parsePushData, type PushTarget } from './tap';
 
-let controller: PushController | null | undefined;
+let controller: PushController | null = null;
 
 export function pushController(): PushController | null {
-  if (controller === undefined) {
-    const native = pushNative();
-    controller = native
-      ? new PushController({ native, store: browserStore(), vault: platformVault(), client: borrowApiClient })
-      : null;
+  const native = controller ? null : pushNative();
+  if (native) {
+    controller = new PushController({ native, store: browserStore(), vault: platformVault(), client: borrowApiClient });
   }
   return controller;
 }
@@ -31,17 +31,18 @@ export function usePushState(source: PushController): number {
  */
 export function usePush(servers: ServerConfig[], ready: boolean, open: (target: PushTarget) => void): void {
   const [tapped, setTapped] = useState<PushTarget | null>(null);
+  const available = usePushAvailable();
 
   useEffect(() => {
     pushNative()?.onTap((data) => {
       const target = parsePushData(data);
       if (target) setTapped(target);
     });
-  }, []);
+  }, [available]);
 
   useEffect(() => {
     if (ready) pushController()?.setServers(servers);
-  }, [servers, ready]);
+  }, [servers, ready, available]);
 
   useEffect(() => {
     const push = pushController();
@@ -53,11 +54,15 @@ export function usePush(servers: ServerConfig[], ready: boolean, open: (target: 
     };
     document.addEventListener('visibilitychange', again);
     window.addEventListener('online', again);
+    // A Mac window stays visible while the person is in the system settings.
+    const mac = macBridge() !== null;
+    if (mac) window.addEventListener('focus', again);
     return () => {
       document.removeEventListener('visibilitychange', again);
       window.removeEventListener('online', again);
+      if (mac) window.removeEventListener('focus', again);
     };
-  }, []);
+  }, [available]);
 
   useEffect(() => {
     if (!ready || !tapped) return;
