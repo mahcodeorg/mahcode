@@ -130,9 +130,11 @@ fn a_nested_project_keeps_its_own_card() {
         parent_project_id: Some("p1".to_owned()),
         ..Default::default()
     };
-    let mut p1 = Project::default();
-    p1.id = "p1".to_owned();
-    p1.name = "greenhouse".to_owned();
+    let p1 = Project {
+        id: "p1".to_owned(),
+        name: "greenhouse".to_owned(),
+        ..Default::default()
+    };
     w.rt.update(|s, _| {
         s.apply_sidebar(&Want::Projects, Ok(Data::Projects(vec![p1, seedlings])));
         s.apply_sidebar(
