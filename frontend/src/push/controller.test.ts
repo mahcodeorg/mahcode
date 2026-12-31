@@ -5,6 +5,7 @@ import { resetAuthStates } from '../store/authState';
 import type { ServerConfig } from '../store/servers';
 import { OLD_SERVER_MESSAGE, PushController, type PushDeps } from './controller';
 import { pushWorld } from './fake.testutil';
+import { loadPushState, savePushState } from './store';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -293,5 +294,54 @@ describe('PushController', () => {
     const push = await start(world);
     await push.disable('a');
     expect(world.phone.unregistered).toBe(0);
+  });
+
+  it.each(['switched off', 'removed'])('deletes both rows when a new token’s answer was lost and the server is %s', async (how) => {
+    const world = pushWorld();
+    const push = await start(world);
+    await push.enable('a');
+    world.daemons.a!.loseAnswer = true;
+    world.phone.rotate('token-2');
+    await settle();
+    expect(world.daemons.a!.tokens()).toEqual(['token-1', 'token-2']);
+    await (how === 'removed' ? push.forget(world.a) : push.disable('a'));
+    expect(world.daemons.a!.tokens()).toEqual([]);
+    expect(loadPushState(world.store).removals).toEqual([]);
+  });
+
+  it('registers nothing anew when the lost answer was about the row it already knows', async () => {
+    const world = pushWorld();
+    const push = await start(world);
+    await push.enable('a');
+    world.daemons.a!.loseAnswer = true;
+    await push.configure('a', { includeTitle: true });
+    const posts = world.daemons.a!.posts;
+    await push.disable('a');
+    expect(world.daemons.a!.tokens()).toEqual([]);
+    expect(world.daemons.a!.posts).toBe(posts);
+    expect(loadPushState(world.store).removals).toEqual([]);
+  });
+
+  it('clears only the finished one of two searches on a server', async () => {
+    const world = pushWorld();
+    // No token arrives, so the search that would have to register has to wait.
+    world.phone.register = async () => undefined;
+    const row = { platform: 'apns' as const, app_id: 'dev.mahcode.app', environment: 'sandbox' as const, include_title: false, kinds: [] };
+    world.daemons.a!.rows.set('one', { ...row, token: 'first-aaaaaa' });
+    world.daemons.a!.rows.set('two', { ...row, token: 'second-bbbbbb' });
+    world.daemons.a!.rows.set('three', { ...row, token: 'third-bbbbbb' });
+    const search = (tokenSuffix: string) => ({
+      server: { ...world.a, relaySecrets: undefined },
+      match: { appId: 'dev.mahcode.app', tokenSuffix },
+      forgotten: false,
+      since: Date.now(),
+    });
+    savePushState(world.store, { servers: {}, removals: [search('aaaaaa'), search('bbbbbb')] });
+    const push = world.make();
+    push.setServers([world.a]);
+    await settle();
+    push.dispose();
+    expect([...world.daemons.a!.rows.keys()]).toEqual(['two', 'three']);
+    expect(loadPushState(world.store).removals.map((r) => r.match?.tokenSuffix)).toEqual(['bbbbbb']);
   });
 });
