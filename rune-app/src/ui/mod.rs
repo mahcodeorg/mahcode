@@ -463,6 +463,26 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             let session = session_card::session_in_front(s);
             let bot = s.bot().filter(|_| session.is_none());
             let target = session.or(bot.map(|b| b.session_id.as_str()));
+            if let Some(target) = target {
+                // Drawn before the popover so the open card sits above the opener.
+                centre = centre.children(session_card::opener(
+                    s,
+                    &theme,
+                    place,
+                    bot,
+                    target,
+                    reduced_motion,
+                ));
+                // The telemetry popover hangs where the web's anchor is.
+                if tabs::shows_strip(s, narrow) {
+                    centre = centre.child(el().key("telemetry-chip").size(0.0, 0.0).pin(
+                        None,
+                        Some(12.0),
+                        Some(24.0),
+                        None,
+                    ));
+                }
+            }
             if s.overview.open_in(place) {
                 let max_h = content_h - 2.0 * overview::MARGIN;
                 // The card floats over the centre, at the top right; it takes no width from the
@@ -494,25 +514,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     });
                 }
             }
-            if let Some(target) = target {
-                // The popover stands over the opener, so it is drawn before nothing else.
-                centre = centre.children(session_card::opener(
-                    s,
-                    &theme,
-                    place,
-                    bot,
-                    target,
-                    reduced_motion,
-                ));
-                // The telemetry popover hangs where the web's anchor is.
-                if tabs::shows_strip(s, narrow) {
-                    centre = centre.child(el().key("telemetry-chip").size(0.0, 0.0).pin(
-                        None,
-                        Some(12.0),
-                        Some(24.0),
-                        None,
-                    ));
-                }
+            if target.is_some() {
             }
         }
         let (title, subtitle) = window_title(s);

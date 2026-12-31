@@ -160,6 +160,16 @@ impl Harness {
         self.serve();
     }
 
+    fn click_at(&mut self, key: &str) {
+        let r = self
+            .rect(key)
+            .unwrap_or_else(|| panic!("{key} is not on screen"));
+        let (x, y) = (r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
+        self.rt.pointer_down(x, y);
+        self.rt.pointer_up(x, y);
+        self.settle();
+    }
+
     fn rect(&self, key: &str) -> Option<[f32; 4]> {
         self.rt
             .presented(key)
@@ -404,4 +414,45 @@ fn a_phone_reads_the_automations_again_for_the_next_session() {
     });
     h.open("plain");
     assert_eq!(h.rt.state.automations.status, LoadStatus::Loading);
+}
+
+#[test]
+fn medium_popover_refresh_is_not_covered_by_the_opener() {
+    use mahcode_app::model::overview::api::McpMode;
+
+    let mut h = Harness::new("card-medium-refresh", MEDIUM);
+    h.open("plain");
+    h.click("overview-toggle");
+    assert!(h.shows("session-card-refresh"));
+    let _ = h.commands.try_iter().count();
+    h.click_at("session-card-refresh");
+    assert!(
+        h.shows("session-card-refresh"),
+        "clicking refresh must not hit the opener and close the popover"
+    );
+    let refreshed = h.commands.try_iter().any(|c| {
+        matches!(
+            c,
+            Command::Fetch(Want::Mcp { ref session, mode: McpMode::Refresh }) if session == "plain"
+        )
+    });
+    assert!(refreshed, "session-card-refresh should trigger MCP refresh");
+
+    h.serve();
+    h.rt.update(|state, _| state.open_session("s1"));
+    h.serve();
+    assert!(h.shows("overview-refresh"));
+    let _ = h.commands.try_iter().count();
+    h.click_at("overview-refresh");
+    assert!(
+        h.shows("overview-refresh"),
+        "clicking bot panel refresh must not hit the opener and close the popover"
+    );
+    let bot_refreshed = h.commands.try_iter().any(|c| {
+        matches!(
+            c,
+            Command::Fetch(Want::Mcp { ref session, mode: McpMode::Refresh }) if session == "s1"
+        )
+    });
+    assert!(bot_refreshed, "overview-refresh should trigger MCP refresh");
 }
