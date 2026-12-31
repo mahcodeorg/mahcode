@@ -9,6 +9,14 @@ enum BridgeRequest: Equatable {
     case openExternal(URL)
     /// Returns (and clears) pairing links received before the page listened.
     case drainLinks
+    case pushInfo
+    case pushPermission
+    case pushRequestPermission
+    case pushRegister
+    /// The session on screen (nil: none), for banners while the app is active.
+    case pushSetOpenSession(sessionId: String?)
+    /// Returns (and clears) push events received before the page listened.
+    case drainPush
 
     static let keyPrefix = "mahcode."
     static let maxKeyLength = 256
@@ -20,6 +28,7 @@ enum BridgeRequest: Equatable {
         case invalidKey
         case invalidValue
         case invalidURL
+        case invalidSession
 
         var description: String {
             switch self {
@@ -28,6 +37,7 @@ enum BridgeRequest: Equatable {
             case .invalidKey: return "invalid storage key"
             case .invalidValue: return "invalid storage value"
             case .invalidURL: return "only http(s) URLs can be opened"
+            case .invalidSession: return "invalid session id"
             }
         }
     }
@@ -47,6 +57,25 @@ enum BridgeRequest: Equatable {
             return .success(.openExternal(url))
         case "links.drain":
             return .success(.drainLinks)
+        case "push.info":
+            return .success(.pushInfo)
+        case "push.permission":
+            return .success(.pushPermission)
+        case "push.requestPermission":
+            return .success(.pushRequestPermission)
+        case "push.register":
+            return .success(.pushRegister)
+        case "push.setOpenSession":
+            switch dict["sessionId"] {
+            case nil, is NSNull:
+                return .success(.pushSetOpenSession(sessionId: nil))
+            case let id as String where UUID(uuidString: id) != nil:
+                return .success(.pushSetOpenSession(sessionId: id))
+            default:
+                return .failure(.invalidSession)
+            }
+        case "push.drain":
+            return .success(.drainPush)
         default:
             return .failure(.unknownOp(op))
         }

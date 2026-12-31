@@ -2,7 +2,7 @@ import Foundation
 
 // Plain-executable test harness (Command Line Tools ship no XCTest runner).
 // Built and run by `scripts/macos-app.sh --test` together with the pure
-// sources: WebAssets, BridgeRequest, DeepLinkQueue, Keychain.
+// sources: WebAssets, BridgeRequest, DeepLinkQueue, PushSupport, Keychain.
 
 var failures = 0
 var passed = 0
@@ -104,6 +104,66 @@ for index in 0..<20 { queue.requeue("mahcode://pair?r=\(index)") }
 let requeued = queue.drain()
 check(requeued.count == DeepLinkQueue.capacity, "requeue is bounded by capacity")
 check(requeued.first == "mahcode://pair?r=\(20 - DeepLinkQueue.capacity)" && requeued.last == "mahcode://pair?r=19", "requeue keeps newest links")
+
+// MARK: Push bridge calls
+
+check(BridgeRequest.parse(["op": "push.info"]) == .success(.pushInfo), "push.info parses")
+check(BridgeRequest.parse(["op": "push.permission"]) == .success(.pushPermission), "push.permission parses")
+check(BridgeRequest.parse(["op": "push.requestPermission"]) == .success(.pushRequestPermission), "push.requestPermission parses")
+check(BridgeRequest.parse(["op": "push.register"]) == .success(.pushRegister), "push.register parses")
+check(BridgeRequest.parse(["op": "push.drain"]) == .success(.drainPush), "push.drain parses")
+let sessionId = "0b9e2a52-6a77-4f7e-9a57-2f7f0c1d9a11"
+check(BridgeRequest.parse(["op": "push.setOpenSession", "sessionId": sessionId]) == .success(.pushSetOpenSession(sessionId: sessionId)), "open session parses")
+check(BridgeRequest.parse(["op": "push.setOpenSession", "sessionId": NSNull()]) == .success(.pushSetOpenSession(sessionId: nil)), "no open session parses")
+check(BridgeRequest.parse(["op": "push.setOpenSession"]) == .success(.pushSetOpenSession(sessionId: nil)), "absent session parses")
+check(BridgeRequest.parse(["op": "push.setOpenSession", "sessionId": "x'); alert(1)"]) == .failure(.invalidSession), "junk session rejected")
+check(BridgeRequest.parse(["op": "push.setOpenSession", "sessionId": 7]) == .failure(.invalidSession), "numeric session rejected")
+
+// MARK: Push environment, token and fields
+
+check(PushSupport.environment(entitlementValue: "production") == "production", "production entitlement")
+check(PushSupport.environment(entitlementValue: "development") == "sandbox", "development is the sandbox")
+check(PushSupport.environment(entitlementValue: nil) == nil, "no entitlement, no push")
+check(PushSupport.environment(entitlementValue: "beta") == nil, "unknown value, no push")
+check(PushSupport.environment(entitlementValue: true) == nil, "non-string value, no push")
+check(PushSupport.hexToken(Data([0x00, 0x0f, 0xa0, 0xff])) == "000fa0ff", "token as hex")
+check(
+    PushSupport.fields(["session_id": "s", "kind": "test", "machine_id": "m", "aps": ["alert": "x"], "other": "y"])
+        == ["session_id": "s", "kind": "test", "machine_id": "m"], "only the custom fields")
+check(PushSupport.fields(["session_id": 1, "machine_id": String(repeating: "m", count: 200)]).isEmpty, "bad fields dropped")
+check(!PushSupport.showsBanner(sessionId: "AB", openSession: "ab", appActive: true, windowVisible: true), "no banner for the session on screen")
+check(PushSupport.showsBanner(sessionId: "ab", openSession: "ab", appActive: false, windowVisible: true), "banner while another app is in front")
+check(PushSupport.showsBanner(sessionId: "ab", openSession: "ab", appActive: true, windowVisible: false), "banner with the window closed")
+check(PushSupport.showsBanner(sessionId: "cd", openSession: "ab", appActive: true, windowVisible: true), "banner for another session")
+check(PushSupport.showsBanner(sessionId: nil, openSession: nil, appActive: true, windowVisible: true), "banner without a session")
+
+// MARK: PushQueue
+
+let pushQueue = PushQueue()
+var events: [PushEvent] = []
+pushQueue.deliver = { events.append($0) }
+pushQueue.receive(.tap(["session_id": "cold"]))
+pushQueue.receive(.error("old"))
+pushQueue.receive(.token("t1"))
+check(events.isEmpty, "nothing delivered before the page drains")
+var drained = pushQueue.drain()
+check(drained["taps"] as? [[String: String]] == [["session_id": "cold"]], "a tap that started the app is kept")
+check(drained["token"] as? String == "t1" && drained["error"] == nil, "a token clears an earlier error")
+drained = pushQueue.drain()
+check((drained["taps"] as? [[String: String]])?.isEmpty == true && drained["token"] == nil, "drain clears")
+pushQueue.receive(.token("t2"))
+check(events == [.token("t2")], "delivers when ready")
+pushQueue.pageWillLoad()
+pushQueue.receive(.error("offline"))
+check(events.count == 1 && pushQueue.drain()["error"] as? String == "offline", "buffers again after reload")
+pushQueue.requeue(.tap(["session_id": "again"]))
+pushQueue.receive(.tap(["session_id": "after"]))
+check(events.count == 1, "a failed delivery stops delivering")
+check((pushQueue.drain()["taps"] as? [[String: String]])?.count == 2, "requeued tap is returned")
+pushQueue.pageWillLoad()
+for index in 0..<20 { pushQueue.receive(.tap(["session_id": "\(index)"])) }
+let kept = pushQueue.drain()["taps"] as? [[String: String]] ?? []
+check(kept.count == PushQueue.capacity && kept.last == ["session_id": "19"], "taps are bounded, newest kept")
 
 // MARK: Keychain (real login keychain, isolated test service)
 

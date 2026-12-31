@@ -8,14 +8,16 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
 
     private let webView: WKWebView
     private let links: DeepLinkQueue
+    private let pushService: PushService
     private var crashTimestamps: [Date] = []
 
-    init(webRoot: URL, keychain: Keychain, links: DeepLinkQueue) {
+    init(webRoot: URL, keychain: Keychain, links: DeepLinkQueue, push pushService: PushService) {
         self.links = links
+        self.pushService = pushService
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(SchemeHandler(root: webRoot), forURLScheme: WebAssets.scheme)
         config.userContentController.addScriptMessageHandler(
-            Bridge(keychain: keychain, links: links), contentWorld: .page, name: Bridge.name)
+            Bridge(keychain: keychain, links: links, push: pushService), contentWorld: .page, name: Bridge.name)
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         webView = WKWebView(frame: .zero, configuration: config)
@@ -40,6 +42,7 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
         webView.navigationDelegate = self
         webView.uiDelegate = self
         links.deliver = { [weak self] link in self?.push(link) }
+        pushService.queue.deliver = { [weak self] event in self?.deliver(event) }
         webView.load(URLRequest(url: WebAssets.startURL))
     }
 
@@ -62,6 +65,22 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
         }
     }
 
+    private func deliver(_ event: PushEvent) {
+        webView.callAsyncJavaScript(
+            "window.dispatchEvent(new CustomEvent(name, { detail: detail })); return true;",
+            arguments: ["name": event.name, "detail": event.detail], in: nil, in: .page
+        ) { [weak self] result in
+            if case .failure = result { self?.pushService.queue.requeue(event) }
+        }
+    }
+
+    /// The page is going away: it must drain again, and shows no session.
+    private func pageWillLoad() {
+        links.pageWillLoad()
+        pushService.queue.pageWillLoad()
+        pushService.openSession = nil
+    }
+
     // MARK: Menu actions
 
     @objc func reloadPage(_ sender: Any?) {
@@ -70,7 +89,7 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
     }
 
     private func performReload() {
-        links.pageWillLoad()
+        pageWillLoad()
         if webView.url == nil { webView.load(URLRequest(url: WebAssets.startURL)) } else { webView.reload() }
     }
 
@@ -81,7 +100,7 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
     // MARK: WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        links.pageWillLoad()
+        pageWillLoad()
     }
 
     func webView(
