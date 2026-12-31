@@ -269,6 +269,17 @@ impl Chat {
         store: &Store,
     ) {
         self.running = is_running(session_id, bots, outbox, store);
+        self.rebuild_rows(session_id, bots, outbox, store);
+    }
+
+    /// Rebuild with the running state already determined by the read-only overlay.
+    pub(in crate::ui) fn rebuild_rows(
+        &mut self,
+        session_id: &str,
+        bots: &[Bot],
+        outbox: &Outbox,
+        store: &Store,
+    ) {
         let mut delivery = HashMap::new();
         let mut waiting = Vec::new();
         let mut pending = 0;

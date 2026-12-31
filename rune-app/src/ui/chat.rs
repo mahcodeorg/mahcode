@@ -497,9 +497,16 @@ fn transcript_list(
     let bot = (!in_overlay)
         .then(|| s.bots.iter().find(|b| b.session_id == target_session_id))
         .flatten();
-    let activity = (!in_overlay)
-        .then(|| super::activity::view(s, chat, bot, &session, theme, narrow, reduced_motion))
-        .flatten();
+    let activity = super::activity::view(
+        s,
+        chat,
+        bot,
+        &session,
+        theme,
+        narrow,
+        reduced_motion,
+        in_overlay,
+    );
     let chat_key = if in_overlay {
         format!("overlay-chat-{session}")
     } else {

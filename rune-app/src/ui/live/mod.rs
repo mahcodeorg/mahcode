@@ -141,6 +141,7 @@ impl State {
         self.session_card.asked_automations.clear();
         self.telemetry_reconnected();
         // Events were missed: read again what they would have said.
+        self.reload_child_overlay();
         self.ask(Request::Bots);
         self.ask(Request::BotOrder);
         for chat in self.chats.values_mut() {

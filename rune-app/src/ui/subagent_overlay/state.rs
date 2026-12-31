@@ -25,17 +25,15 @@ pub struct ChildOverlayState {
     pub record: Option<Session>,
     pub finished: Option<bool>,
     pub load_error: Option<String>,
-    pub buffering: bool,
-    pub replay_events: Vec<Event>,
-    pub buffered_events: Vec<Event>,
+    opened_at: u64,
     pub live_events: usize,
     pub reload_at: Option<f64>,
     pub poll_at: Option<f64>,
-    pub last_clock: f64,
+    reload_pending: bool,
 }
 
 impl ChildOverlayState {
-    fn new(session_id: String, seq: u64, replay_events: Vec<Event>) -> Self {
+    fn new(session_id: String, seq: u64, opened_at: u64) -> Self {
         Self {
             session_id,
             seq,
@@ -44,13 +42,11 @@ impl ChildOverlayState {
             record: None,
             finished: None,
             load_error: None,
-            buffering: true,
-            replay_events,
-            buffered_events: Vec::new(),
+            opened_at,
             live_events: 0,
             reload_at: None,
             poll_at: None,
-            last_clock: 0.0,
+            reload_pending: false,
         }
     }
 
@@ -151,20 +147,23 @@ impl State {
 
     /// Retries loading the currently open child overlay after a failed fetch.
     pub fn retry_child_overlay(&mut self) {
+        self.request_child_page(false);
+    }
+
+    fn request_child_page(&mut self, replace_only_when_persisted: bool) {
         let Some(overlay) = self.child_overlay.as_mut() else {
             return;
         };
-        overlay.seq = overlay.seq.wrapping_add(1);
+        self.child_request_seq += 1;
+        overlay.seq = self.child_request_seq;
         overlay.load_error = None;
-        overlay.buffering = true;
-        overlay.buffered_events.clear();
         let session_id = overlay.session_id.clone();
         let seq = overlay.seq;
         self.ask(Request::ChildSession {
             session_id,
             generation: self.generation,
             seq,
-            replace_only_when_persisted: false,
+            replace_only_when_persisted,
         });
     }
 
@@ -192,12 +191,8 @@ impl State {
             self.child_overlay = None;
             return;
         };
-        let next_seq = self
-            .child_overlay
-            .as_ref()
-            .map_or(1, |o| o.seq.wrapping_add(1));
-        let replay = self.child_log.events_for(&top.session_id);
-        let mut overlay = ChildOverlayState::new(top.session_id.clone(), next_seq, replay);
+        let mut overlay =
+            ChildOverlayState::new(top.session_id.clone(), 0, self.child_log.cursor());
         overlay.record = self.overview.store.session(&top.session_id).cloned();
         let running = overlay.status(top.status) == ChildStatus::Running;
         overlay.chat.running = running;
@@ -205,12 +200,7 @@ impl State {
         if let Some(tx) = tx {
             tx.focus("subagent-overlay-panel", false);
         }
-        self.ask(Request::ChildSession {
-            session_id: top.session_id,
-            generation: self.generation,
-            seq: next_seq,
-            replace_only_when_persisted: false,
-        });
+        self.request_child_page(false);
     }
 
     pub(in crate::ui) fn apply_child_reply(
@@ -237,31 +227,49 @@ impl State {
                     overlay.record = Some(*sess);
                 }
                 let persisted = page.messages.iter().any(|m| m.role == Role::Assistant);
+                let fallback = self.child_stack.last().and_then(|c| c.status);
+                let running = overlay.status(fallback) == ChildStatus::Running;
                 if !replace_only_when_persisted || persisted {
-                    let replay = std::mem::take(&mut overlay.replay_events);
-                    overlay.chat.transcript = Transcript::from_page(page);
-                    overlay.chat.loaded = true;
-                    if should_replay_log(&overlay.chat.transcript.messages, overlay.record.as_ref())
-                    {
-                        for ev in &replay {
-                            apply_child_event(&mut overlay.chat, &session_id, ev);
+                    if overlay.chat.loaded {
+                        // An offline gap cannot be replayed. Keep the streamed step and
+                        // merge the daemon's history until it supplies the finished answer.
+                        overlay.chat.transcript.refresh(page, running || !persisted);
+                    } else {
+                        let replay_from =
+                            if should_replay_log(&page.messages, overlay.record.as_ref()) {
+                                0
+                            } else {
+                                overlay.opened_at
+                            };
+                        overlay.chat.transcript = Transcript::from_page(page);
+                        let stored: std::collections::HashSet<_> = overlay
+                            .chat
+                            .transcript
+                            .messages
+                            .iter()
+                            .filter(|m| m.role == Role::Assistant)
+                            .map(|m| m.id.clone())
+                            .collect();
+                        for event in self.child_log.events_since(&session_id, replay_from) {
+                            if matches!(event, Event::TokenDelta { message_id, .. }
+                                | Event::ThinkingDelta { message_id, .. } if stored.contains(message_id))
+                            {
+                                continue;
+                            }
+                            apply_child_event(&mut overlay.chat, &session_id, event);
                         }
+                        overlay.chat.loaded = true;
                     }
                 }
-                let buffered = std::mem::take(&mut overlay.buffered_events);
-                overlay.buffering = false;
-                for ev in &buffered {
-                    apply_child_event(&mut overlay.chat, &session_id, ev);
-                }
-                let fallback = self.child_stack.last().and_then(|c| c.status);
-                overlay.chat.running = overlay.status(fallback) == ChildStatus::Running;
-                overlay
-                    .chat
-                    .rebuild(&session_id, &self.bots, &self.outbox, &self.overview.store);
+                overlay.chat.running = running;
+                overlay.chat.rebuild_rows(
+                    &session_id,
+                    &self.bots,
+                    &self.outbox,
+                    &self.overview.store,
+                );
             }
             Err(err) => {
-                overlay.buffering = false;
-                overlay.buffered_events.clear();
                 overlay.load_error = Some(err);
             }
         }
@@ -277,22 +285,13 @@ impl State {
         if let Event::SubagentCompleted {
             child_session_id,
             success,
-            summary,
             ..
         } = event
             && child_session_id == &target_id
         {
             overlay.finished = Some(*success);
-            overlay.reload_at = Some(overlay.last_clock + RELOAD_DELAY_SECS);
-            if let Some(sum) = summary
-                && let Some(link) = overlay.chat.subagents.get_mut(child_session_id)
-            {
-                link.summary = Some(sum.clone());
-            }
-            return;
-        }
-
-        if let Event::SessionStatusChanged { session_id, status } = event
+            overlay.reload_pending = true;
+        } else if let Event::SessionStatusChanged { session_id, status } = event
             && session_id == &target_id
         {
             if status == "running" {
@@ -314,16 +313,18 @@ impl State {
             return;
         }
 
-        if overlay.buffering {
-            overlay.buffered_events.push(event.clone());
-        } else {
+        if overlay.chat.loaded {
             apply_child_event(&mut overlay.chat, &target_id, event);
-            let fallback = self.child_stack.last().and_then(|c| c.status);
-            overlay.chat.running = overlay.status(fallback) == ChildStatus::Running;
-            overlay
-                .chat
-                .rebuild(&target_id, &self.bots, &self.outbox, &self.overview.store);
         }
+        let fallback = self.child_stack.last().and_then(|c| c.status);
+        overlay.chat.running = overlay.status(fallback) == ChildStatus::Running;
+        if !overlay.chat.running {
+            overlay.chat.activity_retry = None;
+            overlay.chat.retrying = None;
+        }
+        overlay
+            .chat
+            .rebuild_rows(&target_id, &self.bots, &self.outbox, &self.overview.store);
     }
 
     pub(in crate::ui) fn poll_child_overlay(&mut self, clock: f64, tx: &mut Tx) -> bool {
@@ -333,20 +334,17 @@ impl State {
         let Some(overlay) = self.child_overlay.as_mut() else {
             return false;
         };
-        overlay.last_clock = clock;
-        let mut pending = Vec::new();
+        if std::mem::take(&mut overlay.reload_pending) {
+            // The first frame after receipt supplies a fresh Rune clock.
+            overlay.reload_at = Some(clock + RELOAD_DELAY_SECS);
+        }
+        let mut reload = false;
+        let mut poll = false;
 
         if let Some(due) = overlay.reload_at {
             if clock >= due {
                 overlay.reload_at = None;
-                overlay.buffering = true;
-                overlay.seq = overlay.seq.wrapping_add(1);
-                pending.push(Request::ChildSession {
-                    session_id: overlay.session_id.clone(),
-                    generation: self.generation,
-                    seq: overlay.seq,
-                    replace_only_when_persisted: true,
-                });
+                reload = true;
             } else {
                 tx.wake_at_key(CHILD_OVERLAY_WAKE, due);
             }
@@ -357,13 +355,7 @@ impl State {
             let due = *overlay.poll_at.get_or_insert(clock + ATTACHED_POLL_SECS);
             if clock >= due {
                 overlay.poll_at = Some(clock + ATTACHED_POLL_SECS);
-                overlay.seq = overlay.seq.wrapping_add(1);
-                pending.push(Request::ChildSession {
-                    session_id: overlay.session_id.clone(),
-                    generation: self.generation,
-                    seq: overlay.seq,
-                    replace_only_when_persisted: false,
-                });
+                poll = true;
                 tx.wake_at_key(CHILD_OVERLAY_WAKE, clock + ATTACHED_POLL_SECS);
             } else {
                 tx.wake_at_key(CHILD_OVERLAY_WAKE, due);
@@ -371,11 +363,10 @@ impl State {
         } else {
             overlay.poll_at = None;
         }
-        let requested = !pending.is_empty();
-        for req in pending {
-            self.ask(req);
+        if reload || poll {
+            self.request_child_page(reload && !poll);
         }
-        requested
+        reload || poll
     }
 }
 
@@ -387,6 +378,11 @@ fn apply_child_event(chat: &mut Chat, target_id: &str, event: &Event) {
             message_id,
             delta,
         } if session_id == target_id => {
+            chat.retrying = None;
+            chat.activity_retry = None;
+            chat.streaming_message_id = Some(message_id.clone());
+            chat.turn_started_at_ms.get_or_insert(now_ms);
+            chat.streaming_thinking_len += delta.len();
             let step = chat.transcript.step_mut(message_id, "");
             let thinking = step.thinking.get_or_insert_with(String::new);
             thinking.push_str(delta);
@@ -398,6 +394,39 @@ fn apply_child_event(chat: &mut Chat, target_id: &str, event: &Event) {
         } if session_id == target_id => {
             let step = chat.transcript.step_mut(message_id, "");
             step.content.push_str(delta);
+            chat.retrying = None;
+            chat.activity_retry = None;
+            chat.streaming_message_id = Some(message_id.clone());
+            chat.turn_started_at_ms.get_or_insert(now_ms);
+            chat.streaming_content_len += delta.len();
+        }
+        Event::ProviderRetry {
+            session_id,
+            message_id,
+            attempt,
+            max_retries,
+            error,
+            retry_in_seconds,
+        } if session_id == target_id => {
+            if chat.transcript.contains(message_id) {
+                let step = chat.transcript.step_mut(message_id, "");
+                step.content.clear();
+                step.thinking = None;
+                step.tool_calls.clear();
+            }
+            chat.streaming_message_id = None;
+            chat.streaming_content_len = 0;
+            chat.streaming_thinking_len = 0;
+            chat.activity_retry = Some((
+                *attempt,
+                *max_retries,
+                *retry_in_seconds,
+                error.clone(),
+                now_ms,
+            ));
+            chat.retrying = Some(format!(
+                "Retry {attempt} of {max_retries} in {retry_in_seconds} s: {error}"
+            ));
         }
         Event::ToolStarted {
             session_id,

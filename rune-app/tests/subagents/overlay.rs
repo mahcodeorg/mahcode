@@ -92,6 +92,21 @@ impl Harness {
         self.rt.frame(1.0 / 60.0);
     }
 
+    fn open_child(&mut self, id: &str, kind: ChildKind) {
+        self.rt.update(|s, tx| {
+            s.open_child_from_main(
+                ChildRef {
+                    session_id: id.into(),
+                    agent: None,
+                    status: Some(mahcode_app::model::subagent::ChildStatus::Running),
+                    kind,
+                    opener_key: None,
+                },
+                tx,
+            );
+        });
+    }
+
     fn emit(&mut self, event: Event) {
         self.rt
             .update(|s, _| s.live(Incoming::Messages(vec![ServerMessage::Event(event)])));
@@ -426,6 +441,35 @@ fn child_event_log_replay_buffering_and_no_duplicates() {
         .unwrap()
         .content;
     assert_eq!(content, "Alpha Beta Gamma");
+
+    h.rt.update(|s, _| {
+        s.live(Incoming::Down);
+        s.live(Incoming::Up);
+    });
+    let requests: Vec<_> = h.requests.try_iter().collect();
+    assert!(
+        requests
+            .iter()
+            .any(|r| matches!(r, Request::ChildSession { .. }))
+    );
+    for request in requests {
+        if let Some(reply) = loader::fetch(&h.source, request) {
+            h.rt.update(|s, _| s.apply(reply));
+        }
+    }
+    assert_eq!(
+        h.rt.state
+            .child_overlay
+            .as_ref()
+            .unwrap()
+            .chat
+            .transcript
+            .messages
+            .last()
+            .unwrap()
+            .content,
+        "Alpha Beta Gamma"
+    );
 }
 
 #[test]
@@ -470,31 +514,29 @@ fn late_reply_and_switches_and_two_transcripts_isolation() {
         "late reply for closed overlay must change nothing"
     );
 
-    // Reopen and verify failed read error + retry.
+    h.open_child("kid-1", ChildKind::Subagent);
+    let seq = h.rt.state.child_overlay.as_ref().unwrap().seq;
     h.rt.update(|s, _| {
         s.apply(mahcode_app::ui::Reply::ChildSession {
             session_id: "kid-1".into(),
             generation: s.generation,
-            seq: 999,
+            seq,
             replace_only_when_persisted: false,
-            result: Err("boom".into()),
+            result: Err("invented fixture error".into()),
         });
     });
-
-    // Chat switch clears child_stack and child_log.
-    h.rt.update(|s, tx| {
-        s.open_child_from_main(
-            ChildRef {
-                session_id: "kid-1".into(),
-                agent: Some("Kid".into()),
-                status: None,
-                kind: ChildKind::Subagent,
-                opener_key: None,
-            },
-            tx,
-        );
-    });
+    h.rt.frame(1.0 / 60.0);
+    assert!(h.text().contains("invented fixture error"));
+    h.rt.click("subagent-overlay-retry");
     h.serve();
+    assert!(
+        h.rt.state
+            .child_overlay
+            .as_ref()
+            .unwrap()
+            .load_error
+            .is_none()
+    );
     assert!(h.rt.state.overlay_open());
 
     // Two transcripts drawn at once: both Main reply and Child reply are in the UI tree,
@@ -515,4 +557,30 @@ fn late_reply_and_switches_and_two_transcripts_isolation() {
     assert!(!h.rt.state.overlay_open());
     assert_eq!(h.rt.state.child_log.root_session_id(), "s2");
     assert_eq!(h.rt.state.active_page, ActivePage::Chat);
+}
+
+#[test]
+fn same_child_reopened_rejects_first_read() {
+    let mut h = Harness::open("overlay_reopened", &[], (1200.0, 800.0));
+    h.open_child("kid", ChildKind::Subagent);
+    let old = h.rt.state.child_overlay.as_ref().unwrap().seq;
+    h.rt.update(|s, tx| s.close_all_child_overlays(Some(tx)));
+    h.open_child("kid", ChildKind::Subagent);
+    h.rt.update(|s, _| {
+        s.apply(mahcode_app::ui::Reply::ChildSession {
+            session_id: "kid".into(),
+            generation: s.generation,
+            seq: old,
+            replace_only_when_persisted: false,
+            result: Err("stale".into()),
+        });
+    });
+    assert!(
+        h.rt.state
+            .child_overlay
+            .as_ref()
+            .unwrap()
+            .load_error
+            .is_none()
+    );
 }

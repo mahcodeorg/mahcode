@@ -120,12 +120,12 @@ fn scan_id_json(output: &str) -> Option<String> {
                 let val = colon.trim_start();
                 let inner = val.strip_prefix("\\\"").or_else(|| val.strip_prefix('"'));
                 if let Some(inner) = inner
-                    && inner.len() >= 36
-                    && is_uuid(&inner[..36])
+                    && let Some(id) = inner.get(..36)
+                    && is_uuid(id)
                 {
                     let end = &inner[36..];
                     if end.starts_with("\\\"") || end.starts_with('"') {
-                        return Some(inner[..36].to_owned());
+                        return Some(id.to_owned());
                     }
                 }
             }

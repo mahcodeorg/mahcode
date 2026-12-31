@@ -328,3 +328,23 @@ fn create_session_tool_and_output_parsing_match_web() {
     );
     assert_eq!(child_status_for_session(None), None);
 }
+
+#[test]
+fn malformed_session_id_can_split_a_utf8_character_at_byte_36() {
+    let output = format!("reply: \"id\": \"x{}\"", "я".repeat(25));
+    assert_eq!(
+        mahcode_app::model::attached_session::create_session_id(Some(&output)),
+        None
+    );
+}
+
+#[test]
+fn persisted_call_ids_strip_only_the_owning_message_prefix() {
+    let body = r#"[{"id":"message","role":"assistant","content":"","tool_calls":[
+        {"id":"message:call:1","tool_name":"shell"},
+        {"id":"other:call","tool_name":"shell"}
+    ]}]"#;
+    let messages = mahcode_app::model::api::parse_messages(body).unwrap();
+    assert_eq!(messages[0].tool_calls[0].id, "call:1");
+    assert_eq!(messages[0].tool_calls[1].id, "other:call");
+}

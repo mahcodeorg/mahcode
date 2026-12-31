@@ -593,6 +593,7 @@ pub struct State {
     /// Recorded descendant events for the chat in front.
     pub child_log: crate::model::child_event_log::ChildEventLog,
     /// Live state of the currently open child overlay.
+    pub child_request_seq: u64,
     pub child_overlay: Option<crate::ui::subagent_overlay::ChildOverlayState>,
     pub focused: bool,
     /// Drafts and unconfirmed messages are written to disk.
@@ -764,6 +765,7 @@ impl State {
             next_clock_at: None,
             child_stack: Vec::new(),
             child_log: crate::model::child_event_log::ChildEventLog::default(),
+            child_request_seq: 0,
             child_overlay: None,
             focused: false,
             persists: false,

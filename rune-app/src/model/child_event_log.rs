@@ -51,7 +51,8 @@ pub fn event_session_id(event: &Event) -> Option<&str> {
 pub struct ChildEventLog {
     root_session_id: String,
     cap: usize,
-    events: HashMap<String, VecDeque<Event>>,
+    events: HashMap<String, VecDeque<(u64, Event)>>,
+    cursor: u64,
 }
 
 impl Default for ChildEventLog {
@@ -66,6 +67,7 @@ impl ChildEventLog {
             root_session_id,
             cap: cap.max(1),
             events: HashMap::new(),
+            cursor: 0,
         }
     }
 
@@ -96,16 +98,27 @@ impl ChildEventLog {
             return;
         }
         let queue = self.events.entry(session_id.to_owned()).or_default();
-        queue.push_back(event.clone());
+        self.cursor += 1;
+        queue.push_back((self.cursor, event.clone()));
         while queue.len() > self.cap {
             queue.pop_front();
         }
     }
 
     pub fn events_for(&self, session_id: &str) -> Vec<Event> {
+        self.events_since(session_id, 0).cloned().collect()
+    }
+
+    pub fn cursor(&self) -> u64 {
+        self.cursor
+    }
+
+    pub fn events_since(&self, session_id: &str, cursor: u64) -> impl Iterator<Item = &Event> {
         self.events
             .get(session_id)
-            .map(|q| q.iter().cloned().collect())
-            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .filter(move |(seq, _)| *seq > cursor)
+            .map(|(_, event)| event)
     }
 }

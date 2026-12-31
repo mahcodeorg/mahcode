@@ -40,6 +40,7 @@ pub(super) fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn view(
     s: &State,
     chat: &Chat,
@@ -48,6 +49,7 @@ pub(super) fn view(
     theme: &Theme,
     narrow: bool,
     reduced_motion: bool,
+    read_only: bool,
 ) -> Option<El> {
     let now_ms = chrono::Utc::now().timestamp_millis();
     let compacting = bot.is_some_and(|b| b.compacting && !b.summarizing);
@@ -101,7 +103,7 @@ pub(super) fn view(
             .collect(),
         _ => Vec::new(),
     };
-    let expandable = !ids.is_empty();
+    let expandable = !read_only && !ids.is_empty();
     let details_open = expandable
         && ids
             .iter()

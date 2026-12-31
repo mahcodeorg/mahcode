@@ -94,7 +94,20 @@ pub fn parse_health(body: &str) -> Result<HealthInfo, String> {
 }
 
 pub fn parse_messages(body: &str) -> Result<Vec<Message>, String> {
-    serde_json::from_str(body).map_err(|e| format!("unexpected messages response: {e}"))
+    let mut messages: Vec<Message> =
+        serde_json::from_str(body).map_err(|e| format!("unexpected messages response: {e}"))?;
+    for message in &mut messages {
+        for call in &mut message.tool_calls {
+            if let Some(id) = call
+                .id
+                .strip_prefix(message.id.as_str())
+                .and_then(|suffix| suffix.strip_prefix(':'))
+            {
+                call.id = id.to_owned();
+            }
+        }
+    }
+    Ok(messages)
 }
 
 pub fn parse_processes(body: &str) -> Result<Vec<BackgroundProcessWire>, String> {
