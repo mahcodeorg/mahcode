@@ -22,6 +22,7 @@ pub(super) struct After {
     /// Chats to read again.
     reload: HashSet<String>,
     child_rebuild: bool,
+    child_reload: bool,
     bots: bool,
     /// The overview's list of sessions changed.
     sessions: bool,
@@ -111,8 +112,13 @@ impl State {
     /// Tells the daemon which chats to stream.
     pub(super) fn watch(&mut self) {
         // A chat left now misses the end of its step.
-        self.register_listed_children();
         let root = self.child_log.root_session_id().to_owned();
+        let other_watched = self
+            .bot()
+            .filter(|bot| !bot.private && bot.session_id != root)
+            .map(|bot| bot.session_id.clone());
+        self.child_log.set_other_watched(other_watched.as_deref());
+        self.register_listed_children();
         if let Some(chat) = self.chats.get(&root) {
             super::subagent_overlay::register_transcript_children(&mut self.child_log, &root, chat);
         }
@@ -235,6 +241,9 @@ impl State {
         }
         if after.child_rebuild {
             self.rebuild_child_overlay();
+        }
+        if after.child_reload {
+            self.reload_child_overlay();
         }
         self.settle_running();
         for session_id in &after.reload {
@@ -784,6 +793,10 @@ impl State {
                 }
             }
             Event::SessionHistoryChanged { session_id } => {
+                after.child_reload |= self
+                    .child_overlay
+                    .as_ref()
+                    .is_some_and(|o| o.session_id == session_id);
                 if self.chats.contains_key(&session_id) {
                     after.reload.insert(session_id);
                 }

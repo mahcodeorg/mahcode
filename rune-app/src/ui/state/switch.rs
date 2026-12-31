@@ -139,6 +139,7 @@ impl State {
         let (mut attachments, mut reopen, mut reopen_managed) = (HashMap::new(), None, None);
         let mut drafts_kept = None;
         let history_kept = stay.then(|| std::mem::take(&mut self.composer_menu.prompt_history));
+        let child_kept = stay.then(|| self.take_child_reconnect()).flatten();
         if stay {
             let shown = self.active_page == ActivePage::NewSession;
             drafts_kept = Some((std::mem::take(&mut self.new_sessions), shown));
@@ -170,6 +171,7 @@ impl State {
         self.attachments = attachments;
         self.reopen = reopen;
         self.reopen_managed = reopen_managed;
+        self.reopen_child = child_kept;
         if let Some(history) = history_kept {
             self.composer_menu.prompt_history = history;
         }
@@ -258,6 +260,7 @@ impl State {
         self.process_log = None;
         self.child_stack.clear();
         self.child_overlay = None;
+        self.reopen_child = None;
         self.child_log.clear();
         for item in self.attachments.values().flat_map(|a| &a.items) {
             self.composer_thumbs.evict(&item.id);

@@ -29,14 +29,14 @@ fn write_fixtures(name: &str, files: &[(&str, Value)]) -> Source {
     Source::Fixtures(dir)
 }
 
-struct Harness {
-    rt: Runtime<State>,
-    requests: Receiver<Request>,
+pub(super) struct Harness {
+    pub(super) rt: Runtime<State>,
+    pub(super) requests: Receiver<Request>,
     source: Source,
 }
 
 impl Harness {
-    fn open(name: &str, files: &[(&str, Value)], size: (f32, f32)) -> Self {
+    pub(super) fn open(name: &str, files: &[(&str, Value)], size: (f32, f32)) -> Self {
         let source = write_fixtures(name, files);
         let (tx, requests) = mpsc::channel();
         let mut state = State::new(source.name(), tx);
@@ -58,7 +58,7 @@ impl Harness {
         h
     }
 
-    fn serve(&mut self) {
+    pub(super) fn serve(&mut self) {
         let asked: Vec<Request> = self.requests.try_iter().collect();
         for req in asked {
             if let Some(reply) = loader::fetch(&self.source, req) {
@@ -92,7 +92,7 @@ impl Harness {
         self.rt.frame(1.0 / 60.0);
     }
 
-    fn open_child(&mut self, id: &str, kind: ChildKind) {
+    pub(super) fn open_child(&mut self, id: &str, kind: ChildKind) {
         self.rt.update(|s, tx| {
             s.open_child_from_main(
                 ChildRef {
@@ -107,7 +107,7 @@ impl Harness {
         });
     }
 
-    fn emit(&mut self, event: Event) {
+    pub(super) fn emit(&mut self, event: Event) {
         self.rt
             .update(|s, _| s.live(Incoming::Messages(vec![ServerMessage::Event(event)])));
         self.rt.frame(1.0 / 60.0);
@@ -122,7 +122,7 @@ impl Harness {
             .join(" | ")
     }
 
-    fn esc(&mut self) {
+    pub(super) fn esc(&mut self) {
         self.rt.key(KeyEvent {
             key: Key::Escape,
             mods: Mods::default(),
@@ -228,7 +228,7 @@ fn wide_drawer_geometry_nested_stack_escape_and_backdrop() {
         }
     });
     h.rt.frame(1.0 / 60.0);
-    h.rt.click("tl-ka1:kc1");
+    h.rt.click("tl-child-kid-1-ka1:kc1");
     h.serve();
 
     assert_eq!(h.rt.state.child_stack.len(), 2);
@@ -266,7 +266,7 @@ fn wide_drawer_geometry_nested_stack_escape_and_backdrop() {
         }
     });
     h.rt.frame(1.0 / 60.0);
-    h.rt.click("tl-ka1:kc1");
+    h.rt.click("tl-child-kid-1-ka1:kc1");
     h.serve();
     assert_eq!(h.rt.state.child_stack.len(), 2);
     h.rt.click("subagent-overlay-backdrop");
@@ -334,6 +334,14 @@ fn attached_session_overlay_and_open_session_and_phone_width() {
         .find(|e| e.key.as_deref() == Some("subagent-overlay-panel"))
         .expect("phone overlay panel");
     assert!((panel.rect[2] - 390.0).abs() < 1.0);
+    let footer = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some("subagent-overlay-footer"))
+        .unwrap();
+    assert!(
+        footer.rect[1] + footer.rect[3] <= 844.5,
+        "footer must stay in the phone viewport"
+    );
 
     let text = h.text();
     assert!(text.contains("Attached to Builder"));
@@ -376,6 +384,19 @@ fn child_event_log_replay_buffering_and_no_duplicates() {
         })
         .collect();
     assert_eq!(kept, vec!["2", "3", "4"]);
+
+    log.set_other_watched(Some("other-bot"));
+    for id in ["other-bot", "late-listed"] {
+        log.record(&Event::TokenDelta {
+            session_id: id.into(),
+            message_id: "pending".into(),
+            delta: "early".into(),
+        });
+        assert!(log.events_for(id).is_empty());
+    }
+    assert!(log.register("root", "late-listed"));
+    assert_eq!(log.events_for("late-listed").len(), 1);
+    assert!(!log.register("root", "other-bot"));
 
     // Root's own events are not recorded.
     log.record(&Event::TokenDelta {
@@ -572,103 +593,4 @@ fn late_reply_and_switches_and_two_transcripts_isolation() {
     assert!(!h.rt.state.overlay_open());
     assert_eq!(h.rt.state.child_log.root_session_id(), "s2");
     assert_eq!(h.rt.state.active_page, ActivePage::Chat);
-}
-
-#[test]
-fn same_child_reopened_rejects_first_read() {
-    let mut h = Harness::open("overlay_reopened", &[], (1200.0, 800.0));
-    h.open_child("kid", ChildKind::Subagent);
-    let old = h.rt.state.child_overlay.as_ref().unwrap().seq;
-    h.rt.update(|s, tx| s.close_all_child_overlays(Some(tx)));
-    h.open_child("kid", ChildKind::Subagent);
-    h.rt.update(|s, _| {
-        s.apply(mahcode_app::ui::Reply::ChildSession {
-            session_id: "kid".into(),
-            generation: s.generation,
-            seq: old,
-            replace_only_when_persisted: false,
-            result: Err("stale".into()),
-        });
-    });
-    assert!(
-        h.rt.state
-            .child_overlay
-            .as_ref()
-            .unwrap()
-            .load_error
-            .is_none()
-    );
-}
-
-#[test]
-fn overlay_paginates_without_loading_older_messages_in_main_chat() {
-    let messages: Vec<_> = (0..75)
-        .map(|i| {
-            json!({
-                "id": format!("child-{i}"),
-                "role": "user",
-                "content": format!("Child message {i}"),
-                "created_at": "2026-03-01T10:00:00Z",
-            })
-        })
-        .collect();
-    let mut h = Harness::open(
-        "overlay_older",
-        &[("m_kid.json", json!(messages))],
-        (1200.0, 800.0),
-    );
-    h.open_child("kid", ChildKind::Subagent);
-    h.serve();
-    assert_eq!(
-        h.rt.state
-            .child_overlay
-            .as_ref()
-            .unwrap()
-            .chat
-            .transcript
-            .messages
-            .len(),
-        60
-    );
-    for _ in 0..15 {
-        h.rt.wheel(900.0, 250.0, 500.0);
-        h.rt.frame(0.1);
-        h.serve();
-    }
-    assert_eq!(
-        h.rt.state
-            .child_overlay
-            .as_ref()
-            .unwrap()
-            .chat
-            .transcript
-            .messages
-            .len(),
-        75
-    );
-    assert!(h.rt.state.chats["s1"].transcript.messages.is_empty());
-}
-
-#[test]
-fn one_child_socket_batch_rebuilds_once() {
-    let mut h = Harness::open("overlay_batch", &[], (1200.0, 800.0));
-    h.open_child("kid", ChildKind::Subagent);
-    h.serve();
-    let before = h.rt.state.child_overlay.as_ref().unwrap().chat.revision;
-    h.rt.update(|s, _| {
-        s.live(Incoming::Messages(
-            (0..30)
-                .map(|_| {
-                    ServerMessage::Event(Event::TokenDelta {
-                        session_id: "kid".into(),
-                        message_id: "step".into(),
-                        delta: "a".into(),
-                    })
-                })
-                .collect(),
-        ));
-    });
-    let overlay = h.rt.state.child_overlay.as_ref().unwrap();
-    assert_eq!(overlay.chat.revision, before + 1);
-    assert_eq!(overlay.chat.transcript.messages[0].content, "a".repeat(30));
 }

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
@@ -6,8 +7,17 @@ use mahcode_app::model::socket::Incoming;
 use mahcode_app::model::source::Source;
 use mahcode_app::model::wire::{Event, ServerMessage};
 use mahcode_app::ui::{self, Request, State};
-use rune::{App, AppSpec, Env};
+use rune::{App, AppSpec, Cx, El, Env};
 use serde_json::{Value, json};
+
+thread_local! {
+    static VIEW_BUILDS: Cell<usize> = const { Cell::new(0) };
+}
+
+fn counted_view(s: &State, cx: &mut Cx<State>) -> El {
+    VIEW_BUILDS.with(|count| count.set(count.get() + 1));
+    ui::view(s, cx)
+}
 
 fn write_500_messages(name: &str) -> Source {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -51,7 +61,22 @@ fn streaming_closed_child_does_not_rebuild_parent_chat() {
     state.select("b1");
     loader::serve_pending(&mut state, &requests, &source);
 
-    let mut spec = AppSpec::without_init("perf", (1600.0, 900.0), ui::view);
+    if let Source::Fixtures(dir) = &source {
+        let body = std::fs::read_to_string(dir.join("m_s1.json")).unwrap();
+        state.apply(ui::Reply::Messages {
+            session_id: "s1".into(),
+            before: None,
+            page: mahcode_app::model::api::parse_messages(&body).map(|messages| {
+                mahcode_app::model::types::Page {
+                    messages,
+                    has_more: false,
+                }
+            }),
+        });
+    }
+    assert_eq!(state.chats["s1"].transcript.messages.len(), 500);
+
+    let mut spec = AppSpec::without_init("perf", (1600.0, 900.0), counted_view);
     spec.poll = Some(ui::poll);
     let mut rt = App::new(spec)
         .init(move || state)
@@ -82,6 +107,7 @@ fn streaming_closed_child_does_not_rebuild_parent_chat() {
         Some("kid-stream")
     );
     let rev_before = chat.revision;
+    let views_before = VIEW_BUILDS.with(Cell::get);
     let mut redraws = 0;
 
     // Stream 50 events for the child while its log is closed.
@@ -100,6 +126,11 @@ fn streaming_closed_child_does_not_rebuild_parent_chat() {
     rt.frame(1.0 / 60.0);
 
     assert_eq!(redraws, 0, "closed child deltas must request no frames");
+    assert_eq!(
+        VIEW_BUILDS.with(Cell::get),
+        views_before,
+        "no view or layout rebuild"
+    );
     let rev_after = rt.state.chats.get("s1").unwrap().revision;
     assert_eq!(
         rev_before, rev_after,

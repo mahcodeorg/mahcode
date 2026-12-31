@@ -1,20 +1,23 @@
 //! State, hydration, event buffering, 250 ms completion reload, and 4 s attached-session
 //! polling for the read-only child overlay (`useChildSession.ts`).
 
-use rune::{Tx, WakeKey};
+use rune::Tx;
 
-use crate::model::child_event_log::event_session_id;
+use super::events::{apply_child_event, register_transcript_children};
 use crate::model::overview::types::Session;
-use crate::model::subagent::{ChildLink, ChildStatus};
+use crate::model::subagent::ChildStatus;
 use crate::model::transcript::Transcript;
-use crate::model::types::{Message, Page, Role, ToolCall};
+use crate::model::types::{Message, Page, Role};
 use crate::model::wire::Event;
-use crate::ui::state::{Chat, ChildKind, ChildRef, Request, State};
+use crate::ui::state::{Chat, ChildRef, Request, State};
 use crate::ui::transcript::rail::RailState;
 
-const RELOAD_DELAY_SECS: f64 = 0.25;
-const ATTACHED_POLL_SECS: f64 = 4.0;
-const CHILD_OVERLAY_WAKE: WakeKey = WakeKey::new(0x6368_696c_646f_u64);
+/// The view retained while a connection to the same server is being replaced.
+pub(in crate::ui) struct Reconnect {
+    root: String,
+    stack: Vec<ChildRef>,
+    log: crate::model::child_event_log::ChildEventLog,
+}
 
 /// Live state for the currently displayed top of `State::child_stack`.
 pub struct ChildOverlayState {
@@ -27,9 +30,10 @@ pub struct ChildOverlayState {
     pub load_error: Option<String>,
     opened_at: u64,
     pub live_events: usize,
+    pub(super) status_during_read: bool,
     pub reload_at: Option<f64>,
     pub poll_at: Option<f64>,
-    reload_pending: bool,
+    pub(super) completed_at: Option<std::time::Instant>,
 }
 
 impl ChildOverlayState {
@@ -44,9 +48,10 @@ impl ChildOverlayState {
             load_error: None,
             opened_at,
             live_events: 0,
+            status_during_read: false,
             reload_at: None,
             poll_at: None,
-            reload_pending: false,
+            completed_at: None,
         }
     }
 
@@ -142,6 +147,7 @@ impl State {
 
     /// Closes the entire overlay stack (e.g. backdrop click, chat/tab/page/server switch).
     pub fn close_all_child_overlays(&mut self, tx: Option<&mut Tx>) {
+        self.reopen_child = None;
         let opener = self.child_stack.first().and_then(|c| c.opener_key.clone());
         self.child_stack.clear();
         self.child_overlay = None;
@@ -157,7 +163,7 @@ impl State {
         self.request_child_page(false);
     }
 
-    fn request_child_page(&mut self, replace_only_when_persisted: bool) {
+    pub(super) fn request_child_page(&mut self, replace_only_when_persisted: bool) {
         let Some(overlay) = self.child_overlay.as_mut() else {
             return;
         };
@@ -165,6 +171,7 @@ impl State {
         overlay.seq = self.child_request_seq;
         overlay.chat.loading = false;
         overlay.load_error = None;
+        overlay.status_during_read = false;
         let session_id = overlay.session_id.clone();
         let seq = overlay.seq;
         self.ask(Request::ChildSession {
@@ -173,6 +180,32 @@ impl State {
             seq,
             replace_only_when_persisted,
         });
+    }
+
+    pub(in crate::ui) fn take_child_reconnect(&mut self) -> Option<Reconnect> {
+        if self.child_stack.is_empty() {
+            return self.reopen_child.take();
+        }
+        let root = self.chat_id()?;
+        Some(Reconnect {
+            root,
+            stack: std::mem::take(&mut self.child_stack),
+            log: std::mem::take(&mut self.child_log),
+        })
+    }
+
+    pub(in crate::ui) fn reopen_child_when_ready(&mut self) {
+        let Some(saved) = &self.reopen_child else {
+            return;
+        };
+        if self.reopen_managed.is_some() || self.chat_id().as_deref() != Some(&saved.root) {
+            return;
+        }
+        if let Some(saved) = self.reopen_child.take() {
+            self.child_log = saved.log;
+            self.child_stack = saved.stack;
+            self.start_top_child_overlay(None);
+        }
     }
 
     /// Reloads the currently open child overlay (used on reconnect).
@@ -289,12 +322,21 @@ impl State {
         match result {
             Ok((page, session)) => {
                 overlay.load_error = None;
-                if let Some(sess) = session {
-                    overlay.record = Some(*sess);
+                if let Some(mut session) = session {
+                    if overlay.status_during_read
+                        && let Some(live) = &overlay.record
+                    {
+                        session.status.clone_from(&live.status);
+                        session
+                            .status_changed_at
+                            .clone_from(&live.status_changed_at);
+                    }
+                    overlay.record = Some(*session);
                 }
                 let persisted = page.messages.iter().any(|m| m.role == Role::Assistant);
                 let fallback = self.child_stack.last().and_then(|c| c.status);
                 let running = overlay.status(fallback) == ChildStatus::Running;
+                overlay.chat.running = running;
                 if !replace_only_when_persisted || persisted {
                     overlay.chat.subagents_dirty = true;
                     if overlay.chat.loaded {
@@ -328,7 +370,6 @@ impl State {
                         overlay.chat.loaded = true;
                     }
                 }
-                overlay.chat.running = running;
                 overlay.chat.rebuild_rows(
                     &session_id,
                     &self.bots,
@@ -336,365 +377,12 @@ impl State {
                     &self.overview.store,
                 );
                 register_transcript_children(&mut self.child_log, &session_id, &overlay.chat);
+                if persisted && !running {
+                    self.child_log.discard_events(&session_id);
+                }
             }
             Err(err) => {
                 overlay.load_error = Some(err);
-            }
-        }
-    }
-
-    pub(in crate::ui) fn handle_child_socket_event(&mut self, event: &Event) -> bool {
-        self.child_log.record(event);
-        let Some(overlay) = self.child_overlay.as_mut() else {
-            return false;
-        };
-        let target_id = &overlay.session_id;
-
-        if let Event::SubagentCompleted {
-            child_session_id,
-            success,
-            ..
-        } = event
-            && child_session_id == target_id
-        {
-            overlay.finished = Some(*success);
-            overlay.reload_pending = true;
-        } else if let Event::SessionStatusChanged { session_id, status } = event
-            && session_id == target_id
-        {
-            if status == "running" {
-                overlay.finished = None;
-            }
-            if let Some(rec) = overlay.record.as_mut() {
-                rec.status = status.clone();
-            }
-        } else if let Event::SessionStatusChanged { session_id, status } = event {
-            return crate::ui::live::child_status::update(
-                &mut overlay.chat,
-                session_id,
-                status,
-                chrono::Utc::now().timestamp_millis(),
-            );
-        } else if event_session_id(event) == Some(target_id.as_str()) {
-            overlay.live_events += 1;
-        } else if !matches!(
-            event,
-            Event::SubagentSpawned {
-                parent_session_id, ..
-            } | Event::SubagentCompleted {
-                parent_session_id, ..
-            } if parent_session_id == target_id
-        ) {
-            return false;
-        }
-
-        if overlay.chat.loaded {
-            apply_child_event(&mut overlay.chat, target_id, event);
-        }
-        let fallback = self.child_stack.last().and_then(|c| c.status);
-        overlay.chat.running = overlay.status(fallback) == ChildStatus::Running;
-        if !overlay.chat.running {
-            overlay.chat.activity_retry = None;
-            overlay.chat.retrying = None;
-        }
-        true
-    }
-
-    pub(in crate::ui) fn rebuild_child_overlay(&mut self) {
-        if let Some(overlay) = self.child_overlay.as_mut() {
-            let links_changed = overlay.chat.subagents_dirty;
-            overlay.chat.rebuild_rows(
-                &overlay.session_id,
-                &self.bots,
-                &self.outbox,
-                &self.overview.store,
-            );
-            if links_changed {
-                register_transcript_children(
-                    &mut self.child_log,
-                    &overlay.session_id,
-                    &overlay.chat,
-                );
-            }
-        }
-    }
-
-    pub(in crate::ui) fn poll_child_overlay(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        let Some(top) = self.child_stack.last().cloned() else {
-            return false;
-        };
-        let Some(overlay) = self.child_overlay.as_mut() else {
-            return false;
-        };
-        if std::mem::take(&mut overlay.reload_pending) {
-            // The first frame after receipt supplies a fresh Rune clock.
-            overlay.reload_at = Some(clock + RELOAD_DELAY_SECS);
-        }
-        let mut reload = false;
-        let mut poll = false;
-
-        if let Some(due) = overlay.reload_at {
-            if clock >= due {
-                overlay.reload_at = None;
-                reload = true;
-            } else {
-                tx.wake_at_key(CHILD_OVERLAY_WAKE, due);
-            }
-        }
-
-        let running = overlay.status(top.status) == ChildStatus::Running;
-        if top.kind == ChildKind::Attached && running && overlay.live_events == 0 {
-            let due = *overlay.poll_at.get_or_insert(clock + ATTACHED_POLL_SECS);
-            if clock >= due {
-                overlay.poll_at = Some(clock + ATTACHED_POLL_SECS);
-                poll = true;
-                tx.wake_at_key(CHILD_OVERLAY_WAKE, clock + ATTACHED_POLL_SECS);
-            } else {
-                tx.wake_at_key(CHILD_OVERLAY_WAKE, due);
-            }
-        } else {
-            overlay.poll_at = None;
-        }
-        if reload || poll {
-            self.request_child_page(reload && !poll);
-        }
-        reload || poll
-    }
-}
-
-fn apply_child_event(chat: &mut Chat, target_id: &str, event: &Event) {
-    let now_ms = chrono::Utc::now().timestamp_millis();
-    if matches!(
-        event,
-        Event::ToolStarted { .. }
-            | Event::ToolCompleted { .. }
-            | Event::SubagentSpawned { .. }
-            | Event::SubagentCompleted { .. }
-            | Event::ProviderRetry { .. }
-    ) {
-        chat.subagents_dirty = true;
-    }
-    match event {
-        Event::ThinkingDelta {
-            session_id,
-            message_id,
-            delta,
-        } if session_id == target_id => {
-            chat.retrying = None;
-            chat.activity_retry = None;
-            chat.streaming_message_id = Some(message_id.clone());
-            chat.turn_started_at_ms.get_or_insert(now_ms);
-            chat.streaming_thinking_len += delta.len();
-            let step = chat.transcript.step_mut(message_id, "");
-            let thinking = step.thinking.get_or_insert_with(String::new);
-            thinking.push_str(delta);
-        }
-        Event::TokenDelta {
-            session_id,
-            message_id,
-            delta,
-        } if session_id == target_id => {
-            let step = chat.transcript.step_mut(message_id, "");
-            step.content.push_str(delta);
-            chat.retrying = None;
-            chat.activity_retry = None;
-            chat.streaming_message_id = Some(message_id.clone());
-            chat.turn_started_at_ms.get_or_insert(now_ms);
-            chat.streaming_content_len += delta.len();
-        }
-        Event::ProviderRetry {
-            session_id,
-            message_id,
-            attempt,
-            max_retries,
-            error,
-            retry_in_seconds,
-        } if session_id == target_id => {
-            if chat.transcript.contains(message_id) {
-                let step = chat.transcript.step_mut(message_id, "");
-                step.content.clear();
-                step.thinking = None;
-                step.tool_calls.clear();
-            }
-            chat.streaming_message_id = None;
-            chat.streaming_content_len = 0;
-            chat.streaming_thinking_len = 0;
-            chat.activity_retry = Some((
-                *attempt,
-                *max_retries,
-                *retry_in_seconds,
-                error.clone(),
-                now_ms,
-            ));
-            chat.retrying = Some(format!(
-                "Retry {attempt} of {max_retries} in {retry_in_seconds} s: {error}"
-            ));
-        }
-        Event::ProcessStarted {
-            session_id,
-            process,
-        }
-        | Event::ProcessFinished {
-            session_id,
-            process,
-        } if session_id == target_id => {
-            chat.record_process(
-                process.tool_call_id.as_deref(),
-                &process.status,
-                process.exit_code,
-            );
-            crate::model::processes::upsert(&mut chat.processes, process.clone());
-        }
-        Event::ToolStarted {
-            session_id,
-            message_id,
-            call_id,
-            tool_name,
-            arguments,
-        } if session_id == target_id => {
-            let step = chat.transcript.step_mut(message_id, "");
-            if let Some(existing) = step.tool_calls.iter_mut().find(|c| c.id == *call_id) {
-                if let Some(args) = arguments
-                    && !args.is_null()
-                {
-                    existing.arguments = args.clone();
-                }
-            } else {
-                step.tool_calls.push(ToolCall {
-                    id: call_id.clone(),
-                    tool_name: tool_name.clone(),
-                    arguments: arguments.clone().unwrap_or(serde_json::Value::Null),
-                    ..ToolCall::default()
-                });
-            }
-        }
-        Event::ToolCompleted {
-            session_id,
-            call_id,
-            is_error,
-            output,
-            ..
-        } if session_id == target_id => {
-            chat.transcript
-                .complete_tool(call_id, *is_error, output.as_deref());
-        }
-        Event::SubagentSpawned {
-            parent_session_id,
-            child_session_id,
-            call_id,
-            agent,
-            model_id,
-        } if parent_session_id == target_id => {
-            let entry = chat
-                .subagents
-                .entry(child_session_id.clone())
-                .or_insert_with(|| ChildLink {
-                    session_id: child_session_id.clone(),
-                    agent: None,
-                    model: None,
-                    status: ChildStatus::Running,
-                    summary: None,
-                    started_at_ms: Some(now_ms),
-                    ended_at_ms: None,
-                });
-            if !agent.trim().is_empty() {
-                entry.agent = Some(agent.clone());
-            }
-            if model_id.is_some() {
-                entry.model = model_id.clone();
-            }
-            entry.status = ChildStatus::Running;
-            if let Some(cid) = call_id {
-                chat.subagent_calls
-                    .insert(cid.clone(), child_session_id.clone());
-                if let Some(call) = chat
-                    .transcript
-                    .messages
-                    .iter_mut()
-                    .rev()
-                    .flat_map(|m| m.tool_calls.iter_mut())
-                    .find(|c| c.id == *cid)
-                {
-                    call.child_session_id = Some(child_session_id.clone());
-                }
-            }
-        }
-        Event::SubagentCompleted {
-            parent_session_id,
-            child_session_id,
-            success,
-            summary,
-        } if parent_session_id == target_id => {
-            let entry = chat
-                .subagents
-                .entry(child_session_id.clone())
-                .or_insert_with(|| ChildLink {
-                    session_id: child_session_id.clone(),
-                    agent: None,
-                    model: None,
-                    status: ChildStatus::Unknown,
-                    summary: None,
-                    started_at_ms: None,
-                    ended_at_ms: None,
-                });
-            entry.status = if *success {
-                ChildStatus::Completed
-            } else {
-                ChildStatus::Failed
-            };
-            if summary.is_some() {
-                entry.summary = summary.clone();
-            }
-            entry.ended_at_ms = Some(now_ms);
-        }
-        _ => {}
-    }
-}
-
-pub(in crate::ui) fn register_transcript_children(
-    log: &mut crate::model::child_event_log::ChildEventLog,
-    parent: &str,
-    chat: &Chat,
-) {
-    if parent != log.root_session_id() && !log.knows(parent) {
-        return;
-    }
-    for id in chat
-        .resolved_subagents
-        .values()
-        .filter_map(|sub| sub.session_id.as_deref())
-    {
-        log.register(parent, id);
-    }
-    for call in chat.transcript.messages.iter().flat_map(|m| &m.tool_calls) {
-        if crate::model::tool_label::is_create_session_tool(&call.tool_name)
-            && let Some(child) =
-                crate::model::attached_session::create_session_id(call.result.as_deref())
-        {
-            log.register(parent, &child);
-        }
-    }
-}
-
-impl State {
-    pub(in crate::ui) fn register_listed_children(&mut self) {
-        let sessions = self.overview.store.sessions().data.unwrap_or(&[]);
-        // List order is independent of ancestry.
-        loop {
-            let mut changed = false;
-            for session in sessions
-                .iter()
-                .filter(|session| !self.bots.iter().any(|bot| bot.session_id == session.id))
-            {
-                for parent in [&session.parent_session_id, &session.owner_session_id]
-                    .into_iter()
-                    .flatten()
-                {
-                    changed |= self.child_log.register(parent, &session.id);
-                }
-            }
-            if !changed {
-                break;
             }
         }
     }

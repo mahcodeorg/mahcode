@@ -7,9 +7,9 @@ use crate::model::attached_session::attached_session_info;
 use crate::model::sidebar::model_info::short_model_name;
 use crate::model::subagent::{ChildStatus, SubagentCall};
 use crate::model::types::ToolCall;
+use crate::ui::State;
 use crate::ui::kit::{self, Theme, TimelineRow, TimelineTone, icons, size};
 use crate::ui::state::{ChildKind, ChildRef};
-use crate::ui::{State, chat};
 
 pub fn glyph(theme: &Theme, state: ChildStatus, reduced_motion: bool) -> El {
     match state {
@@ -198,7 +198,6 @@ pub fn view_attached(
     let open_label = format!("Open {}", info.title);
     let tl_key = format!("tl-{key}");
 
-    let _ = chat::column(narrow);
     TimelineRow {
         key: &tl_key,
         icon,

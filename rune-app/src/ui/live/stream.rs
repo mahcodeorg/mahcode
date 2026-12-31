@@ -248,14 +248,6 @@ impl State {
                 let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&parent_session_id) {
                     chat.subagents_dirty = true;
-                    chat.background_subagents
-                        .retain(|s| s.child_session_id != child_session_id);
-                    chat.background_subagents
-                        .push(crate::model::activity::BackgroundSubagent {
-                            child_session_id: child_session_id.clone(),
-                            agent: agent.clone(),
-                            started_at_ms: Some(now_ms),
-                        });
                     let entry = chat
                         .subagents
                         .entry(child_session_id.clone())
@@ -305,8 +297,6 @@ impl State {
                 let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&parent_session_id) {
                     chat.subagents_dirty = true;
-                    chat.background_subagents
-                        .retain(|s| s.child_session_id != child_session_id);
                     let entry = chat
                         .subagents
                         .entry(child_session_id.clone())

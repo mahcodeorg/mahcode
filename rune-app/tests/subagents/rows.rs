@@ -328,10 +328,7 @@ fn running_clock_ticks_only_while_running_row_is_visible() {
     ]);
 
     let mut h = Harness::open("subagents_clock_tick", msgs, (1200.0, 800.0), 1.0);
-    h.emit(Event::SessionStatusChanged {
-        session_id: "s1".into(),
-        status: "running".into(),
-    });
+    h.open_all_turns();
     h.emit(Event::SubagentSpawned {
         parent_session_id: "s1".into(),
         child_session_id: "kid-run".into(),
@@ -344,6 +341,14 @@ fn running_clock_ticks_only_while_running_row_is_visible() {
         h.rt.state.has_running_clock(),
         "running visible subagent row should enable 1s clock"
     );
+
+    let chat = h.rt.state.chats.get_mut("s1").unwrap();
+    let visible = chat.visible_rows.replace(0..0);
+    assert!(
+        !h.rt.state.has_running_clock(),
+        "an offscreen running row must not wake the clock"
+    );
+    h.rt.state.chats.get_mut("s1").unwrap().visible_rows = visible;
 
     h.rt.update(|s, _| s.active_page = mahcode_app::ui::ActivePage::Automations);
     assert!(

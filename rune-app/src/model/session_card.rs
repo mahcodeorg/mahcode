@@ -90,23 +90,34 @@ pub fn summary<'a>(
     store_status: &dyn Fn(&str) -> Option<&'a str>,
     parent_running: bool,
 ) -> Summary {
+    let reports = completed_reports(messages);
+    summarize(messages, memo, files, |call| {
+        Some(resolve_call(
+            call,
+            &reports,
+            live_subagents,
+            live_calls,
+            store_status,
+            parent_running,
+        ))
+    })
+}
+
+pub fn summarize(
+    messages: &[Message],
+    memo: &mut Memo,
+    files: bool,
+    subagent: impl Fn(&crate::model::types::ToolCall) -> Option<SubagentCall>,
+) -> Summary {
     let mut out = Summary::default();
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut seen: HashSet<&str> = HashSet::new();
-    let reports = completed_reports(messages);
     for call in messages.iter().flat_map(|m| &m.tool_calls) {
         if !seen.insert(call.id.as_str()) {
             continue;
         }
         if is_subagent_tool_name(&call.tool_name) {
-            out.subagents.push(resolve_call(
-                call,
-                &reports,
-                live_subagents,
-                live_calls,
-                store_status,
-                parent_running,
-            ));
+            out.subagents.extend(subagent(call));
             continue;
         }
         if !files || !counted(call) {

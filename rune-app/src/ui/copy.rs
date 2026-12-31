@@ -36,12 +36,10 @@ impl State {
         });
     }
 
-    /// The stored source of message `id`, from whichever chat holds it.
-    pub(super) fn message_text(&self, id: &str) -> String {
-        self.chats
-            .values()
-            .flat_map(|chat| chat.transcript.messages.iter())
-            .find(|m| m.id == id)
+    /// The stored source of a message in the transcript that drew it.
+    pub(super) fn message_text(&self, session_id: &str, id: &str, in_overlay: bool) -> String {
+        self.transcript_chat(session_id, in_overlay)
+            .and_then(|chat| chat.transcript.messages.iter().find(|m| m.id == id))
             .map_or_else(String::new, |m| m.content.clone())
     }
 

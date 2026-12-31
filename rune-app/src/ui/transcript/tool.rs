@@ -96,8 +96,16 @@ pub fn view_in(
     narrow: bool,
     reduced_motion: bool,
 ) -> El {
-    if let Some(card) = super::diff::try_view(s, theme, key, call, running, narrow, reduced_motion)
-    {
+    if let Some(card) = super::diff::try_view(
+        s,
+        overlay_depth.map(|_| session_id),
+        theme,
+        key,
+        call,
+        running,
+        narrow,
+        reduced_motion,
+    ) {
         return card;
     }
     if crate::model::tool_label::is_subagent_tool_name(&call.tool_name) {

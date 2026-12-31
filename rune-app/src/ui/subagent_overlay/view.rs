@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{Color, El, Key, Tx, col, el, row, text};
+use rune::{Color, El, Tx, col, el, row, text};
 
 use super::state::elapsed_ms;
 use crate::ui::kit::{self, Look, Theme, icons, radius, size, space};
@@ -195,7 +195,8 @@ pub fn view(
                     .font(theme.text(size::TINY, 400.0))
                     .color(theme.danger)
                     .min_w(0.0)
-                    .truncate(),
+                    .shrink()
+                    .wrap(),
             )
             .child(kit::small_button(
                 theme,
@@ -228,27 +229,28 @@ pub fn view(
                 .font(theme.text(size::TINY, 400.0))
                 .color(theme.muted)
                 .min_w(0.0)
-                .truncate(),
+                .max_w((panel_w - 2.0 * space::L - 24.0).max(0.0))
+                .shrink()
+                .wrap(),
         );
 
     let body = chat::overlay_body(s, &top.session_id, theme, narrow, reduced_motion);
 
-    let mut panel = col()
-        .key("subagent-overlay-panel")
-        .focusable(true)
-        .size(panel_w, height)
-        .fill(theme.canvas)
-        .child(head)
-        .children(error_banner)
-        .child(body)
-        .child(footer)
-        .on_key(|s: &mut State, ev, tx| {
-            if ev.key == Key::Escape {
-                s.pop_child_overlay(tx);
-                return true;
-            }
-            false
-        });
+    let mut panel =
+        col()
+            .key("subagent-overlay-panel")
+            .focusable(true)
+            .size(panel_w, height)
+            .fill(theme.canvas)
+            .child(head)
+            .children(error_banner)
+            .child(col().w_full().h(0.0).grow(1.0).min_h(0.0).child(body))
+            .children(
+                overlay.chat.retrying.as_deref().map(|message| {
+                    kit::banner(theme, "subagent-retrying", kit::Tone::Warn, message)
+                }),
+            )
+            .child(footer);
     if !narrow {
         panel = panel.border_sides([0.0, 0.0, 0.0, 1.0], theme.border);
     }

@@ -202,15 +202,22 @@ pub fn view(
         .gap(2.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.border.alpha(0.6));
     for gc in calls {
-        let call_open = s.expanded.contains(&gc.key);
+        let scoped_key;
+        let call_key = if in_overlay {
+            scoped_key = format!("{key}-{}", gc.key);
+            scoped_key.as_str()
+        } else {
+            gc.key.as_str()
+        };
+        let call_open = s.expanded.contains(call_key);
         body = body.child(
             col()
-                .key(gc.key.clone())
+                .key(call_key.to_owned())
                 .w_full()
                 .child(super::tool::quiet_row(
                     s,
                     theme,
-                    &gc.key,
+                    call_key,
                     &gc.call,
                     gc.running,
                     call_open,

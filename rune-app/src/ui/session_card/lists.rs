@@ -166,7 +166,7 @@ pub(super) fn subagents(
     let agents = &summary.subagents;
     let running = agents
         .iter()
-        .filter(|a| super::subagent_state(s, a) == ChildStatus::Running)
+        .filter(|a| a.status == ChildStatus::Running)
         .count();
     let open = s.session_card.agents_open && !agents.is_empty();
     let words = if agents.is_empty() {
@@ -194,11 +194,11 @@ pub(super) fn subagents(
     }
     // Newest first; running ones float to the top.
     let mut ordered: Vec<_> = agents.iter().rev().collect();
-    ordered.sort_by_key(|a| super::subagent_state(s, a) != ChildStatus::Running);
+    ordered.sort_by_key(|a| a.status != ChildStatus::Running);
     let rows = ordered
         .into_iter()
         .map(|agent| {
-            let state = super::subagent_state(s, agent);
+            let state = agent.status;
             let (mark, color, words) = match state {
                 ChildStatus::Running => (
                     kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion),
@@ -236,12 +236,7 @@ pub(super) fn subagents(
                 Some(task),
                 sheet,
             );
-            // Only a child the daemon has named can be opened.
-            match agent
-                .session_id
-                .clone()
-                .filter(|id| s.overview.store.session(id).is_some())
-            {
+            match agent.session_id.clone() {
                 Some(id) => {
                     let agent_name = agent.agent.clone();
                     let opener = format!("session-card-agent-{}", agent.call_id);
@@ -264,7 +259,7 @@ pub(super) fn subagents(
                         },
                     )
                 }
-                None => line,
+                None => line.label(format!("{} subagent, {words}", agent.agent)),
             }
         })
         .collect();

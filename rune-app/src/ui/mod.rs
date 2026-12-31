@@ -154,8 +154,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
                 tx.wake_at_key(CLOCK_WAKE, next);
             }
         }
-    } else {
-        s.next_clock_at = None;
+    } else if s.next_clock_at.take().is_some() {
+        tx.cancel_wake(CLOCK_WAKE);
     }
     dirty
 }
@@ -756,12 +756,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     {
         root = root.child(popover);
     }
-    if let Some(dialog) = process_log::dialog(s, &theme, width, height, reduced_motion) {
-        root = root.child(dialog);
-    }
     if let Some(overlay) = subagent_overlay::view(s, &theme, width, height, narrow, reduced_motion)
     {
         root = root.child(overlay);
+    }
+    if let Some(dialog) = process_log::dialog(s, &theme, width, height, reduced_motion) {
+        root = root.child(dialog);
     }
     if let Some(overlay) = viewer::view(s, &theme, width, height, cx.safe_area(), reduced_motion) {
         root = root.child(overlay);

@@ -123,6 +123,7 @@ impl<'a> TimelineRow<'a> {
                         if self.narrow { 32.0 } else { 20.0 },
                         if self.narrow { 36.0 } else { 20.0 },
                     )
+                    .hit_slop_xy(0.0, if self.narrow { 2.0 } else { 0.0 })
                     .shrink_by(0.0)
                     .center()
                     .radius(radius::S)
@@ -147,6 +148,7 @@ impl<'a> TimelineRow<'a> {
                         if self.narrow { 32.0 } else { 20.0 },
                         if self.narrow { 36.0 } else { 20.0 },
                     )
+                    .hit_slop_xy(0.0, if self.narrow { 2.0 } else { 0.0 })
                     .shrink_by(0.0)
                     .center()
                     .radius(radius::S)

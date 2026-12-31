@@ -70,8 +70,14 @@ pub fn view_in(
     ) {
         return col().w_full().h(0.0);
     }
-    let open = s.expanded.contains(&r.key);
-    let key = r.key.as_str();
+    let scoped_key;
+    let key = if overlay_depth.is_some() {
+        scoped_key = format!("child-{session_id}-{}", r.key);
+        scoped_key.as_str()
+    } else {
+        r.key.as_str()
+    };
+    let open = s.expanded.contains(key);
     let body = match &r.kind {
         RowKind::Day(stamp) => day(theme, &time::day_label(stamp, today)),
         RowKind::User {
@@ -80,7 +86,7 @@ pub fn view_in(
             telegram,
             delivery,
         } => {
-            let bot = s.bot();
+            let bot = overlay_depth.is_none().then(|| s.bot()).flatten();
             let compacting = bot.is_some_and(|b| b.compacting && !b.summarizing);
             let since_ms = compacting
                 .then(|| s.chat().and_then(|c| c.summary_started_at_ms))
@@ -144,7 +150,7 @@ pub fn view_in(
             s,
             session_id,
             theme,
-            key,
+            (key, r.key.as_str(), overlay_depth.is_some()),
             text,
             (*streaming, *duration_ms),
             narrow,
@@ -204,7 +210,7 @@ pub fn view_in(
         && !reduced_motion
         && entrance::row_eligible(&r.kind)
         && s.transcript_chat(session_id, overlay_depth.is_some())
-            .is_some_and(|c| c.is_entering(key));
+            .is_some_and(|c| c.is_entering(&r.key));
     let body = if entering {
         entrance::wrap(key, body)
     } else {
@@ -472,7 +478,7 @@ fn reply(
     s: &State,
     session_id: &str,
     theme: &Theme,
-    key: &str,
+    (key, message_id, in_overlay): (&str, &str, bool),
     source: &str,
     (streaming, duration_ms): (bool, Option<i64>),
     narrow: bool,
@@ -496,7 +502,8 @@ fn reply(
         if let Some(ms) = duration_ms.filter(|ms| *ms > 0) {
             foot = foot.child(kit::stamp(theme, &kit::format_duration(ms)));
         }
-        let id = key.to_owned();
+        let id = message_id.to_owned();
+        let session_id = session_id.to_owned();
         foot = foot.child(copy::button(
             s,
             theme,
@@ -504,7 +511,7 @@ fn reply(
             "Copy message",
             narrow,
             // The source as it is stored, not as it is drawn.
-            move |s: &State| s.message_text(&id),
+            move |s: &State| s.message_text(&session_id, &id, in_overlay),
         ));
     }
     col()

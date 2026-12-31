@@ -68,6 +68,15 @@ pub(super) fn view(
             at_ms: *at_ms,
         },
     );
+    let running_tools = if chat
+        .running_tools
+        .iter()
+        .all(|tool| tool.is_subagent && chat.resolved_subagents.contains_key(&tool.call_id))
+    {
+        &[]
+    } else {
+        chat.running_tools.as_slice()
+    };
     let source = ActivitySource {
         running: turn_running || compacting || chat.awaiting_status.is_some(),
         summarizing,
@@ -79,7 +88,7 @@ pub(super) fn view(
         permission_tool,
         question,
         retry,
-        running_tools: &chat.running_tools,
+        running_tools,
         background_subagents: &chat.background_subagents,
         background_processes: &chat.background_processes,
         streaming_thinking_len: chat.streaming_thinking_len,

@@ -606,6 +606,7 @@ pub struct State {
     /// Recorded descendant events for the chat in front.
     pub child_log: crate::model::child_event_log::ChildEventLog,
     /// Live state of the currently open child overlay.
+    pub(in crate::ui) reopen_child: Option<crate::ui::subagent_overlay::Reconnect>,
     pub child_request_seq: u64,
     pub child_overlay: Option<crate::ui::subagent_overlay::ChildOverlayState>,
     pub focused: bool,
@@ -645,7 +646,7 @@ pub struct State {
     /// The bot to open again once the bots are back after a reconnect.
     pub(super) reopen: Option<String>,
     /// The managed session that was open over it, to open again once its list is back.
-    pub(super) reopen_managed: Option<String>,
+    pub(in crate::ui) reopen_managed: Option<String>,
     /// Server id whose remembered token is currently being loaded off the UI thread.
     pub connecting_to: Option<String>,
     /// Active relay pairing flow (survives `reset_for_server` so `Success` stays visible).
@@ -778,6 +779,7 @@ impl State {
             next_clock_at: None,
             child_stack: Vec::new(),
             child_log: crate::model::child_event_log::ChildEventLog::default(),
+            reopen_child: None,
             child_request_seq: 0,
             child_overlay: None,
             focused: false,

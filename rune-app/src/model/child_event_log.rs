@@ -54,6 +54,10 @@ pub struct ChildEventLog {
     events: HashMap<String, VecDeque<(u64, Event)>>,
     cursor: u64,
     descendants: HashSet<String>,
+    other_watched: Option<String>,
+    /// A watch can start delivering transcript deltas before REST supplies their parent.
+    /// Keep a bounded staging queue until a spawn or a known link establishes ancestry.
+    unclassified: VecDeque<(String, u64, Event)>,
 }
 
 impl Default for ChildEventLog {
@@ -70,6 +74,8 @@ impl ChildEventLog {
             events: HashMap::new(),
             cursor: 0,
             descendants: HashSet::new(),
+            other_watched: None,
+            unclassified: VecDeque::new(),
         }
     }
 
@@ -82,6 +88,8 @@ impl ChildEventLog {
             self.root_session_id = root_session_id.to_owned();
             self.events.clear();
             self.descendants.clear();
+            self.other_watched = None;
+            self.unclassified.clear();
         }
     }
 
@@ -89,6 +97,15 @@ impl ChildEventLog {
         self.root_session_id.clear();
         self.events.clear();
         self.descendants.clear();
+        self.other_watched = None;
+        self.unclassified.clear();
+    }
+
+    pub fn set_other_watched(&mut self, session: Option<&str>) {
+        self.other_watched = session.map(str::to_owned);
+        if let Some(session) = session {
+            self.unclassified.retain(|(id, _, _)| id != session);
+        }
     }
 
     pub fn knows(&self, session_id: &str) -> bool {
@@ -96,13 +113,44 @@ impl ChildEventLog {
     }
 
     pub fn register(&mut self, parent: &str, child: &str) -> bool {
-        if self.root_session_id.is_empty() || child == self.root_session_id {
+        if self.root_session_id.is_empty()
+            || (parent != self.root_session_id && !self.knows(parent))
+        {
             return false;
         }
-        if parent == self.root_session_id || self.knows(parent) {
-            return self.descendants.insert(child.to_owned());
+        if self.knows(child) {
+            return false;
         }
-        false
+        let mut discovered = vec![child.to_owned()];
+        let mut registered = false;
+        while let Some(id) = discovered.pop() {
+            if id == self.root_session_id
+                || self.other_watched.as_deref() == Some(&id)
+                || !self.descendants.insert(id.clone())
+            {
+                continue;
+            }
+            registered = true;
+            let events = &mut self.events;
+            self.unclassified.retain(|(session, seq, event)| {
+                if session != &id {
+                    return true;
+                }
+                if let Event::SubagentSpawned {
+                    child_session_id, ..
+                }
+                | Event::SubagentCompleted {
+                    child_session_id, ..
+                } = event
+                {
+                    discovered.push(child_session_id.clone());
+                }
+                let queue = events.entry(id.clone()).or_default();
+                push_bounded(queue, (*seq, event.clone()), self.cap);
+                false
+            });
+        }
+        registered
     }
 
     pub fn record(&mut self, event: &Event) {
@@ -125,19 +173,39 @@ impl ChildEventLog {
         let Some(session_id) = event_session_id(event) else {
             return;
         };
-        if !self.knows(session_id) {
+        if session_id == self.root_session_id || self.other_watched.as_deref() == Some(session_id) {
             return;
         }
-        let queue = self.events.entry(session_id.to_owned()).or_default();
-        self.cursor += 1;
-        queue.push_back((self.cursor, event.clone()));
-        while queue.len() > self.cap {
-            queue.pop_front();
+        if self.knows(session_id) {
+            self.cursor += 1;
+            let queue = self.events.entry(session_id.to_owned()).or_default();
+            push_bounded(queue, (self.cursor, event.clone()), self.cap);
+        } else if matches!(
+            event,
+            Event::TokenDelta { .. }
+                | Event::ThinkingDelta { .. }
+                | Event::ToolStarted { .. }
+                | Event::ToolCompleted { .. }
+                | Event::ProviderRetry { .. }
+                | Event::SubagentSpawned { .. }
+                | Event::SubagentCompleted { .. }
+        ) {
+            // These are routed by the watch. Global status broadcasts never enter staging.
+            self.cursor += 1;
+            push_bounded(
+                &mut self.unclassified,
+                (session_id.to_owned(), self.cursor, event.clone()),
+                self.cap,
+            );
         }
     }
 
     pub fn events_for(&self, session_id: &str) -> Vec<Event> {
         self.events_since(session_id, 0).cloned().collect()
+    }
+
+    pub fn discard_events(&mut self, session_id: &str) {
+        self.events.remove(session_id);
     }
 
     pub fn cursor(&self) -> u64 {
@@ -152,4 +220,11 @@ impl ChildEventLog {
             .filter(move |(seq, _)| *seq > cursor)
             .map(|(_, event)| event)
     }
+}
+
+fn push_bounded<T>(queue: &mut VecDeque<T>, value: T, cap: usize) {
+    if queue.len() == cap {
+        queue.pop_front();
+    }
+    queue.push_back(value);
 }

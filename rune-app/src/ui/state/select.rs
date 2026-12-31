@@ -62,6 +62,7 @@ impl State {
         let opened = self.selected_bot_id() != Some(bot_id);
         // Picking a chat is the user's word: no reconnect may pull them out of it afterwards.
         self.reopen_managed = None;
+        self.close_all_child_overlays(None);
         self.reset_drawer();
         self.overview.sheet.close_now();
         self.telemetry.close();
@@ -260,7 +261,10 @@ impl State {
         };
         if self.overview.store.session(&id).is_some() {
             self.reopen_managed = None;
+            let reopen_child = self.reopen_child.take();
             self.open_managed(&id);
+            self.reopen_child = reopen_child;
+            self.reopen_child_when_ready();
         } else if ask {
             self.request(crate::model::overview::api::Want::Sessions);
         }

@@ -230,10 +230,13 @@ impl State {
                     // The reconnect's own pick of the chat does not cancel its reopening of
                     // the session that was open over it.
                     let reopen_managed = self.reopen_managed.clone();
+                    let reopen_child = self.reopen_child.take();
                     self.select(&id);
                     self.reopen_managed = reopen_managed;
+                    self.reopen_child = reopen_child;
                 }
                 self.reopen_managed_session(true);
+                self.reopen_child_when_ready();
                 self.settle_running();
                 self.send_queued();
                 self.sync_layout_workspace();
@@ -789,6 +792,9 @@ impl State {
 }
 
 pub(in crate::ui) fn has_visible_running_subagent(chat: &super::Chat) -> bool {
+    if chat.resolved_subagents.is_empty() {
+        return false;
+    }
     let Some(range) = &chat.visible_rows else {
         return false;
     };

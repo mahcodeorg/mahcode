@@ -62,6 +62,7 @@ pub struct Chat {
     pub(in crate::ui) subagents_dirty: bool,
     subagents_running_context: bool,
     pub background_subagents: Vec<crate::model::activity::BackgroundSubagent>,
+    subagent_order: Vec<String>,
     /// Live subagent child states keyed by `child_session_id`.
     pub subagents: HashMap<String, crate::model::subagent::ChildLink>,
     /// Mapping from parent tool `call_id` to `child_session_id` (from `subagent_spawned`).
@@ -149,6 +150,7 @@ impl Default for Chat {
             subagents_dirty: true,
             subagents_running_context: false,
             background_subagents: Vec::new(),
+            subagent_order: Vec::new(),
             subagents: HashMap::new(),
             subagent_calls: HashMap::new(),
             resolved_subagents: HashMap::new(),
@@ -360,6 +362,7 @@ impl Chat {
         self.subagents_running_context = self.running;
         let reports = crate::model::subagent::completed_reports(&self.transcript.messages);
         let mut resolved = HashMap::new();
+        let mut order = Vec::new();
         for call in self.transcript.messages.iter().flat_map(|m| &m.tool_calls) {
             if crate::model::tool_label::is_subagent_tool_name(&call.tool_name) {
                 let link = crate::model::subagent::resolve_call(
@@ -370,14 +373,34 @@ impl Chat {
                     &|id| store.session(id).map(|s| s.status.as_str()),
                     self.running,
                 );
-                resolved.insert(call.id.clone(), link);
+                if resolved.insert(call.id.clone(), link).is_none() {
+                    order.push(call.id.clone());
+                }
             }
         }
-        if resolved == self.resolved_subagents {
+        if resolved == self.resolved_subagents && order == self.subagent_order {
             return false;
         }
         self.resolved_subagents = resolved;
+        self.subagent_order = order;
+        self.background_subagents = self
+            .ordered_subagents()
+            .filter(|s| s.status == crate::model::subagent::ChildStatus::Running)
+            .map(|s| crate::model::activity::BackgroundSubagent {
+                child_session_id: s.session_id.clone().unwrap_or_else(|| s.call_id.clone()),
+                agent: s.agent.clone(),
+                started_at_ms: s.started_at_ms,
+            })
+            .collect();
         true
+    }
+
+    pub(in crate::ui) fn ordered_subagents(
+        &self,
+    ) -> impl Iterator<Item = &crate::model::subagent::SubagentCall> {
+        self.subagent_order
+            .iter()
+            .filter_map(|id| self.resolved_subagents.get(id))
     }
 }
 

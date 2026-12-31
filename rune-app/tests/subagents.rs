@@ -6,5 +6,7 @@ mod model;
 mod overlay;
 #[path = "subagents/perf.rs"]
 mod perf;
+#[path = "subagents/regressions.rs"]
+mod regressions;
 #[path = "subagents/rows.rs"]
 mod rows;
