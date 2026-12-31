@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{DEFAULT_AGENT, PLACEHOLDER_TITLE, Target};
 use crate::model::overview::types::Session;
-use crate::model::permissions::{PermissionMode, patch_session_permission};
+use crate::model::permissions::PermissionMode;
 use crate::model::settings::api::{call_json, encode, read_only};
 use crate::model::settings::types::Refusal;
 use crate::model::sidebar::types::{Project, Workspace};
@@ -40,8 +40,8 @@ fn send<T: serde::de::DeserializeOwned>(
     call_json(client, method, path, body, TIMEOUT, what)
 }
 
-/// Creates the session of a draft and gives it `model` (`createDraftSession`). `existing` is a
-/// session an earlier try made.
+/// Creates the session of a draft and gives it `model` and `permission_mode`
+/// (`createDraftSession`). `existing` is a session an earlier try made.
 pub fn create_session(
     source: &Source,
     target: &Target,
@@ -89,9 +89,17 @@ pub fn create_session(
         }
         _ => record,
     };
-    if existing.is_none() && permission_mode.is_some() {
-        // Like the web draft, continue with the created record if the preference is refused.
-        let _ = patch_session_permission(source, &record.id, permission_mode);
+    // Without the chosen mode the session would run with the default, usually full access, so a
+    // refusal stops the first message. An earlier try may have saved another choice, even when its
+    // answer was lost: then "Default" is sent as well.
+    if permission_mode.is_some() || existing.is_some() {
+        let path = format!("/api/sessions/{}", encode(&record.id));
+        let body = json!({ "permission_mode": permission_mode });
+        send::<Value>(source, "PATCH", &path, Some(&body), "session").map_err(|mut e| {
+            let mode = permission_mode.map_or("Default", PermissionMode::label);
+            e.message = format!("permission mode \"{mode}\" was not set: {}", e.message);
+            fail(Some(&record.id), e)
+        })?;
     }
     Ok(record)
 }

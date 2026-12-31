@@ -1,5 +1,7 @@
 //! Permission mode picker tests (PARITY item 15) using Rune's headless runtime and a fixture HTTP server.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use mahcode_app::model::app_prefs::FontSizePref;
@@ -502,70 +504,136 @@ fn reconnect_refreshes_effective_mode_and_supported_options() {
     assert!(find_el(&a11y(&h.rt), "permission-opt-2").is_none());
 }
 
-#[test]
-fn draft_page_keeps_choice_and_sends_after_create_even_if_patch_fails() {
-    let srv = FixtureServer::start(json!({
-        "id": "sess-new",
-        "selected_model": "anthropic/claude-sonnet-4",
-        "permission_mode": "accept-edits",
-        "effective_permission_mode": "accept-edits",
-        "permission_modes": ["ask", "accept-edits", "full-access"],
-    }));
-    let mut h = Harness::new(&srv, (1200.0, 800.0), true);
-    h.rt.update(|s, _| s.open_draft_in_project("p1"));
-    h.rt.frame(1.0 / 60.0);
-    srv.take_recorded();
-
-    // Pick Accept edits in draft.
-    h.rt.click(PERMISSION_BTN);
-    h.rt.frame(1.0 / 60.0);
-    h.rt.click("permission-opt-1");
-    h.rt.frame(1.0 / 60.0);
-    assert_eq!(
-        h.rt.state.new_sessions.permission_mode,
-        Some(PermissionMode::AcceptEdits)
-    );
-
-    // Even if permission PATCH returns 500, session creation succeeds and opens the chat.
-    srv.session_patch.lock().unwrap().push_back(QueuedResp {
-        status: 500,
-        body: r#"{"error":"patch failed"}"#.into(),
-        delay: Duration::ZERO,
-    });
+/// A draft with a first message typed in; what goes out over the socket is counted.
+fn draft_with_message(srv: &FixtureServer) -> (Harness, Arc<AtomicUsize>) {
+    let mut h = Harness::new(srv, (1200.0, 800.0), true);
+    let sent = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&sent);
     h.rt.update(|s, _| {
+        s.link = Some(Box::new(move |_| {
+            count.fetch_add(1, Ordering::Relaxed);
+        }));
+        s.open_draft_in_project("p1");
         let key = s.new_session_target().unwrap().key();
         s.new_sessions
             .texts
             .insert(key, rune::TextEdit::new("hello world"));
-        s.send_draft();
     });
-    h.wait_until(|s| s.new_session_target().is_none());
+    h.rt.frame(1.0 / 60.0);
+    srv.take_recorded();
+    (h, sent)
+}
 
-    let reqs: Vec<_> = srv
-        .take_recorded()
+fn pick(h: &mut Harness, option: &str) {
+    h.rt.click(PERMISSION_BTN);
+    h.rt.frame(1.0 / 60.0);
+    h.rt.click(option);
+    h.rt.frame(1.0 / 60.0);
+}
+
+fn refuse_next_patch(srv: &FixtureServer) {
+    srv.session_patch.lock().unwrap().push_back(QueuedResp {
+        status: 400,
+        body: r#"{"error":"not supported here"}"#.into(),
+        delay: Duration::ZERO,
+    });
+}
+
+/// Sends the draft and waits for the refusal.
+fn send_refused(h: &mut Harness) {
+    h.rt.click("send");
+    h.wait_until(|s| !s.new_sessions.failed.is_empty());
+}
+
+/// The create, read and patch requests of the new session, with the patched mode.
+fn creation_requests(srv: &FixtureServer) -> Vec<String> {
+    srv.take_recorded()
         .into_iter()
-        .filter(|request| {
-            matches!(
-                request.path.as_str(),
-                "/api/workspaces/ws-1/sessions" | "/api/sessions/sess-new"
-            )
+        .filter_map(|r| match (r.method.as_str(), r.path.as_str()) {
+            ("POST", "/api/workspaces/ws-1/sessions") => Some("create".to_owned()),
+            ("PATCH", "/api/sessions/sess-new") => Some(r.body),
+            _ => None,
         })
-        .collect();
-    let paths: Vec<String> = reqs
-        .iter()
-        .map(|r| format!("{} {}", r.method, r.path))
-        .collect();
+        .collect()
+}
+
+fn new_session_server() -> FixtureServer {
+    FixtureServer::start(json!({
+        "id": "sess-new",
+        "selected_model": "anthropic/claude-sonnet-4",
+        "permission_mode": null,
+        "effective_permission_mode": "full-access",
+        "permission_modes": ["ask", "accept-edits", "full-access"],
+    }))
+}
+
+#[test]
+fn draft_sends_the_first_message_once_the_chosen_mode_is_saved() {
+    let srv = new_session_server();
+    let (mut h, sent) = draft_with_message(&srv);
+    pick(&mut h, "permission-opt-1");
     assert_eq!(
-        paths[..3],
-        [
-            "POST /api/workspaces/ws-1/sessions",
-            "GET /api/sessions/sess-new",
-            "PATCH /api/sessions/sess-new",
-        ]
+        h.rt.state.new_sessions.permission_mode,
+        Some(PermissionMode::AcceptEdits)
     );
+    h.rt.click("send");
+    h.wait_until(|s| s.new_session_target().is_none());
+    assert_eq!(
+        creation_requests(&srv),
+        ["create", r#"{"permission_mode":"accept-edits"}"#]
+    );
+    assert!(sent.load(Ordering::Relaxed) > 0);
+}
+
+#[test]
+fn refused_mode_keeps_the_first_message_and_a_retry_reuses_the_session() {
+    let srv = new_session_server();
+    let (mut h, sent) = draft_with_message(&srv);
+    pick(&mut h, "permission-opt-0");
+    refuse_next_patch(&srv);
+    send_refused(&mut h);
+
+    assert!(h.rt.state.new_session_target().is_some(), "draft stays");
+    assert_eq!(h.rt.state.draft_text().text, "hello world");
+    assert_eq!(sent.load(Ordering::Relaxed), 0, "nothing may be sent");
+    let why = h.rt.state.new_sessions.failed.values().next().unwrap();
     assert!(
-        reqs[2]
-            .body
-            .contains("\"permission_mode\":\"accept-edits\"")
+        why.contains("\"Ask for approval\" was not set") && why.contains("not supported here"),
+        "{why}"
     );
+    assert!(find_el(&a11y(&h.rt), "new-session-failed").is_some());
+
+    // Refused again: still nothing sent, still the same session.
+    refuse_next_patch(&srv);
+    send_refused(&mut h);
+    assert_eq!(sent.load(Ordering::Relaxed), 0);
+
+    h.rt.click("send");
+    h.wait_until(|s| s.new_session_target().is_none());
+    let ask = r#"{"permission_mode":"ask"}"#;
+    assert_eq!(creation_requests(&srv), ["create", ask, ask, ask]);
+    assert!(sent.load(Ordering::Relaxed) > 0);
+}
+
+#[test]
+fn another_mode_picked_after_a_refusal_is_the_one_saved() {
+    for (option, body) in [
+        ("permission-opt-1", r#"{"permission_mode":"accept-edits"}"#),
+        // The refused request may have been saved all the same, so "Default" resets it.
+        ("permission-opt-default", r#"{"permission_mode":null}"#),
+    ] {
+        let srv = new_session_server();
+        let (mut h, sent) = draft_with_message(&srv);
+        pick(&mut h, "permission-opt-0");
+        refuse_next_patch(&srv);
+        send_refused(&mut h);
+        pick(&mut h, option);
+        h.rt.click("send");
+        h.wait_until(|s| s.new_session_target().is_none());
+        assert_eq!(
+            creation_requests(&srv),
+            ["create", r#"{"permission_mode":"ask"}"#, body]
+        );
+        assert!(sent.load(Ordering::Relaxed) > 0);
+    }
 }
