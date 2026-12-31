@@ -73,7 +73,7 @@ pub use motion::{
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};
 pub use provider_icon::{antigravity_pixels, engine_key, provider_icon};
-pub use quiet_line::{QuietLine, detail_rail};
+pub use quiet_line::{QuietLine, QuietRow, detail_rail};
 pub use rows::{
     Entry, EntryLive, bar, bar_sized, entry, entry_compact, error, info_row, note, skeleton,
     switch_mark,

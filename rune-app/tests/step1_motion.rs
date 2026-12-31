@@ -200,16 +200,11 @@ fn shimmer_counter_slide_keeps_texts_aligned() {
     for _ in 0..8 {
         let (base_r, _) = rt.presented("sh-base").expect("shimmer base");
         let (hi_r, _) = rt.presented("sh-hi").expect("shimmer highlight");
-        let (win_r, _) = rt.presented("sh-win").expect("shimmer window");
         assert!(
-            (base_r[0] - hi_r[0]).abs() < 1.0 && (base_r[1] - hi_r[1]).abs() < 1.0,
-            "shimmer letters drifted: base={base_r:?} hi={hi_r:?}"
-        );
-        assert!(
-            (win_r[2] - base_r[2] * 0.5).abs() < 1.0,
-            "shimmer window should be half text width: win={} base={}",
-            win_r[2],
-            base_r[2]
+            (base_r[0] - hi_r[0]).abs() < 1e-3
+                && (base_r[1] - hi_r[1]).abs() < 1e-3
+                && (base_r[2] - hi_r[2]).abs() < 1e-3,
+            "shimmer highlight drifted: base={base_r:?} hi={hi_r:?}"
         );
         tick(&mut rt, 0.275);
     }

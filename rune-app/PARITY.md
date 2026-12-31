@@ -16,6 +16,7 @@ Order: P1 first, then P2, P3, P4. Inside a group any order; items that touch dif
   Part B done: new session, new workspace, add project.
 - [x] **5. Copy** a whole message and a code block. Web: `ui/CopyButton.tsx`, `Transcript.tsx`, `Markdown.tsx`.
 - [x] **6. Live thinking** in the chat: "Thinking" with its last line while it runs, "Thought for 8s" after, unfolds. Web: `ThinkingBlock.tsx`, `tools/QuietToolGroup.tsx`.
+  Note: the thinking row follows the tool row (`QuietLine`) and not the web, by request.
 
 ## Window layout, first (nchanged, 2026-12-30): right after item 1, before the rest of P1
 

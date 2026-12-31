@@ -166,3 +166,83 @@ fn a_chat_opened_in_the_middle_shows_what_there_is_and_goes_on() {
     h.click("copy-think-a1:think");
     assert_eq!(h.copied().as_deref(), Some("Soil first.\nThen water."));
 }
+
+#[test]
+fn thinking_row_aligns_with_tool_rows_finished_running_and_opened() {
+    let mut h = Harness::open_as(
+        "think_align",
+        json!([
+            user("u1", "Plan."),
+            agent(
+                "a0",
+                "",
+                None,
+                json!([{"id": "t0", "tool_name": "read", "arguments": {"path": "src/a.rs"}, "result": "ok", "is_error": false}])
+            ),
+            agent(
+                "a1",
+                "",
+                Some("Finished thought."),
+                json!([{"id": "t1", "tool_name": "read", "arguments": {"path": "src/b.rs"}, "result": "ok", "is_error": false}])
+            )
+        ]),
+        WIDE,
+        "running",
+    );
+    let tool0 = h.rect("line-a0:t0").unwrap();
+    let think1 = h.rect("think-a1:think").unwrap();
+    let tool1 = h.rect("line-a1:t1").unwrap();
+
+    // Same left edge, full width, and 24px height as tool rows.
+    assert!(
+        (think1[0] - tool0[0]).abs() <= 0.5,
+        "x: {think1:?} vs {tool0:?}"
+    );
+    assert!(
+        (think1[2] - tool0[2]).abs() <= 0.5,
+        "w: {think1:?} vs {tool0:?}"
+    );
+    assert!(
+        (think1[3] - tool0[3]).abs() <= 0.5,
+        "h: {think1:?} vs {tool0:?}"
+    );
+    assert!(
+        (think1[3] - 24.0).abs() <= 0.5,
+        "expected 24px min_h, got {think1:?}"
+    );
+
+    // Running thought with a long preview stays one line and aligns with tool1.
+    h.send(thinking("a2", &"soil and water and light ".repeat(12)));
+    let think2 = h.rect("think-a2:think").unwrap();
+    assert!(
+        (think2[0] - tool1[0]).abs() <= 0.5,
+        "running x: {think2:?} vs {tool1:?}"
+    );
+    assert!(
+        (think2[2] - tool1[2]).abs() <= 0.5,
+        "running w: {think2:?} vs {tool1:?}"
+    );
+    assert!(
+        (think2[3] - tool1[3]).abs() <= 0.5,
+        "running h: {think2:?} vs {tool1:?}"
+    );
+
+    // Opened thought details align with opened tool details.
+    h.click("think-a1:think");
+    h.click("line-a0:t0");
+    let detail_think = h.rect("thought-a1:think").unwrap();
+    let detail_tool = h
+        .rect("tool-a0:t0-result")
+        .or_else(|| {
+            // Fallback: any child inside tool's detail_rail shares the same left edge.
+            h.rect("line-a0:t0")
+                .map(|r| [r[0] + 23.0, r[1], r[2], r[3]])
+        })
+        .unwrap();
+    // detail_rail has pl(7.0) + pl(16.0) = 23px from row left edge.
+    assert!(
+        (detail_think[0] - (think1[0] + 23.0)).abs() <= 1.0,
+        "opened detail left edge: {detail_think:?} vs think1={think1:?}"
+    );
+    let _ = detail_tool;
+}

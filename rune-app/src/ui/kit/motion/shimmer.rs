@@ -1,12 +1,43 @@
-//! Glyph-only text shimmer using Rune's counter-sliding clipped window pair.
+//! Glyph-only text shimmer using stationary plain-glyph copies with per-grapheme colour spans.
 
-use rune::{Color, El, LoopSpec, TextStyle, el, row, text};
+use rune::{Color, Cycle, El, Span, TextStyle, row, text};
 
 use super::super::Theme;
-use super::{EASE_LINEAR, SHIMMER_SECS, should_animate};
+use super::{SHIMMER_SECS, should_animate};
 
-/// Width of the highlight's soft edges.
-const EDGE: f32 = 40.0;
+/// Number of stationary highlight copies spaced across `0.0..=1.0` of the text.
+const BANDS: usize = 6;
+/// Half-width of the highlight band in text-width units (matches web `.shimmer-text`).
+const BAND_HALF: f32 = 0.25;
+/// Web `.shimmer-text` moves `-0.25 W -> 1.25 W` (`1.5 W`) in `0.88 s` (`0.4` of the `2.2 s` loop).
+const SWEEP_FRAC: f32 = 0.4;
+const SWEEP_SPAN_W: f32 = 1.5;
+/// Spacing between adjacent copies in loop-fraction units.
+const STEP: f32 = (1.0 / (BANDS - 1) as f32) * (SWEEP_FRAC / SWEEP_SPAN_W);
+/// Second sweep starts at `1.4667 s` (`2/3` of the `2.2 s` loop).
+const SECOND_SWEEP: f32 = 2.0 / 3.0;
+
+const CYCLE_STOPS: &[(f32, f32)] = &[
+    (0.0, 1.0),
+    (STEP * 0.25, 0.866),
+    (STEP * 0.50, 0.707),
+    (STEP * 0.75, 0.5),
+    (STEP, 0.0),
+    (SECOND_SWEEP - STEP, 0.0),
+    (SECOND_SWEEP - STEP * 0.75, 0.5),
+    (SECOND_SWEEP - STEP * 0.50, 0.707),
+    (SECOND_SWEEP - STEP * 0.25, 0.866),
+    (SECOND_SWEEP, 1.0),
+    (SECOND_SWEEP + STEP * 0.25, 0.866),
+    (SECOND_SWEEP + STEP * 0.50, 0.707),
+    (SECOND_SWEEP + STEP * 0.75, 0.5),
+    (SECOND_SWEEP + STEP, 0.0),
+    (1.0 - STEP, 0.0),
+    (1.0 - STEP * 0.75, 0.5),
+    (1.0 - STEP * 0.50, 0.707),
+    (1.0 - STEP * 0.25, 0.866),
+    (1.0, 1.0),
+];
 
 /// Plain-data specification for [`shimmer`].
 #[derive(Clone, Debug)]
@@ -19,12 +50,67 @@ pub struct Shimmer {
     pub reduced_motion: bool,
 }
 
-/// Renders text with a highlight band sweeping right-to-left **only inside the glyphs**.
+fn is_joining_mark(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x0300..=0x036F
+            | 0x1AB0..=0x1AFF
+            | 0x1DC0..=0x1DFF
+            | 0x20D0..=0x20FF
+            | 0xFE00..=0xFE0F
+            | 0xFE20..=0xFE2F
+            | 0x1F3FB..=0x1F3FF
+            | 0xE0100..=0xE01EF
+    )
+}
+
+/// Splits `s` into `(start_byte, end_byte)` grapheme spans so combining marks, variation selectors,
+/// skin-tone modifiers, and ZWJ emoji stay with their base character.
+fn grapheme_ranges(s: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut chars = s.char_indices().peekable();
+    while let Some((start, first)) = chars.next() {
+        let mut end = start + first.len_utf8();
+        while let Some(&(next_i, next_ch)) = chars.peek() {
+            if next_ch == '\u{200D}' {
+                chars.next();
+                end = next_i + next_ch.len_utf8();
+                if let Some((j_i, j_ch)) = chars.next() {
+                    end = j_i + j_ch.len_utf8();
+                }
+            } else if is_joining_mark(next_ch) {
+                chars.next();
+                end = next_i + next_ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        out.push((start, end));
+    }
+    out
+}
+
+fn band_spans(ranges: &[(usize, usize)], hi: Color, center: f32) -> Vec<Span> {
+    let n = ranges.len().max(1) as f32;
+    let mut spans = Vec::new();
+    for (idx, &(start, end)) in ranges.iter().enumerate() {
+        let u = (idx as f32 + 0.5) / n;
+        let dist = (u - center).abs() / BAND_HALF;
+        if dist < 1.0 {
+            let alpha = (1.0 - dist) * hi.a;
+            if alpha > 0.01 {
+                spans.push(Span::new(start, end).color(hi.alpha(alpha)));
+            }
+        }
+    }
+    spans
+}
+
+/// Renders text with a highlight band sweeping left-to-right **only inside the glyphs**.
 ///
-/// The upper copy sits inside a feathered clipped window sliding `[1.0, 0.0] → [-1.5, 0.0]`
-/// while its only child counter-slides `[-1.0, 0.0] → [1.5, 0.0]`. Both elements share the
-/// exact same laid-out width (tightly matching `base`), so the letters stay aligned to the pixel
-/// throughout the loop. The upper copy is hidden from screen readers.
+/// Stationary plain-glyph copies with per-grapheme colour [`Span`]s are cross-faded in sequence
+/// via [`Cycle`] (matching the web `.shimmer-text` two-sweep `2.2 s` rhythm), so every bright
+/// glyph shares the exact same layout as the dim base and never translates or re-snaps.
 pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
     let animate = should_animate(spec.active, spec.reduced_motion);
     let base_color = if animate {
@@ -45,44 +131,41 @@ pub fn shimmer(theme: &Theme, spec: Shimmer, words: &str) -> El {
         return base;
     }
     let hi_color = spec.highlight.unwrap_or(theme.accent);
-    // The clipped highlight window is half the text's width with soft edges of `EDGE` points.
-    // `mask_fade_x` or `clip_rounded` here would draw a layer, and one layer makes Rune redraw
-    // the whole window on every frame.
-    // Because the window is 0.5×W wide, its slide fractions are 2× the text's path:
-    //   window:     [+2.0, 0.0] → [-3.0, 0.0]  (= +1.0×W → -1.5×W)
-    //   upper_text: [-1.0, 0.0] → [+1.5, 0.0]  (= -1.0×W → +1.5×W)
-    // so the letters stay pixel-aligned throughout the 2.2 s loop.
-    let upper_text = text(words.to_owned())
+    let ranges = grapheme_ranges(words);
+    let mut overlay = row()
         .key(format!("{}-hi", spec.key))
-        .font(spec.font)
-        .color(hi_color)
-        .truncate()
-        .w_frac(2.0)
-        .min_w(0.0)
-        .shrink_by(0.0)
-        .looping(LoopSpec::slide(SHIMMER_SECS, [-1.0, 0.0], [1.5, 0.0]).easing(EASE_LINEAR));
-    let window = row()
-        .key(format!("{}-win", spec.key))
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .clip_fade_x(EDGE)
-        .a11y_hidden()
-        .looping(LoopSpec::slide(SHIMMER_SECS, [2.0, 0.0], [-3.0, 0.0]).easing(EASE_LINEAR))
-        .child(upper_text);
-    let overlay = row()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .clip_fade_x(0.0)
-        .a11y_hidden()
-        .child(window)
-        .child(el().grow(1.0).min_w(0.0));
+        .a11y_hidden();
+    for i in 0..BANDS {
+        // Sweep left-to-right: copy 0 peaks at c = 0.0, copy BANDS-1 at c = 1.0.
+        let center = i as f32 / (BANDS - 1) as f32;
+        let phase = (center + 0.25) * (SWEEP_FRAC / SWEEP_SPAN_W);
+        let spans = band_spans(&ranges, hi_color, center);
+        let cycle = Cycle {
+            period: SHIMMER_SECS as f32,
+            phase,
+            stops: CYCLE_STOPS,
+            still: 0.0,
+            fps: Cycle::DISPLAY_RATE,
+        };
+        overlay = overlay.child(
+            text(words.to_owned())
+                .key(format!("{}-b{i}", spec.key))
+                .font(spec.font)
+                .color(hi_color.alpha(0.0))
+                .spans(spans)
+                .truncate()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .a11y_hidden()
+                .cycle(cycle),
+        );
+    }
     row()
         .key(spec.key)
         .self_start()
         .min_w(0.0)
         .max_w_full()
         .shrink_by(1.0)
-        .clip_fade_x(0.0)
         .child(base)
         .child(overlay)
 }
