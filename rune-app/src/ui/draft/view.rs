@@ -70,7 +70,7 @@ fn message_box(s: &State, key: &str, theme: &Theme) -> El {
     let (name, effort) = model_label::label(model.as_deref(), &s.models);
     let choose = (!s.choices.is_empty() && !offline && !creating).then_some(State::open_picker);
     let leading = vec![
-        composer_attach::button(s, theme, s.can_attach()),
+        composer_attach::button(s, theme),
         kit::model_label(theme, model.as_deref(), &name, effort, choose).shrink(),
     ];
     let empty = value.text.trim().is_empty() && s.attachments_of(key).is_empty();
