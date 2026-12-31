@@ -93,6 +93,18 @@ pub enum Request {
         ticket: u64,
     },
     Models,
+    RefreshModels,
+    MentionCatalog {
+        session_id: String,
+        token: u64,
+    },
+    MentionFiles {
+        session_id: String,
+        workspace_id: String,
+        query: String,
+        limit: usize,
+        token: u64,
+    },
     Favorites,
     Engines,
     SetFavorites {
@@ -216,6 +228,7 @@ pub enum Request {
         request: crate::model::layout::PutLayoutRequest,
     },
     Save(Saved),
+    SaveHistory(crate::model::prompt_history::HistoryStore),
 }
 
 /// What came back.
@@ -223,6 +236,17 @@ pub enum Request {
 pub enum Reply {
     Bots(Result<Vec<Bot>, String>),
     BotsFetched(std::time::Instant, Result<Vec<Bot>, String>),
+    ModelsRefreshed(Result<Vec<Model>, String>),
+    MentionCatalog {
+        session_id: String,
+        token: u64,
+        result: Result<Vec<crate::model::mentions::MentionItem>, String>,
+    },
+    MentionFiles {
+        session_id: String,
+        token: u64,
+        result: Result<Vec<crate::model::mentions::FileMatch>, String>,
+    },
     Health(Result<Option<HealthInfo>, String>),
     UtilityModels(Result<UtilityModels, String>),
     UtilityModelsSaved {
@@ -502,6 +526,7 @@ pub struct State {
     /// The open chat's unsent text.
     pub draft: TextEdit,
     pub composer_focused: bool,
+    pub composer_menu: super::composer_menu::ComposerMenuState,
     /// Unsent text of the other chats, by session id.
     pub drafts: HashMap<String, String>,
     pub outbox: Outbox,
@@ -631,6 +656,7 @@ impl State {
             upload_tx: None,
             draft: TextEdit::default(),
             composer_focused: false,
+            composer_menu: super::composer_menu::ComposerMenuState::default(),
             drafts: HashMap::new(),
             outbox: Outbox::default(),
             new_sessions: Default::default(),

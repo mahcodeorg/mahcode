@@ -335,6 +335,84 @@ impl State {
                     self.models = models;
                 }
             }
+            Reply::ModelsRefreshed(result) => match result {
+                Ok(models) => {
+                    let count = models.len();
+                    self.choices = picker::deduplicate(&models);
+                    self.models = models;
+                    self.show_toast(
+                        format!("Model providers refreshed ({count} models)."),
+                        crate::ui::kit::ToastTone::Info,
+                    );
+                }
+                Err(err) => {
+                    self.show_toast(
+                        format!("Model refresh failed: {err}"),
+                        crate::ui::kit::ToastTone::Error,
+                    );
+                }
+            },
+            Reply::MentionCatalog {
+                session_id,
+                token,
+                result,
+            } => {
+                if self.chat_id().as_deref() == Some(session_id.as_str())
+                    && token == self.composer_menu.mentions.catalog_seq
+                {
+                    match result {
+                        Ok(items) => {
+                            self.composer_menu.mentions.catalog =
+                                crate::ui::composer_menu::mentions::CatalogStatus::Ready(items);
+                        }
+                        Err(err) => {
+                            if !matches!(
+                                self.composer_menu.mentions.catalog,
+                                crate::ui::composer_menu::mentions::CatalogStatus::Ready(_)
+                            ) {
+                                self.composer_menu.mentions.catalog =
+                                    crate::ui::composer_menu::mentions::CatalogStatus::Error(err);
+                            }
+                        }
+                    }
+                }
+            }
+            Reply::MentionFiles {
+                session_id,
+                token,
+                result,
+            } => {
+                if self.chat_id().as_deref() == Some(session_id.as_str())
+                    && token == self.composer_menu.mentions.file_seq
+                {
+                    match result {
+                        Ok(files) => {
+                            self.composer_menu.mentions.file_items = files
+                                .into_iter()
+                                .take(crate::ui::composer_menu::mentions::FILE_SEARCH_MENU_LIMIT)
+                                .map(|entry| crate::model::mentions::MentionItem {
+                                    kind: match entry.kind {
+                                        crate::model::mentions::FileMatchKind::File => {
+                                            crate::model::mentions::MentionKind::File
+                                        }
+                                        crate::model::mentions::FileMatchKind::Dir => {
+                                            crate::model::mentions::MentionKind::Dir
+                                        }
+                                    },
+                                    name: entry.path,
+                                    description: String::new(),
+                                    source: None,
+                                })
+                                .collect();
+                            self.composer_menu.mentions.file_error = None;
+                        }
+                        Err(err) => {
+                            self.composer_menu.mentions.file_items.clear();
+                            self.composer_menu.mentions.file_error = Some(err);
+                        }
+                    }
+                }
+            }
             Reply::Favorites(list) => self.favorites = list.ok().or(self.favorites.take()),
             Reply::Engines(list) => {
                 if let Ok(list) = list {
