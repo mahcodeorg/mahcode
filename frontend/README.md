@@ -104,6 +104,22 @@ npm run ios:open                     # run on a simulator or device from Xcode
 
   It builds the thin client, signs it with the App Sandbox (`macos/entitlements.mas.plist`, outgoing network only) and the "3rd Party Mac Developer Application/Installer" identities, embeds the Mac App Store profile `~/apple-signing/mahcode-mas.provisionprofile`, and uploads the `.pkg` with the API key above. Internal group "Internal" gets every build automatically.
 
+## Notifications (iPhone and Android)
+
+Settings → Notifications, per server. The daemon sends through its relay; the
+app only registers the phone (`/api/push`, `src/push/`).
+
+- **Android** needs `android/app/google-services.json` from Firebase (not in
+  git). Without it the app builds and runs as before and the section says this
+  build cannot receive notifications.
+- **iOS** needs the Push Notifications capability on the App ID
+  `dev.mahcode.app`. `App.entitlements` gets `development` in Debug and
+  `production` in Release; the app tells the daemon `sandbox` or `production`
+  from its provisioning profile (no profile: TestFlight / App Store).
+- `PushSupport` (`ios/App/App/PushSupport.swift`, `PushSupportPlugin.java`)
+  reports what the build supports and keeps back the banner of the session on
+  screen.
+
 ## Server requirements
 
 - Auth: when a token is set, HTTP requests send `Authorization: Bearer <token>`. WebSockets use subprotocols `['mahcode.v1', 'mahcode.bearer.<token>']`, and the server must echo `mahcode.v1`.
