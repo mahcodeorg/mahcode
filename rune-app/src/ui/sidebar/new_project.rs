@@ -244,6 +244,7 @@ pub fn dialog(s: &State, theme: &Theme, reduced_motion: bool, narrow: bool) -> O
                     placeholder,
                     mono: false,
                     waiting,
+                    autofocus: false,
                     edit,
                     submit,
                 },

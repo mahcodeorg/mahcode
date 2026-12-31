@@ -163,6 +163,10 @@ fn serve(mut stream: TcpStream, log: &Mutex<Vec<Recorded>>, routes: &Mutex<Route
     let (status, body) =
         queued.unwrap_or_else(|| usual(&request.method, &request.path, &request.body));
     log.lock().unwrap().push(request);
+    // Status 0: the connection closes with no answer.
+    if status == 0 {
+        return;
+    }
     let reply = format!(
         "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()

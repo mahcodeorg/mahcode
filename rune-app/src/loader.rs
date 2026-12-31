@@ -65,6 +65,31 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             ticket,
         },
         Request::Models => Reply::Models(source.models()),
+        Request::PatchWorkspace {
+            workspace_id,
+            patch,
+            seq,
+        } => Reply::WorkspacePatched {
+            result: crate::model::sidebar::space::patch_workspace(source, &workspace_id, &patch)
+                .map(Box::new)
+                .map_err(|e| e.message),
+            workspace_id,
+            seq,
+        },
+        Request::DeleteWorkspace {
+            workspace_id,
+            force,
+            token,
+        } => Reply::WorkspaceDeleted {
+            result: crate::model::sidebar::space::delete_workspace(source, &workspace_id, force),
+            workspace_id,
+            token,
+        },
+        Request::DeleteProject { project_id, token } => Reply::ProjectDeleted {
+            result: crate::model::sidebar::space::delete_project(source, &project_id),
+            project_id,
+            token,
+        },
         Request::CreateProject { token, path, name } => Reply::ProjectCreated {
             result: crate::model::create::api::create_project(source, &path, &name).map(Box::new),
             token,

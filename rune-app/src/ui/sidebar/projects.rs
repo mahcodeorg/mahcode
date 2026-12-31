@@ -8,7 +8,8 @@ use rune::{El, col, el};
 
 use super::super::State;
 use super::super::kit::{self, radius, space};
-use super::rows::{Ctx, bot_face_el, bot_row_el, ring_state, session_row_el, worktree_row_el};
+use super::rows::{Ctx, bot_face_el, bot_row_el, ring_state, session_row_el};
+use super::space_rows;
 use crate::model::overview::types::Session;
 use crate::model::sidebar::status::{SessionUiState, session_ui_state};
 use crate::model::sidebar::tree::{
@@ -236,7 +237,13 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
     } else if primary.iter().any(|n| !n.sessions.is_empty()) {
         body = body.child(kit::section_heading(theme, "Sessions"));
     }
-    if primary.iter().any(|n| !n.sessions.is_empty()) {
+    // Without a project card of its own, a checkout needs a row to be told apart and acted on.
+    if group.project.is_none() {
+        for node in &primary {
+            body = body.child(space_rows::worktree(s, node, cx));
+            body = body.children(session_list(s, node, cx));
+        }
+    } else if primary.iter().any(|n| !n.sessions.is_empty()) {
         for node in &primary {
             body = body.children(session_list(s, node, cx));
         }
@@ -245,18 +252,18 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
     if !others.is_empty() || nested.clone().next().is_some() {
         body = body.child(kit::section_heading(theme, "Worktrees"));
         for node in others {
-            body = body.child(worktree_row_el(s, node, cx));
+            body = body.child(space_rows::worktree(s, node, cx));
             let sessions = session_list(s, node, cx);
             if !sessions.is_empty() {
                 body = body.child(kit::indented(sessions));
             }
             for child in &node.children {
-                body = body.child(kit::indented([worktree_row_el(s, child, cx)]));
+                body = body.child(kit::indented([space_rows::worktree(s, child, cx)]));
             }
         }
         for node in &primary {
             for child in &node.children {
-                body = body.child(worktree_row_el(s, child, cx));
+                body = body.child(space_rows::worktree(s, child, cx));
             }
         }
     }
@@ -285,6 +292,10 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
             move |st: &mut State| st.open_new_workspace(Some(&id)),
         )
     });
+    let touch = cx.touch;
+    let frame = space_rows::header_tools(s, group, cx).map(|tools| {
+        Box::new(move |header, add| tools.around(header, add, touch)) as kit::HeaderFrame<'_>
+    });
     let key = group.key.clone();
     kit::project_card(
         theme,
@@ -296,6 +307,7 @@ pub fn project_card_el(s: &State, group: &SidebarGroup, cx: &Ctx<'_>) -> El {
             mark,
             open,
             add,
+            frame,
         },
         move |st: &mut State| st.toggle_sidebar_fold(&key),
         body,
