@@ -703,7 +703,7 @@ fn switching_to_another_server_drops_the_open_session_and_its_files() {
 #[test]
 fn a_status_event_updates_the_managed_session_so_stop_and_steer_follow() {
     let server = FakeServer::start();
-    let (mut state, _reqs, cmds) = setup_state(&server, "idle");
+    let (mut state, reqs, cmds) = setup_state(&server, "idle");
     state.open_managed("w1");
     emit(
         &mut state,
@@ -719,6 +719,22 @@ fn a_status_event_updates_the_managed_session_so_stop_and_steer_follow() {
     assert!(state.running("w1"));
     state.draft = rune::TextEdit::new("steer now");
     state.send();
+    // With a model picked, the daemon is asked about the switch first, into a turn too.
+    let asked: Vec<Request> = reqs.try_iter().collect();
+    for request in asked {
+        if let Request::Preview {
+            session_id,
+            message_id,
+            ..
+        } = request
+        {
+            state.apply(Reply::Preview {
+                session_id,
+                message_id,
+                preview: Ok(Default::default()),
+            });
+        }
+    }
     let sent: Vec<Command> = cmds.try_iter().collect();
     assert!(
         sent.iter().any(|c| matches!(c, Command::Steer { .. })),

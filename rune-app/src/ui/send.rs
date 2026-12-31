@@ -38,7 +38,7 @@ impl State {
         text: String,
         sent_text: &str,
         steer: bool,
-    ) {
+    ) -> String {
         let message = Outgoing {
             id: uuid::Uuid::new_v4().to_string(),
             steer,
@@ -69,6 +69,7 @@ impl State {
             }
         }
         self.start(&id);
+        id
     }
 
     /// Sends the draft and shows the end of the chat, where it lands.
@@ -124,24 +125,23 @@ impl State {
         }
     }
 
-    /// Sends an outbox message. One that starts a turn on a chosen model first asks whether the
-    /// switch needs an answer, as the web does.
+    /// Sends an outbox message. With a chosen model it first asks whether the switch needs an
+    /// answer, as the web does, into a running turn too.
     fn start(&mut self, id: &str) {
         let online = self.online && self.link.is_some();
-        let Some((session_id, steer)) =
-            self.outbox.get(id).map(|m| (m.session_id.clone(), m.steer))
-        else {
+        let Some(session_id) = self.outbox.get(id).map(|m| m.session_id.clone()) else {
             return;
         };
         let model = self.session_model(&session_id);
         let fresh = self.take_fresh(&session_id);
-        let (Some(model), true, false) = (model, online, steer || fresh) else {
+        let (Some(model), true, false) = (model, online, fresh) else {
             self.dispatch(id);
             return;
         };
         if let Some(message) = self.outbox.get_mut(id) {
             message.state = SendState::Sending;
         }
+        self.previewing.insert(id.to_owned(), model.clone());
         self.ask(Request::Preview {
             session_id: session_id.clone(),
             message_id: id.to_owned(),
@@ -154,6 +154,8 @@ impl State {
     /// Puts an outbox message on the wire, or says why it cannot go.
     pub(super) fn dispatch(&mut self, id: &str) {
         let online = self.online && self.link.is_some();
+        self.previewing.remove(id);
+        self.held_files.remove(id);
         let Some(message) = self.outbox.get_mut(id) else {
             return;
         };
@@ -267,7 +269,8 @@ impl State {
             if let Some(message) = self.outbox.get_mut(&id) {
                 message.steer = false;
             }
-            self.start(&id);
+            // The daemon had it already: nothing is asked a second time.
+            self.dispatch(&id);
         }
     }
 

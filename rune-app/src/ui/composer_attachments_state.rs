@@ -15,6 +15,7 @@ use crate::model::composer_attachments::{
 use crate::model::composer_prepare::{PrepareCommand, PrepareEvent};
 use crate::model::create::DRAFT_KEY_PREFIX;
 use crate::model::uploads::{UploadBytes, UploadCommand, UploadEvent};
+use crate::ui::state::HeldFiles;
 
 /// Pending send waiting for all attachments in a chat to finish uploading.
 #[derive(Clone, Debug)]
@@ -460,18 +461,31 @@ impl State {
             }
         }
         let sent_ids: HashSet<&str> = pending.attachment_ids.iter().map(String::as_str).collect();
-        entry.items.retain(|a| !sent_ids.contains(a.id.as_str()));
+        let (sent, left) = std::mem::take(&mut entry.items)
+            .into_iter()
+            .partition(|a| sent_ids.contains(a.id.as_str()));
+        entry.items = left;
         if entry.items.is_empty() && entry.errors.is_empty() {
             self.attachments.remove(session_id);
-        }
-        for aid in &pending.attachment_ids {
-            self.composer_thumbs.evict(aid);
         }
 
         let content = build_message_content(&pending.text, &lines);
         self.pending_send.remove(session_id);
         let steer = self.running(session_id);
-        self.dispatch_message(session_id, content, &pending.text, steer);
+        let message_id = self.dispatch_message(session_id, content, &pending.text, steer);
+        // Kept while a question may still give them back to the box.
+        if self.previewing.contains_key(&message_id) {
+            let held = HeldFiles {
+                session_id: session_id.to_owned(),
+                text: pending.text.clone(),
+                items: sent,
+            };
+            self.held_files.insert(message_id, held);
+        } else {
+            for aid in &pending.attachment_ids {
+                self.composer_thumbs.evict(aid);
+            }
+        }
         if pending.follow
             && let Some(tx) = tx
             && self.chat_id().as_deref() == Some(session_id)

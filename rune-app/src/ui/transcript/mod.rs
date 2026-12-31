@@ -88,6 +88,15 @@ pub fn view_in(
         } => {
             let bot = overlay_depth.is_none().then(|| s.bot()).flatten();
             let compacting = bot.is_some_and(|b| b.compacting && !b.summarizing);
+            let summarizing = bot.map_or_else(
+                || {
+                    s.overview
+                        .store
+                        .session(session_id)
+                        .is_some_and(|x| x.summarizing)
+                },
+                |b| b.summarizing,
+            );
             let since_ms = compacting
                 .then(|| s.chat().and_then(|c| c.summary_started_at_ms))
                 .flatten();
@@ -100,7 +109,7 @@ pub fn view_in(
                 at,
                 *telegram,
                 delivery.as_ref(),
-                (compacting, since_ms, reduced_motion),
+                (compacting, summarizing, since_ms, reduced_motion),
                 narrow,
             )
         }
@@ -247,7 +256,7 @@ fn user(
     at: &str,
     telegram: bool,
     delivery: Option<&(String, Delivery)>,
-    (compacting, compacting_since_ms, reduced_motion): (bool, Option<i64>, bool),
+    (compacting, summarizing, compacting_since_ms, reduced_motion): (bool, bool, Option<i64>, bool),
     narrow: bool,
 ) -> El {
     let split = crate::model::attachments::split_attachments(message);
@@ -345,7 +354,7 @@ fn user(
                 theme,
                 id,
                 delivery,
-                (compacting, compacting_since_ms, reduced_motion),
+                (compacting, summarizing, compacting_since_ms, reduced_motion),
             );
             row()
                 .w_full()
@@ -393,7 +402,7 @@ fn delivery_line(
     theme: &Theme,
     id: &str,
     delivery: &Delivery,
-    (compacting, compacting_since_ms, reduced_motion): (bool, Option<i64>, bool),
+    (compacting, summarizing, compacting_since_ms, reduced_motion): (bool, bool, Option<i64>, bool),
 ) -> El {
     let action = |name: &str, label: &str, run: fn(&mut State, &str)| {
         let id = id.to_owned();
@@ -447,6 +456,7 @@ fn delivery_line(
                     .child(action("remove", "Remove", State::remove_waiting));
             }
             let label = match (held, forcing) {
+                (true, _) if summarizing => "Sends after the summary",
                 (true, _) => "Held until the bot is free",
                 (_, true) => "Interrupting to deliver…",
                 _ => "Waiting for the bot to take it",

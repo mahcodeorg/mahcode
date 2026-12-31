@@ -201,6 +201,8 @@ impl State {
             chat.summary_progress = crate::model::compaction::SummaryProgress::default();
             chat.summary_started_at_ms = None;
             chat.summary_words = 0;
+            chat.summary_headline = None;
+            chat.summary_asked = false;
             chat.awaiting_status = None;
             chat.phase = None;
             chat.last_event_at_ms = None;
@@ -390,7 +392,10 @@ impl State {
         self.sidebar.ask(sidebar_worker::Command::Fetch(want));
     }
 
-    fn bot_of(&mut self, session_id: &str) -> Option<&mut crate::model::types::Bot> {
+    pub(in crate::ui) fn bot_of(
+        &mut self,
+        session_id: &str,
+    ) -> Option<&mut crate::model::types::Bot> {
         self.bots.iter_mut().find(|b| b.session_id == session_id)
     }
 
@@ -671,8 +676,14 @@ impl State {
             ev @ (Event::StepProgress { .. }
             | Event::WatchdogStatus { .. }
             | Event::ProjectCompactionSettings { .. }) => self.telemetry_event(&ev),
-            Event::SessionMigrationStarted { session_id } => {
+            Event::SessionMigrationStarted {
+                session_id,
+                headline,
+            } => {
+                // A summary started elsewhere answers the question.
+                self.drop_switch(&session_id);
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.summary_headline = headline;
                     chat.summary_words = 0;
                     chat.summary_progress = crate::model::compaction::SummaryProgress::default();
                     chat.summary_started_at_ms = Some(chrono::Utc::now().timestamp_millis());
@@ -686,15 +697,19 @@ impl State {
             }
             Event::SessionMigrationFinished { session_id } => {
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.summary_headline = None;
+                    chat.summary_asked = false;
                     chat.summary_progress = crate::model::compaction::SummaryProgress::default();
                     chat.summary_started_at_ms = None;
                 }
                 if let Some(bot) = self.bot_of(&session_id) {
                     bot.summarizing = false;
+                    bot.compacting = false;
                     after.bots = true;
                 }
                 if let Some(session) = self.overview.store.session_mut(&session_id) {
                     session.summarizing = false;
+                    session.compacting = false;
                 }
                 if self.chats.contains_key(&session_id) {
                     after.reload.insert(session_id.clone());

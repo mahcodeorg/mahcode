@@ -75,7 +75,7 @@ pub fn parse(want: &Want, body: &str) -> Result<Data, String> {
     Ok(match want {
         Want::Projects => Data::Projects(json(body)?),
         Want::Workspaces(_) => Data::Workspaces(json(body)?),
-        Want::Sessions => Data::Sessions(json(body)?),
+        Want::Sessions => Data::Sessions(super::super::overview::types::listed(json(body)?)),
         Want::UiState => Data::UiState(Box::new(json(body)?)),
     })
 }

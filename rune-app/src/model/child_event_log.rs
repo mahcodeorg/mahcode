@@ -27,7 +27,7 @@ pub fn event_session_id(event: &Event) -> Option<&str> {
         | Event::SessionModelChanged { session_id, .. }
         | Event::SessionAttentionChanged { session_id }
         | Event::SessionHistoryChanged { session_id }
-        | Event::SessionMigrationStarted { session_id }
+        | Event::SessionMigrationStarted { session_id, .. }
         | Event::SessionMigrationFinished { session_id }
         | Event::SessionSummaryProgress { session_id, .. }
         | Event::UtilityRetry { session_id, .. }

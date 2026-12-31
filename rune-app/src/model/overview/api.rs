@@ -156,7 +156,7 @@ fn json<T: DeserializeOwned>(body: &str) -> Result<T, String> {
 
 pub fn parse(want: &Want, body: &str) -> Result<Data, String> {
     Ok(match want {
-        Want::Sessions => Data::Sessions(json(body)?),
+        Want::Sessions => Data::Sessions(super::super::overview::types::listed(json(body)?)),
         Want::Models => Data::Models(json(body)?),
         Want::Utility => Data::Utility(json(body)?),
         Want::Telegram => Data::Telegram(json(body)?),

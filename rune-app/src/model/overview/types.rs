@@ -104,9 +104,25 @@ pub struct Session {
     pub compacting: bool,
     #[serde(deserialize_with = "nullable")]
     pub summarizing: bool,
+    /// What a listed session is busy with, from `GET /api/sessions`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<String>,
     pub quota_blocked: Option<Value>,
     pub automation_id: Option<String>,
     pub last_outcome: Option<String>,
+}
+
+/// A freshly read list, with the rows the daemon reports as busy marked as such, so they stay
+/// marked after a reload (`sessionListEvents.ts`).
+pub fn listed(mut sessions: Vec<Session>) -> Vec<Session> {
+    for session in &mut sessions {
+        match session.activity.as_deref() {
+            Some("summarizing" | "migrating") => session.summarizing = true,
+            Some("compacting") => session.compacting = true,
+            _ => {}
+        }
+    }
+    sessions
 }
 
 impl Session {

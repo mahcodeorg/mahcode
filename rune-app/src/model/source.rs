@@ -253,6 +253,16 @@ impl Source {
         }
     }
 
+    pub fn migration_record(
+        &self,
+        session_id: &str,
+    ) -> Result<super::compaction::MigrationRecord, String> {
+        match self {
+            Source::Daemon(client) => client.migration_record(session_id),
+            Source::Fixtures(_) => Ok(Default::default()),
+        }
+    }
+
     pub fn branch(&self, session_id: &str) -> Result<Option<String>, String> {
         match self {
             Source::Daemon(client) => client.branch(session_id),

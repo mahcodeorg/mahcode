@@ -47,6 +47,8 @@ impl State {
     pub(in crate::ui) fn swap_draft(&mut self, session_id: Option<&str>) {
         self.composer_menu.close_for_chat_switch();
         if let Some(open) = self.chat_id() {
+            // Leaving a chat closes its question, as in the web.
+            self.drop_switch(&open);
             self.drafts.insert(open, self.draft.text.clone());
         }
         let text = session_id.and_then(|id| self.drafts.remove(id));

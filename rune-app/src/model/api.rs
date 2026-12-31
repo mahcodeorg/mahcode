@@ -684,6 +684,14 @@ impl Client {
             .map_err(|e| format!("unexpected preview response: {e}"))
     }
 
+    pub fn migration_record(
+        &self,
+        session_id: &str,
+    ) -> Result<super::compaction::MigrationRecord, String> {
+        serde_json::from_str(&self.get(&format!("/api/sessions/{session_id}"))?.0)
+            .map_err(|e| format!("bad session JSON: {e}"))
+    }
+
     pub fn bots(&self) -> Result<Vec<Bot>, String> {
         parse_bots(&self.get("/api/bots")?.0)
     }

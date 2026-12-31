@@ -50,6 +50,10 @@ pub struct Chat {
     pub summary_progress: crate::model::compaction::SummaryProgress,
     /// When the running summary/compaction started (epoch ms), if known.
     pub summary_started_at_ms: Option<i64>,
+    /// The daemon's words for the summary of a model switch.
+    pub summary_headline: Option<String>,
+    /// The session record was asked for, for those words and the clock.
+    pub(in crate::ui) summary_asked: bool,
     /// Live activity phase for the status line at the end of the transcript.
     pub phase: Option<crate::model::activity::StreamPhase>,
     /// Timestamp (epoch ms) of the last stream event in this chat.
@@ -143,6 +147,8 @@ impl Default for Chat {
             summary_words: 0,
             summary_progress: crate::model::compaction::SummaryProgress::default(),
             summary_started_at_ms: None,
+            summary_headline: None,
+            summary_asked: false,
             phase: None,
             last_event_at_ms: None,
             turn_started_at_ms: None,
@@ -264,6 +270,24 @@ impl Chat {
         if self.process_by_call.get(call_id) != Some(&next) {
             self.process_by_call.insert(call_id.to_owned(), next);
             self.revision += 1;
+        }
+    }
+
+    /// Takes a snapshot of a running summary: never fewer words or an earlier stage, and the
+    /// known start time stays unless the snapshot's differs by more than 2 seconds.
+    pub(in crate::ui) fn merge_summary(
+        &mut self,
+        snapshot: &crate::model::compaction::SummaryProgressSnapshot,
+        elapsed_ms: Option<i64>,
+    ) {
+        self.summary_progress.merge_snapshot(snapshot);
+        self.summary_words = self.summary_progress.words;
+        if let Some(ms) = elapsed_ms {
+            let started = chrono::Utc::now().timestamp_millis() - ms.max(0);
+            match self.summary_started_at_ms {
+                Some(known) if (known - started).abs() <= 2_000 => {}
+                _ => self.summary_started_at_ms = Some(started),
+            }
         }
     }
 
