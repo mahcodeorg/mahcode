@@ -4,10 +4,12 @@
 mod bot_row;
 mod project_card;
 mod session_row;
+mod workspace_line;
 
 pub use bot_row::{BotNotice, BotRowData, bot_row};
 pub use project_card::{GitSummary, HeaderFrame, ProjectCard, project_card};
 pub use session_row::{SessionRowData, session_row, worktree_row};
+pub use workspace_line::{WorkspaceLine, workspace_line};
 
 use rune::{Color, El, IntoPressHandler, col, el, row, text};
 

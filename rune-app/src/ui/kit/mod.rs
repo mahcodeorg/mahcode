@@ -87,9 +87,9 @@ pub use settings::{
 };
 pub use sidebar_items::{
     BotNotice, BotRowData, GaugeTone, GitSummary, HeaderFrame, ProjectCard, RingState,
-    SessionRowData, bot_row, context_gauge, empty_line, face_button, face_strip, fold_heading,
-    indented, model_pill, more_row, project_card, section_heading, session_row, state_ring,
-    worktree_row,
+    SessionRowData, WorkspaceLine, bot_row, context_gauge, empty_line, face_button, face_strip,
+    fold_heading, indented, model_pill, more_row, project_card, section_heading, session_row,
+    state_ring, workspace_line, worktree_row,
 };
 pub use sidebar_items::{add_button, heading_with_add};
 pub use slider::step_slider;

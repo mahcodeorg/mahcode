@@ -247,6 +247,8 @@ fn pin_session_plumbing_http_matching_rollback_and_late_reply_guard() {
         while Instant::now() < deadline {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    // macOS hands the listener's non-blocking mode on to the accepted stream.
+                    let _ = stream.set_nonblocking(false);
                     stream
                         .set_read_timeout(Some(Duration::from_secs(2)))
                         .unwrap();

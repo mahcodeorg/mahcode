@@ -490,6 +490,25 @@ fn moving(s: &State, bot: &Bot, cx: &Ctx<'_>, section_key: &str, wrap: El) -> El
     wrap
 }
 
+/// The session last spoken in; the web opens the workspace's tabs.
+fn latest_session(node: &WorkspaceNode) -> Option<String> {
+    node.sessions
+        .iter()
+        .max_by(|a, b| last_at(a).cmp(last_at(b)))
+        .map(|x| x.id.clone())
+}
+
+/// What pressing a workspace's line does: open the session last spoken in, or, without one
+/// yet, start a draft there.
+pub(super) fn workspace_opener(node: &WorkspaceNode) -> impl Fn(&mut State) + 'static {
+    let latest = latest_session(node);
+    let id = node.workspace.id.clone();
+    move |st: &mut State| match &latest {
+        Some(session) => st.open_listed(session),
+        None => st.open_draft_in_workspace(&id, None),
+    }
+}
+
 fn last_at(session: &Session) -> &str {
     session
         .last_message_at
@@ -646,12 +665,7 @@ pub fn worktree_row_el(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
         .git
         .as_ref()
         .map(|g| g.branch.as_deref().unwrap_or("detached"));
-    // Pressing opens the session last spoken in; the web opens the workspace's tabs.
-    let latest = node
-        .sessions
-        .iter()
-        .max_by(|a, b| last_at(a).cmp(last_at(b)))
-        .map(|x| x.id.clone());
+    let latest = latest_session(node);
     let id = node.workspace.id.clone();
     let drafting = s
         .new_session_target()
@@ -661,11 +675,7 @@ pub fn worktree_row_el(s: &State, node: &WorkspaceNode, cx: &Ctx<'_>) -> El {
             && s.managed_session_id()
                 .is_some_and(|open| latest.as_deref() == Some(open))
             && node.workspace.kind != crate::model::sidebar::types::WorkspaceKind::Primary;
-    // Without a session yet, the press starts a draft there.
-    let on_press = Some(move |st: &mut State| match &latest {
-        Some(session) => st.open_listed(session),
-        None => st.open_draft_in_workspace(&id, None),
-    });
+    let on_press = Some(workspace_opener(node));
 
     kit::worktree_row(
         cx.theme,
