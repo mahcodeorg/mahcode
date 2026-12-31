@@ -658,7 +658,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             },
         ));
     }
-    if let Some(perm_popover) = permission_picker::view(s, &theme, height, width < 640.0) {
+    if let Some(perm_popover) = permission_picker::view(s, &theme, (width, height), width < 640.0) {
         root = root.child(perm_popover);
     }
     if s.active_page == ActivePage::Chat

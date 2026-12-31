@@ -84,6 +84,47 @@ fn popover_lists_default_and_only_supported_modes() {
 }
 
 #[test]
+fn the_whole_list_shows_without_scrolling() {
+    for mode in [Value::Null, json!("ask"), json!("accept-edits")] {
+        the_whole_list_shows_with(&mode);
+    }
+}
+
+fn the_whole_list_shows_with(mode: &Value) {
+    let srv = FixtureServer::start(json!({
+        "id": "sess-1",
+        "permission_mode": mode,
+        "effective_permission_mode": "full-access",
+        "permission_modes": ["ask", "accept-edits", "full-access"],
+    }));
+    for size in [(1200.0, 800.0), (390.0, 844.0), (320.0, 700.0)] {
+        for font in [FontSizePref::Default, FontSizePref::Large] {
+            let mut h = Harness::new(&srv, size, true);
+            h.rt.update(|s, _| s.app_prefs.font_size = font);
+            h.rt.frame(1.0 / 60.0);
+            h.rt.click(PERMISSION_BTN);
+            for _ in 0..30 {
+                h.rt.frame(1.0 / 60.0);
+            }
+            let bottom = |key: &str| {
+                let r =
+                    h.rt.elements()
+                        .iter()
+                        .find(|e| e.key.as_deref() == Some(key))
+                        .unwrap_or_else(|| panic!("no {key}"))
+                        .rect;
+                r[1] + r[3]
+            };
+            let room = bottom(PERMISSION_POPOVER) - bottom("permission-opt-2");
+            assert!(
+                (6.0..=24.0).contains(&room),
+                "{mode} {size:?} {font:?}: {room} under the last option"
+            );
+        }
+    }
+}
+
+#[test]
 fn hidden_when_empty_or_personal_bot() {
     let srv = FixtureServer::start(json!({
         "id": "sess-1",

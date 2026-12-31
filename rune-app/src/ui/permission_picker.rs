@@ -217,8 +217,20 @@ fn option_row(theme: &Theme, idx: usize, option: OptionRow, active: bool) -> El 
         })
 }
 
+/// Width of the popover on a wide window (`width={300}`).
+const WIDTH: f32 = 300.0;
+
+/// How many lines more than one a description takes. A popover needs its height before the text is
+/// laid out, so this estimates, a little on the high side.
+fn extra_lines(theme: &Theme, description: &str, selected: bool, width: f32) -> f32 {
+    // The list's and the row's padding, the icon and its gap; the tick and its gap.
+    let room = width - 56.0 - if selected { 24.0 } else { 0.0 };
+    let words = description.chars().count() as f32 * 5.35 * theme.font_scale;
+    (words / room.max(1.0)).ceil().max(1.0) - 1.0
+}
+
 /// The open permission mode popover, rendered last in the window root.
-pub fn view(s: &State, theme: &Theme, window_height: f32, narrow: bool) -> Option<El> {
+pub fn view(s: &State, theme: &Theme, window: (f32, f32), narrow: bool) -> Option<El> {
     if !s.permission_picker.open {
         return None;
     }
@@ -260,12 +272,21 @@ pub fn view(s: &State, theme: &Theme, window_height: f32, narrow: bool) -> Optio
         ));
     }
 
-    let avail = (window_height
+    let avail = (window.1
         - theme.insets.top
         - theme.insets.bottom_or_keyboard()
         - if narrow { 48.0 } else { 16.0 })
     .max(120.0);
-    let wanted_h = (64.0 + (modes.len() as f32) * 56.0) * theme.font_scale;
+    let width = if narrow {
+        window.0 - theme.insets.left - theme.insets.right
+    } else {
+        WIDTH
+    };
+    let wrapped: f32 = modes
+        .iter()
+        .map(|&mode| extra_lines(theme, mode.description(), value == Some(mode), width))
+        .sum();
+    let wanted_h = (66.0 + (modes.len() as f32) * 56.0 + wrapped * 16.0) * theme.font_scale;
     let height = (wanted_h + if narrow { 16.0 } else { 0.0 })
         .min(320.0)
         .min(avail);
@@ -301,7 +322,7 @@ pub fn view(s: &State, theme: &Theme, window_height: f32, narrow: bool) -> Optio
             key: PERMISSION_POPOVER,
             anchor: PERMISSION_BTN,
             sheet: narrow,
-            width: 300.0,
+            width: WIDTH,
             height,
             align: Align::Start,
         },
