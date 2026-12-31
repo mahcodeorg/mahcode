@@ -351,6 +351,14 @@ fn attached_session_overlay_and_open_session_and_phone_width() {
 #[test]
 fn child_event_log_replay_buffering_and_no_duplicates() {
     let mut log = ChildEventLog::new("root".into(), 3);
+    assert!(log.register("root", "kid"));
+    assert!(log.register("kid", "nested"));
+    assert!(!log.register("unrelated", "their-child"));
+    log.record(&Event::SessionStatusChanged {
+        session_id: "unrelated".into(),
+        status: "running".into(),
+    });
+    assert!(log.events_for("unrelated").is_empty());
     for i in 0..5 {
         log.record(&Event::TokenDelta {
             session_id: "kid".into(),
@@ -390,6 +398,13 @@ fn child_event_log_replay_buffering_and_no_duplicates() {
         (1200.0, 800.0),
     );
 
+    h.emit(Event::SubagentSpawned {
+        parent_session_id: "s1".into(),
+        child_session_id: "kid-live".into(),
+        call_id: None,
+        agent: "LiveKid".into(),
+        model_id: None,
+    });
     // 1. Event before opening -> recorded in ChildEventLog.
     h.emit(Event::TokenDelta {
         session_id: "kid-live".into(),
@@ -632,4 +647,28 @@ fn overlay_paginates_without_loading_older_messages_in_main_chat() {
         75
     );
     assert!(h.rt.state.chats["s1"].transcript.messages.is_empty());
+}
+
+#[test]
+fn one_child_socket_batch_rebuilds_once() {
+    let mut h = Harness::open("overlay_batch", &[], (1200.0, 800.0));
+    h.open_child("kid", ChildKind::Subagent);
+    h.serve();
+    let before = h.rt.state.child_overlay.as_ref().unwrap().chat.revision;
+    h.rt.update(|s, _| {
+        s.live(Incoming::Messages(
+            (0..30)
+                .map(|_| {
+                    ServerMessage::Event(Event::TokenDelta {
+                        session_id: "kid".into(),
+                        message_id: "step".into(),
+                        delta: "a".into(),
+                    })
+                })
+                .collect(),
+        ));
+    });
+    let overlay = h.rt.state.child_overlay.as_ref().unwrap();
+    assert_eq!(overlay.chat.revision, before + 1);
+    assert_eq!(overlay.chat.transcript.messages[0].content, "a".repeat(30));
 }

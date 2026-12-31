@@ -345,6 +345,20 @@ fn running_clock_ticks_only_while_running_row_is_visible() {
         "running visible subagent row should enable 1s clock"
     );
 
+    h.rt.update(|s, _| s.active_page = mahcode_app::ui::ActivePage::Automations);
+    assert!(
+        !h.rt.state.has_running_clock(),
+        "covered chat must stop its clock"
+    );
+    h.rt.update(|s, _| s.active_page = mahcode_app::ui::ActivePage::Memories);
+    assert!(!h.rt.state.has_running_clock());
+    h.rt.update(|s, _| {
+        s.active_page = mahcode_app::ui::ActivePage::Chat;
+        s.app_settings.open = true;
+    });
+    assert!(!h.rt.state.has_running_clock());
+    h.rt.update(|s, _| s.app_settings.open = false);
+
     // Complete it and end the parent turn -> clock stops at rest.
     h.emit(Event::SubagentCompleted {
         parent_session_id: "s1".into(),

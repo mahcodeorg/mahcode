@@ -107,6 +107,7 @@ impl State {
                     chat.streaming_thinking_len = 0;
                     chat.streaming_content_len = 0;
                     let is_subagent = crate::model::activity::is_subagent_tool(&tool_name);
+                    chat.subagents_dirty |= is_subagent;
                     let subagent_name = crate::model::activity::subagent_name_of(&args);
                     chat.running_tools.retain(|t| t.call_id != call_id);
                     chat.running_tools
@@ -165,6 +166,7 @@ impl State {
                         .transcript
                         .complete_tool(&call_id, is_error, output.as_deref())
                     {
+                        chat.subagents_dirty |= chat.resolved_subagents.contains_key(&call_id);
                         if !is_error
                             && let Some(call) = chat
                                 .transcript
@@ -207,6 +209,7 @@ impl State {
             } => {
                 let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&session_id) {
+                    chat.subagents_dirty = true;
                     // The partial answer is thrown away and asked for again.
                     let mut cleared = Vec::new();
                     if chat.transcript.contains(&message_id) {
@@ -244,6 +247,7 @@ impl State {
             } => {
                 let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&parent_session_id) {
+                    chat.subagents_dirty = true;
                     chat.background_subagents
                         .retain(|s| s.child_session_id != child_session_id);
                     chat.background_subagents
@@ -300,6 +304,7 @@ impl State {
             } => {
                 let now_ms = chrono::Utc::now().timestamp_millis();
                 if let Some(chat) = self.chats.get_mut(&parent_session_id) {
+                    chat.subagents_dirty = true;
                     chat.background_subagents
                         .retain(|s| s.child_session_id != child_session_id);
                     let entry = chat

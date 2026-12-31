@@ -15,6 +15,7 @@ mod page;
 mod pairing;
 mod rebuild;
 mod replies;
+pub(in crate::ui) use replies::has_visible_running_subagent;
 mod saved;
 mod select;
 mod servers;

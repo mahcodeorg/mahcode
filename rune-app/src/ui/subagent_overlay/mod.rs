@@ -6,3 +6,5 @@ pub mod view;
 
 pub use state::ChildOverlayState;
 pub use view::view;
+
+pub(in crate::ui) use state::register_transcript_children;

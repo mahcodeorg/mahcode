@@ -84,7 +84,9 @@ impl State {
         {
             return true;
         }
-        if let Some(bot) = self.bot() {
+        if self.transcript_visible(false)
+            && let Some(bot) = self.bot()
+        {
             if bot.compacting || bot.summarizing || bot.running() {
                 return true;
             }
@@ -117,12 +119,22 @@ impl State {
             .compaction_live
             .as_ref()
             .is_some_and(|ses| ses.live.as_ref().is_some_and(|l| l.active))
-            || self.chat().is_some_and(has_visible_running_subagent)
-            || self.child_overlay.as_ref().is_some_and(|o| {
-                let fallback = self.child_stack.last().and_then(|c| c.status);
-                o.status(fallback) == crate::model::subagent::ChildStatus::Running
-                    || has_visible_running_subagent(&o.chat)
-            })
+            || (self.transcript_visible(false)
+                && self.chat().is_some_and(has_visible_running_subagent))
+            || (self.transcript_visible(true)
+                && self.child_overlay.as_ref().is_some_and(|o| {
+                    let fallback = self.child_stack.last().and_then(|c| c.status);
+                    o.status(fallback) == crate::model::subagent::ChildStatus::Running
+                        || has_visible_running_subagent(&o.chat)
+                }))
+    }
+
+    pub(in crate::ui) fn transcript_visible(&self, in_overlay: bool) -> bool {
+        self.active_page == super::ActivePage::Chat
+            && !self.app_settings.open
+            && (in_overlay
+                || self.child_overlay.is_none()
+                || self.drawer.window_width() >= crate::ui::NARROW)
     }
 
     /// Merges compaction/migration elapsed start time, stage, and words from `GET /api/bots`:
@@ -720,6 +732,7 @@ impl State {
             }
             Err(error) => chat.error = Some(error),
             Ok(page) => {
+                chat.subagents_dirty = true;
                 if before.is_some() {
                     chat.transcript.prepend_older(page);
                 } else {
@@ -775,7 +788,7 @@ impl State {
     }
 }
 
-fn has_visible_running_subagent(chat: &super::Chat) -> bool {
+pub(in crate::ui) fn has_visible_running_subagent(chat: &super::Chat) -> bool {
     let Some(range) = &chat.visible_rows else {
         return false;
     };

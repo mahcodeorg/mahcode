@@ -4,7 +4,7 @@
 //! descendant events routed to the active chat's subscription lets the read-only
 //! child overlay show the child's live transcript even when opened mid-run.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::wire::Event;
 
@@ -53,6 +53,7 @@ pub struct ChildEventLog {
     cap: usize,
     events: HashMap<String, VecDeque<(u64, Event)>>,
     cursor: u64,
+    descendants: HashSet<String>,
 }
 
 impl Default for ChildEventLog {
@@ -68,6 +69,7 @@ impl ChildEventLog {
             cap: cap.max(1),
             events: HashMap::new(),
             cursor: 0,
+            descendants: HashSet::new(),
         }
     }
 
@@ -79,22 +81,51 @@ impl ChildEventLog {
         if self.root_session_id != root_session_id {
             self.root_session_id = root_session_id.to_owned();
             self.events.clear();
+            self.descendants.clear();
         }
     }
 
     pub fn clear(&mut self) {
         self.root_session_id.clear();
         self.events.clear();
+        self.descendants.clear();
+    }
+
+    pub fn knows(&self, session_id: &str) -> bool {
+        self.descendants.contains(session_id)
+    }
+
+    pub fn register(&mut self, parent: &str, child: &str) -> bool {
+        if self.root_session_id.is_empty() || child == self.root_session_id {
+            return false;
+        }
+        if parent == self.root_session_id || self.knows(parent) {
+            return self.descendants.insert(child.to_owned());
+        }
+        false
     }
 
     pub fn record(&mut self, event: &Event) {
         if self.root_session_id.is_empty() {
             return;
         }
+        if let Event::SubagentSpawned {
+            parent_session_id,
+            child_session_id,
+            ..
+        }
+        | Event::SubagentCompleted {
+            parent_session_id,
+            child_session_id,
+            ..
+        } = event
+        {
+            self.register(parent_session_id, child_session_id);
+        }
         let Some(session_id) = event_session_id(event) else {
             return;
         };
-        if session_id == self.root_session_id {
+        if !self.knows(session_id) {
             return;
         }
         let queue = self.events.entry(session_id.to_owned()).or_default();

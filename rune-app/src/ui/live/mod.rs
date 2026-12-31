@@ -1,5 +1,6 @@
 //! What the live connection brings, applied to the state.
 
+pub(in crate::ui) mod child_status;
 mod compaction;
 mod stream;
 
@@ -20,6 +21,7 @@ pub(super) struct After {
     rebuild: HashSet<String>,
     /// Chats to read again.
     reload: HashSet<String>,
+    child_rebuild: bool,
     bots: bool,
     /// The overview's list of sessions changed.
     sessions: bool,
@@ -109,6 +111,11 @@ impl State {
     /// Tells the daemon which chats to stream.
     pub(super) fn watch(&mut self) {
         // A chat left now misses the end of its step.
+        self.register_listed_children();
+        let root = self.child_log.root_session_id().to_owned();
+        if let Some(chat) = self.chats.get(&root) {
+            super::subagent_overlay::register_transcript_children(&mut self.child_log, &root, chat);
+        }
         let watched = self.watched();
         for (session_id, chat) in &mut self.chats {
             if !watched.contains(session_id) {
@@ -226,6 +233,9 @@ impl State {
             }
             self.rebuild(session_id);
         }
+        if after.child_rebuild {
+            self.rebuild_child_overlay();
+        }
         self.settle_running();
         for session_id in &after.reload {
             self.reload(session_id);
@@ -261,6 +271,7 @@ impl State {
             ServerMessage::Pong
                 | ServerMessage::Other
                 | ServerMessage::Event(Event::ProcessOutput { .. })
+                | ServerMessage::Event(Event::TokenDelta { .. } | Event::ThinkingDelta { .. })
                 // Nothing shows until the usage read it starts comes back.
                 | ServerMessage::Event(Event::UsageUpdated { .. })
         ) {
@@ -337,7 +348,9 @@ impl State {
                 }
             }
             ServerMessage::Event(event) => {
-                self.handle_child_socket_event(&event);
+                let child_changed = self.handle_child_socket_event(&event);
+                after.child_rebuild |= child_changed;
+                after.changed |= child_changed;
                 self.event(event, after);
             }
             ServerMessage::Pong | ServerMessage::Other => {}
@@ -359,6 +372,7 @@ impl State {
         let chat = self.chats.get_mut(session_id)?;
         chat.awaiting_status = None;
         chat.retrying = None;
+        after.changed = true;
         after.rebuild.insert(session_id.to_owned());
         Some(chat)
     }
@@ -491,76 +505,7 @@ impl State {
                     session.compacting &= running;
                     session.summarizing &= running;
                 }
-                for (parent_id, chat) in &mut self.chats {
-                    if parent_id == &session_id {
-                        continue;
-                    }
-                    let known = chat.subagents.contains_key(&session_id)
-                        || chat.transcript.messages.iter().any(|m| {
-                            m.tool_calls.iter().any(|c| {
-                                c.child_session_id.as_deref() == Some(session_id.as_str())
-                                    || crate::model::subagent::background_child_id(
-                                        &c.tool_name,
-                                        c.result.as_deref(),
-                                    )
-                                    .as_deref()
-                                        == Some(session_id.as_str())
-                            })
-                        });
-                    if !known {
-                        continue;
-                    }
-                    use crate::model::subagent::{ChildLink, ChildStatus};
-                    if running {
-                        let entry =
-                            chat.subagents
-                                .entry(session_id.clone())
-                                .or_insert_with(|| ChildLink {
-                                    session_id: session_id.clone(),
-                                    agent: None,
-                                    model: None,
-                                    status: ChildStatus::Running,
-                                    summary: None,
-                                    started_at_ms: Some(now_ms),
-                                    ended_at_ms: None,
-                                });
-                        entry.status = ChildStatus::Running;
-                        if entry.started_at_ms.is_none() {
-                            entry.started_at_ms = Some(now_ms);
-                        }
-                        entry.ended_at_ms = None;
-                        after.rebuild.insert(parent_id.clone());
-                    } else {
-                        let prior_status = chat.subagents.get(&session_id).map(|l| l.status);
-                        if matches!(
-                            prior_status,
-                            None | Some(ChildStatus::Running | ChildStatus::Unknown)
-                        ) {
-                            let child_status = if status == "faulted" {
-                                ChildStatus::Failed
-                            } else {
-                                ChildStatus::Completed
-                            };
-                            let entry =
-                                chat.subagents.entry(session_id.clone()).or_insert_with(|| {
-                                    ChildLink {
-                                        session_id: session_id.clone(),
-                                        agent: None,
-                                        model: None,
-                                        status: child_status,
-                                        summary: None,
-                                        started_at_ms: None,
-                                        ended_at_ms: Some(now_ms),
-                                    }
-                                });
-                            entry.status = child_status;
-                            if entry.ended_at_ms.is_none() {
-                                entry.ended_at_ms = Some(now_ms);
-                            }
-                            after.rebuild.insert(parent_id.clone());
-                        }
-                    }
-                }
+                self.apply_child_status(&session_id, &status, now_ms, after);
                 if !running {
                     self.mark_read_if_open(&session_id);
                 }

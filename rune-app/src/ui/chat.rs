@@ -426,14 +426,6 @@ fn transcript_list(
                 let Some(row) = chat.rows.get(i) else {
                     return Cow::Borrowed("");
                 };
-                if let crate::model::rows::RowKind::Tool { call, .. } = &row.kind
-                    && chat.resolved_subagents.get(&call.id).is_some_and(|sub| {
-                        sub.status == crate::model::subagent::ChildStatus::Running
-                            && sub.started_at_ms.is_some()
-                    })
-                {
-                    return Cow::Owned(format!("{}@{}", row.key, s.clock_tick));
-                }
                 Cow::Borrowed(row.key.as_str())
             },
             move |s: &State, i| match s
@@ -453,7 +445,15 @@ fn transcript_list(
                 None => col(),
             },
         )
-        .virtual_rows_version(chat.revision)
+        .virtual_rows_version((
+            chat.revision,
+            if s.transcript_visible(in_overlay) && super::state::has_visible_running_subagent(chat)
+            {
+                s.clock_tick
+            } else {
+                0
+            },
+        ))
         .on_visible_rows(move |s: &mut State, range| {
             if in_overlay {
                 if let Some(o) = s

@@ -59,6 +59,8 @@ pub struct Chat {
     /// Active running tool calls tracked for O(1) `derive_activity` without scanning rows.
     pub running_tools: Vec<crate::model::activity::RunningTool>,
     /// Running background subagent sessions reported via `subagent_spawned` / `subagent_completed`.
+    pub(in crate::ui) subagents_dirty: bool,
+    subagents_running_context: bool,
     pub background_subagents: Vec<crate::model::activity::BackgroundSubagent>,
     /// Live subagent child states keyed by `child_session_id`.
     pub subagents: HashMap<String, crate::model::subagent::ChildLink>,
@@ -144,6 +146,8 @@ impl Default for Chat {
             last_event_at_ms: None,
             turn_started_at_ms: None,
             running_tools: Vec::new(),
+            subagents_dirty: true,
+            subagents_running_context: false,
             background_subagents: Vec::new(),
             subagents: HashMap::new(),
             subagent_calls: HashMap::new(),
@@ -338,7 +342,12 @@ impl Chat {
         };
         self.rows = rows::rows(&self.transcript.messages, &context, time::day_key);
         self.rail = rail::turns(&self.rows);
-        self.refresh_subagents(store);
+        if self.subagents_dirty
+            || (!self.resolved_subagents.is_empty()
+                && self.subagents_running_context != self.running)
+        {
+            self.refresh_subagents(store);
+        }
         debug_assert_eq!(self.transcript.messages.len(), held + pending);
         self.transcript.messages.truncate(held);
         self.revision += 1;
@@ -347,6 +356,8 @@ impl Chat {
     /// Recomputes `resolved_subagents` from the transcript, live child events, and session store.
     /// Returns `true` if any resolved subagent changed.
     pub(in crate::ui) fn refresh_subagents(&mut self, store: &Store) -> bool {
+        self.subagents_dirty = false;
+        self.subagents_running_context = self.running;
         let reports = crate::model::subagent::completed_reports(&self.transcript.messages);
         let mut resolved = HashMap::new();
         for call in self.transcript.messages.iter().flat_map(|m| &m.tool_calls) {
