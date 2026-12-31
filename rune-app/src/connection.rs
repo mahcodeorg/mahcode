@@ -201,6 +201,9 @@ pub fn start_with_updater(
         if let Some(path) = &saved {
             if !opts.reconnect {
                 state.restore(store::load(path));
+                state.restore_history(crate::model::prompt_history::load_file(
+                    &crate::model::prompt_history::history_path(path),
+                ));
             }
             state.persists = true;
         }

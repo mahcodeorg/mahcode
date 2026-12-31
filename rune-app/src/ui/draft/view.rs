@@ -53,10 +53,14 @@ fn message_box(s: &State, key: &str, theme: &Theme) -> El {
             },
             edit: State::draft_edit,
             submit: |s: &mut State, _| s.send_draft(),
-            changed: |s: &mut State, _| s.save(),
+            changed: |s: &mut State, _| {
+                super::super::composer_menu::history::reset_nav(s);
+                s.save();
+            },
         },
     )
     .return_inserts_newline(!s.app_prefs.send_on_enter)
+    .on_input_key(super::super::composer_menu::history::on_draft_history_key)
     .on_input_paste(|s: &mut State, content, tx| s.paste_attachments(content, tx));
     let body = match composer_attachments::strip_view(s, key, theme) {
         Some(strip) => col().w_full().child(strip).child(field),

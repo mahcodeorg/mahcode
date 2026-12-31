@@ -129,11 +129,16 @@ impl State {
             && let Some(path) = &self.saved_path
         {
             let _ = store::save(path, &snapshot);
+            let _ = crate::model::prompt_history::save(
+                &crate::model::prompt_history::history_path(path),
+                &self.composer_menu.prompt_history,
+            );
         }
         // A delete on its way has no one to answer it once the connection is gone.
         let unknown = stay.then(|| self.unanswered_removal()).flatten();
         let (mut attachments, mut reopen, mut reopen_managed) = (HashMap::new(), None, None);
         let mut drafts_kept = None;
+        let history_kept = stay.then(|| std::mem::take(&mut self.composer_menu.prompt_history));
         if stay {
             let shown = self.active_page == ActivePage::NewSession;
             drafts_kept = Some((std::mem::take(&mut self.new_sessions), shown));
@@ -165,6 +170,9 @@ impl State {
         self.attachments = attachments;
         self.reopen = reopen;
         self.reopen_managed = reopen_managed;
+        if let Some(history) = history_kept {
+            self.composer_menu.prompt_history = history;
+        }
         if stay {
             self.restore(snapshot);
         }
@@ -260,6 +268,7 @@ impl State {
         self.upload_tx = None;
         self.draft = TextEdit::default();
         self.composer_focused = false;
+        self.composer_menu.reset_for_server();
         self.drafts.clear();
         self.outbox = Outbox::default();
         self.new_sessions.reset();

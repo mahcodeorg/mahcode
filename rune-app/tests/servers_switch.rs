@@ -4,8 +4,8 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use mahcode_app::connection::{self, StartOptions, Updater};
@@ -21,19 +21,47 @@ use mahcode_app::ui::{State, SwitchOutcome};
 use serde_json::json;
 use tungstenite::Message;
 
+#[path = "servers_switch/prompt_history.rs"]
+mod prompt_history;
+
 const PATIENCE: Duration = Duration::from_secs(5);
 
-struct StubServer {
-    base_url: String,
+pub(crate) fn isolated_state_dir() -> &'static PathBuf {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("servers-switch")
+            .join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(dir.join("mahcode-app")).unwrap();
+        // SAFETY: initialized once per test binary before any store::path calls.
+        unsafe { std::env::set_var("XDG_STATE_HOME", &dir) };
+        dir
+    })
+}
+
+struct StubState {
+    bots_json: String,
     ws_closed: Arc<AtomicBool>,
     ws_connected: Arc<AtomicBool>,
     http_hits: Arc<AtomicUsize>,
     sent_messages: Arc<Mutex<Vec<String>>>,
+    skills_hit: Arc<AtomicBool>,
+    delay_skills_ms: Arc<AtomicU64>,
+}
+
+pub(crate) struct StubServer {
+    pub(crate) base_url: String,
+    ws_closed: Arc<AtomicBool>,
+    ws_connected: Arc<AtomicBool>,
+    http_hits: Arc<AtomicUsize>,
+    sent_messages: Arc<Mutex<Vec<String>>>,
+    pub(crate) skills_hit: Arc<AtomicBool>,
+    pub(crate) delay_skills_ms: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
 }
 
 impl StubServer {
-    fn start(bot_id: &str, bot_name: &str, session_id: &str) -> Self {
+    pub(crate) fn start(bot_id: &str, bot_name: &str, session_id: &str) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -41,23 +69,29 @@ impl StubServer {
         let ws_connected = Arc::new(AtomicBool::new(false));
         let http_hits = Arc::new(AtomicUsize::new(0));
         let sent_messages = Arc::new(Mutex::new(Vec::new()));
+        let skills_hit = Arc::new(AtomicBool::new(false));
+        let delay_skills_ms = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
 
         let bots_json = json!([{
             "id": bot_id,
             "session_id": session_id,
             "name": bot_name,
-            "status": "idle"
+            "status": "idle",
+            "details": { "project_id": "p1" }
         }])
         .to_string();
 
-        let (ws_closed_c, ws_connected_c, http_hits_c, sent_c, stop_c) = (
-            Arc::clone(&ws_closed),
-            Arc::clone(&ws_connected),
-            Arc::clone(&http_hits),
-            Arc::clone(&sent_messages),
-            Arc::clone(&stop),
-        );
+        let shared = Arc::new(StubState {
+            bots_json,
+            ws_closed: Arc::clone(&ws_closed),
+            ws_connected: Arc::clone(&ws_connected),
+            http_hits: Arc::clone(&http_hits),
+            sent_messages: Arc::clone(&sent_messages),
+            skills_hit: Arc::clone(&skills_hit),
+            delay_skills_ms: Arc::clone(&delay_skills_ms),
+        });
+        let stop_c = Arc::clone(&stop);
 
         std::thread::spawn(move || {
             while !stop_c.load(Ordering::Relaxed) {
@@ -65,20 +99,9 @@ impl StubServer {
                     Ok((stream, _)) => {
                         let _ = stream.set_nonblocking(false);
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                        let bots_json = bots_json.clone();
-                        let ws_closed = Arc::clone(&ws_closed_c);
-                        let ws_connected = Arc::clone(&ws_connected_c);
-                        let http_hits = Arc::clone(&http_hits_c);
-                        let sent = Arc::clone(&sent_c);
+                        let shared = Arc::clone(&shared);
                         std::thread::spawn(move || {
-                            handle_conn(
-                                stream,
-                                &bots_json,
-                                ws_closed,
-                                ws_connected,
-                                http_hits,
-                                sent,
-                            );
+                            handle_conn(stream, &shared);
                         });
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -95,6 +118,8 @@ impl StubServer {
             ws_connected,
             http_hits,
             sent_messages,
+            skills_hit,
+            delay_skills_ms,
             stop,
         }
     }
@@ -106,14 +131,7 @@ impl Drop for StubServer {
     }
 }
 
-fn handle_conn(
-    mut stream: TcpStream,
-    bots_json: &str,
-    ws_closed: Arc<AtomicBool>,
-    ws_connected: Arc<AtomicBool>,
-    http_hits: Arc<AtomicUsize>,
-    sent_messages: Arc<Mutex<Vec<String>>>,
-) {
+fn handle_conn(mut stream: TcpStream, state: &StubState) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut req_line = String::new();
     if reader.read_line(&mut req_line).unwrap_or(0) == 0 {
@@ -158,7 +176,7 @@ fn handle_conn(
             tungstenite::protocol::Role::Server,
             None,
         );
-        ws_connected.store(true, Ordering::Relaxed);
+        state.ws_connected.store(true, Ordering::Relaxed);
         loop {
             match ws.read() {
                 Ok(Message::Text(text)) => {
@@ -166,11 +184,11 @@ fn handle_conn(
                         && v["command"] == "send_message"
                         && let Some(content) = v["content"].as_str()
                     {
-                        sent_messages.lock().unwrap().push(content.to_owned());
+                        state.sent_messages.lock().unwrap().push(content.to_owned());
                     }
                 }
                 Ok(Message::Close(_)) | Err(_) => {
-                    ws_closed.store(true, Ordering::Relaxed);
+                    state.ws_closed.store(true, Ordering::Relaxed);
                     return;
                 }
                 Ok(_) => {}
@@ -178,12 +196,20 @@ fn handle_conn(
         }
     }
 
-    http_hits.fetch_add(1, Ordering::Relaxed);
+    state.http_hits.fetch_add(1, Ordering::Relaxed);
+    if path.starts_with("/api/skills") {
+        state.skills_hit.store(true, Ordering::Release);
+        let delay = state.delay_skills_ms.load(Ordering::Relaxed);
+        if delay > 0 {
+            std::thread::sleep(Duration::from_millis(delay));
+        }
+    }
     let body = match path {
-        "/api/bots" => bots_json,
+        "/api/bots" => state.bots_json.as_str(),
         "/api/health" => r#"{"version":"1.0","os":"linux"}"#,
         "/api/ui-state" => r#"{"revision":1,"bot_order":[]}"#,
         "/api/models" | "/api/projects" | "/api/sessions" => "[]",
+        _ if path.starts_with("/api/skills") => "[]",
         _ if path.contains("/messages") => "[]",
         _ => "{}",
     };
@@ -194,7 +220,7 @@ fn handle_conn(
     let _ = stream.write_all(resp.as_bytes());
 }
 
-type UpdateFn = Box<dyn FnOnce(&mut State, Option<&mut rune::Tx>) + Send>;
+pub(crate) type UpdateFn = Box<dyn FnOnce(&mut State, Option<&mut rune::Tx>) + Send>;
 
 fn drain_until(
     rx: &mpsc::Receiver<UpdateFn>,
@@ -213,7 +239,7 @@ fn drain_until(
     }
 }
 
-fn server_entry(id: &str, name: &str, url: &str) -> Server {
+pub(crate) fn server_entry(id: &str, name: &str, url: &str) -> Server {
     Server {
         id: id.into(),
         name: name.into(),
@@ -226,6 +252,7 @@ fn server_entry(id: &str, name: &str, url: &str) -> Server {
 
 #[test]
 fn store_path_preserves_legacy_http_and_separates_https() {
+    let _ = isolated_state_dir();
     let http = store::path("http://127.0.0.1:4040").unwrap();
     let https = store::path("https://127.0.0.1:4040").unwrap();
     assert_eq!(http.file_name().unwrap(), "127-0-0-1-4040.json");
@@ -234,6 +261,7 @@ fn store_path_preserves_legacy_http_and_separates_https() {
 
 #[test]
 fn nothing_is_saved_once_the_server_is_left() {
+    let _ = isolated_state_dir();
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("servers-stop")
         .join(format!("{}.json", uuid::Uuid::new_v4()));
@@ -246,6 +274,7 @@ fn nothing_is_saved_once_the_server_is_left() {
 
 #[test]
 fn switch_server_waits_for_pending_attachments_unless_forced() {
+    let _ = isolated_state_dir();
     let a = StubServer::start("bot-a", "Alpha", "sess-a");
     let b = StubServer::start("bot-b", "Beta", "sess-b");
     let (unused_tx, _unused_rx) = mpsc::channel();
@@ -314,12 +343,7 @@ fn switch_server_waits_for_pending_attachments_unless_forced() {
 
 #[test]
 fn switch_server_isolates_bots_drafts_socket_and_late_replies() {
-    let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join("servers-switch")
-        .join(uuid::Uuid::new_v4().to_string());
-    std::fs::create_dir_all(&tmp).unwrap();
-    // SAFETY: test-local isolated state dir.
-    unsafe { std::env::set_var("XDG_STATE_HOME", &tmp) };
+    let tmp = isolated_state_dir();
 
     let a = StubServer::start("bot-a", "Alpha", "sess-a");
     let b = StubServer::start("bot-b", "Beta", "sess-b");
@@ -329,7 +353,9 @@ fn switch_server_isolates_bots_drafts_socket_and_late_replies() {
         let _ = upd_tx.send(f);
     });
 
-    let servers_path = tmp.join("mahcode-app").join("servers.json");
+    let servers_path = tmp
+        .join("mahcode-app")
+        .join(format!("servers-{}.json", uuid::Uuid::new_v4()));
     let list = ServerList {
         selected: Some("a".into()),
         servers: vec![

@@ -60,6 +60,10 @@ impl Telemetry {
         self.sessions.contains_key(session_id)
     }
 
+    pub(in crate::ui) fn watchdog_for(&self, session_id: &str) -> Option<Watchdog> {
+        self.sessions.get(session_id).and_then(|s| s.watchdog)
+    }
+
     pub fn close(&mut self) {
         self.popover = false;
         self.sheet.close_now();

@@ -19,6 +19,9 @@ pub mod attachments;
 pub mod auth;
 pub mod automations;
 pub mod cards;
+pub mod commands;
+#[cfg(test)]
+mod commands_tests;
 pub mod compaction;
 #[cfg(test)]
 mod compaction_tests;
@@ -31,6 +34,9 @@ pub mod create;
 pub mod diff;
 pub mod layout;
 pub mod mail;
+pub mod mentions;
+#[cfg(test)]
+mod mentions_tests;
 pub mod model_label;
 pub mod onboarding;
 pub mod outbox;
@@ -41,6 +47,9 @@ mod picker_tests;
 pub mod pictures;
 pub mod probes;
 pub mod processes;
+pub mod prompt_history;
+#[cfg(test)]
+mod prompt_history_tests;
 pub mod rail;
 pub mod relay;
 pub mod rows;

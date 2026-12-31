@@ -65,6 +65,33 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             ticket,
         },
         Request::Models => Reply::Models(source.models()),
+        Request::RefreshModels => {
+            let res = crate::model::onboarding::api::refresh_models(source)
+                .map_err(|r| r.message)
+                .and_then(|()| source.models());
+            Reply::ModelsRefreshed(res)
+        }
+        Request::MentionCatalog { session_id, token } => Reply::MentionCatalog {
+            result: crate::model::mentions::fetch_mention_catalog(source, &session_id),
+            session_id,
+            token,
+        },
+        Request::MentionFiles {
+            session_id,
+            workspace_id,
+            query,
+            limit,
+            token,
+        } => Reply::MentionFiles {
+            result: crate::model::mentions::search_workspace_files(
+                source,
+                &workspace_id,
+                &query,
+                limit,
+            ),
+            session_id,
+            token,
+        },
         Request::PatchWorkspace {
             workspace_id,
             patch,
@@ -278,13 +305,24 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             workspace_id,
             seq,
         },
-        Request::Save(_) => return None,
+        Request::Save(_) | Request::SaveHistory(_) => return None,
     })
 }
 
 /// Answers everything asked so far on this thread: for fixtures and tests.
 pub fn serve_pending(state: &mut State, requests: &Receiver<Request>, source: &Source) {
     while let Ok(request) = requests.try_recv() {
+        if let Request::SaveHistory(ref history) = request {
+            if let Some(saved) = &state.saved_path {
+                let path = crate::model::prompt_history::history_path(saved);
+                let _ = crate::model::prompt_history::save_unless(
+                    &path,
+                    history,
+                    &std::sync::atomic::AtomicBool::new(false),
+                );
+            }
+            continue;
+        }
         if let Some(reply) = fetch(source, request) {
             state.apply(reply);
         }
@@ -329,6 +367,20 @@ pub fn run_with_stop(
                     && let Err(error) = store::save_unless(path, &data, &stop)
                 {
                     eprintln!("could not save drafts to {}: {error}", path.display());
+                }
+                continue;
+            }
+            Ok(Request::SaveHistory(history)) => {
+                if let Some(path) = saved
+                    .as_ref()
+                    .map(|p| crate::model::prompt_history::history_path(p))
+                    && let Err(error) =
+                        crate::model::prompt_history::save_unless(&path, &history, &stop)
+                {
+                    eprintln!(
+                        "could not save prompt history to {}: {error}",
+                        path.display()
+                    );
                 }
                 continue;
             }

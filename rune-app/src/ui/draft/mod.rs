@@ -154,6 +154,7 @@ impl State {
 
     /// Shows the draft over the chat, which keeps its place underneath.
     fn open_draft(&mut self, target: Target, model: Option<String>) {
+        self.composer_menu.close_for_chat_switch();
         self.reopen_managed = None;
         self.reset_drawer();
         self.app_settings.open = false;
@@ -241,6 +242,9 @@ impl State {
             || (text.is_empty() && self.attachments_of(&key).is_empty())
         {
             return;
+        }
+        if !text.is_empty() {
+            super::composer_menu::history::push(self, &key, &text);
         }
         let model = self.draft_model();
         let token = self.new_sessions.next_token();
