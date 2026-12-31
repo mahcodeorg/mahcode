@@ -17,7 +17,6 @@ pub(super) const BOX: &str = "composer-box";
 pub struct Target<'a> {
     pub session_id: &'a str,
     pub selected_model: Option<&'a str>,
-    pub private: bool,
     pub compacting: bool,
     pub summarizing: bool,
 }
@@ -27,7 +26,6 @@ impl<'a> Target<'a> {
         Self {
             session_id: &bot.session_id,
             selected_model: bot.selected_model.as_deref(),
-            private: bot.private,
             compacting: bot.compacting,
             summarizing: bot.summarizing,
         }
@@ -37,7 +35,6 @@ impl<'a> Target<'a> {
         Self {
             session_id,
             selected_model: session.and_then(|x| x.selected_model.as_deref()),
-            private: session.is_some_and(|x| x.private),
             compacting: session.is_some_and(|x| x.compacting),
             summarizing: session.is_some_and(|x| x.summarizing),
         }
@@ -152,11 +149,10 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     };
     let (name, effort) = model_label::label(target.selected_model, &s.models);
     // Without a catalog, or while compacting or summarizing, the model picker is disabled.
-    let choose =
-        (!s.choices.is_empty() && !target.private && !compacting && !summarizing && !locked)
-            .then_some(State::open_picker);
+    let choose = (!s.choices.is_empty() && !compacting && !summarizing && !locked)
+        .then_some(State::open_picker);
     let mut leading = vec![
-        composer_attach::button(s, theme, !target.private && !locked),
+        composer_attach::button(s, theme),
         kit::model_label(theme, target.selected_model, &name, effort, choose).shrink(),
     ];
     if s.git_of(target.session_id).is_some() {
@@ -174,7 +170,7 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     } else {
         kit::send_button(
             theme,
-            !empty && !target.private && !uploading && !preparing && !locked,
+            !empty && !uploading && !preparing && !locked,
             |s: &mut State, tx: &mut rune::Tx| s.send_and_follow(tx),
         )
     };

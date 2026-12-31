@@ -67,10 +67,11 @@ pub use markdown::{Prose, alt_text, markdown, markdown_decorated, markdown_with_
 pub use menu::{MenuAnchor, MenuEntry, MenuItem, MenuSpec, menu, menu_preview};
 pub use motion::{
     CONDENSE_FINISH_SECS, CONDENSE_READ_SECS, CONDENSE_THINK_SECS, CONDENSE_WAIT_SECS,
-    CONDENSE_WRITE_SECS, Condense, CondenseStage, PULSE_DOT_SECS, RingVariant, SHIMMER_SECS,
-    SLIDE_SECS, SNAKE_CALM_SECS, SNAKE_SECS, STAGE_IN_SECS, Shimmer, SnakeBorder, SnakeRing, Sweep,
-    calm_ring_stops, condense, pulse_dot, shimmer, slide_in, slide_in_fraction, snake_border,
-    snake_ring, spinner_ring, stage_in, sweep,
+    CONDENSE_WRITE_SECS, Condense, CondenseStage, LOADING_DELAY_SECS, PULSE_DOT_SECS, RingVariant,
+    SHIMMER_SECS, SLIDE_SECS, SNAKE_CALM_SECS, SNAKE_SECS, STAGE_IN_SECS, Shimmer, SnakeBorder,
+    SnakeRing, Sweep, calm_ring_stops, condense, loading_block, loading_line, loading_pane,
+    pulse_dot, shimmer, slide_in, slide_in_fraction, snake_border, snake_ring, spinner_ring,
+    stage_in, sweep,
 };
 pub use notice::{ask_card, banner, delivery_line, jump_button, link_button, notice, notice_box};
 pub use popover::{Popover, popover};

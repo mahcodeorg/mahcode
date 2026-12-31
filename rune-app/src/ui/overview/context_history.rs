@@ -45,17 +45,14 @@ pub fn view(ses: &BotContextSession, theme: &Theme) -> El {
     match &h.changes {
         None if h.error.is_none() => {
             out = out.child(
-                row()
-                    .w_full()
-                    .gap(space::S)
-                    .center_y()
-                    .py(space::S)
-                    .child(kit::spinner_ring(theme, 13.0, theme.accent, false))
-                    .child(
-                        text("Loading history…")
-                            .font(theme.text(size::SMALL, 400.0))
-                            .color(theme.muted),
-                    ),
+                kit::loading_line(
+                    theme,
+                    "ctx-history-loading",
+                    "Loading history…",
+                    !theme.avatar_motion,
+                )
+                .w_full()
+                .py(space::S),
             );
         }
         Some(list) if list.is_empty() => {
@@ -97,23 +94,24 @@ pub fn view(ses: &BotContextSession, theme: &Theme) -> El {
                 )),
         );
     } else if matches!(&h.cursor, Some(Some(_))) {
-        let label = if h.loading_older {
-            "Loading older changes…"
+        let more = if h.loading_older {
+            kit::loading_line(
+                theme,
+                "ctx-history-more",
+                "Loading older changes…",
+                !theme.avatar_motion,
+            )
         } else {
-            "Show older"
+            kit::small_button(
+                theme,
+                "ctx-history-more",
+                None,
+                "Show older",
+                Look::Quiet,
+                |s: &mut State| s.load_context_history(true),
+            )
         };
-        let mut more = kit::small_button(
-            theme,
-            "ctx-history-more",
-            None,
-            label,
-            Look::Quiet,
-            |s: &mut State| s.load_context_history(true),
-        );
-        if h.loading_older {
-            more = more.disabled(true).opacity(0.45);
-        }
-        out = out.child(row().w_full().justify_center().child(more));
+        out = out.child(row().w_full().h(26.0).center().child(more));
     } else if matches!(&h.cursor, Some(None)) && h.changes.as_ref().is_some_and(|c| !c.is_empty()) {
         out = out.child(
             text("No older changes.")

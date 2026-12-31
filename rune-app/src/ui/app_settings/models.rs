@@ -226,12 +226,15 @@ pub fn view(s: &State, theme: &Theme, phone: bool) -> El {
         ));
 
     if s.app_settings.models_loading && !s.app_settings.models_loaded {
-        return page.child(kit::notice(
-            theme,
-            "app-settings-models-loading",
-            Tone::Neutral,
-            "Loading models…",
-        ));
+        return page.child(
+            kit::loading_line(
+                theme,
+                "app-settings-models-loading",
+                "Loading models…",
+                !theme.avatar_motion,
+            )
+            .py(space::S),
+        );
     }
 
     if let Some(err) = s.app_settings.models_error.as_deref() {

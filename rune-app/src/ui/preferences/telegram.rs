@@ -118,12 +118,15 @@ fn personal_view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
     }
     let Some(status) = &tg.status else {
         if tg.error.is_none() {
-            out = out.child(kit::notice(
-                theme,
-                "prefs-tg-loading",
-                Tone::Neutral,
-                "Loading…",
-            ));
+            out = out.child(
+                kit::loading_line(
+                    theme,
+                    "prefs-tg-loading",
+                    "Loading…",
+                    !theme.avatar_motion || !tg.loading,
+                )
+                .py(space::S),
+            );
         }
         return out;
     };

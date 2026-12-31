@@ -15,7 +15,22 @@ use crate::model::composer_attachments::{
 use crate::model::composer_prepare::{PrepareCommand, PrepareEvent};
 use crate::model::create::DRAFT_KEY_PREFIX;
 use crate::model::uploads::{UploadBytes, UploadCommand, UploadEvent};
-use crate::ui::state::HeldFiles;
+use crate::ui::state::{HeldFiles, Role};
+
+/// What the message box in front does with files, as the web's `Composer.tsx` and the places
+/// `SessionPane.tsx` puts it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FileIntake {
+    /// Takes new files: `+`, its menu, drop and paste.
+    Open,
+    /// The box is disabled (no connection yet or any more, hand off). Nothing new can be started,
+    /// but what a picker opened before brings back stays with the box, as in the web app.
+    Locked,
+    /// The draft's session is being made and its first message holds the files it had.
+    Creating,
+    /// No message box at all: nothing is open, a private chat, or a subagent.
+    NoBox,
+}
 
 /// Pending send waiting for all attachments in a chat to finish uploading.
 #[derive(Clone, Debug)]
@@ -46,13 +61,32 @@ impl State {
         }
     }
 
+    /// The one answer to "may files be attached now?".
     pub fn can_attach(&self) -> bool {
+        self.file_intake() == FileIntake::Open
+    }
+
+    fn file_intake(&self) -> FileIntake {
         if let Some(target) = self.new_session_target() {
-            return !self.lost && !self.new_sessions.pending.contains_key(&target.key());
+            return if self.new_sessions.pending.contains_key(&target.key()) {
+                FileIntake::Creating
+            } else if self.lost {
+                FileIntake::Locked
+            } else {
+                FileIntake::Open
+            };
         }
-        self.chat_id().is_some_and(|id| {
-            !self.session_private(&id) && !self.input_blocked(&id) && !self.handoff_locked(&id)
-        })
+        let Some(id) = self.chat_id() else {
+            return FileIntake::NoBox;
+        };
+        let role = self.session_role(&id);
+        if self.session_private(&id) || role == Some(Role::Child) {
+            FileIntake::NoBox
+        } else if role.is_none() || self.lost || self.handoff_locked(&id) {
+            FileIntake::Locked
+        } else {
+            FileIntake::Open
+        }
     }
 
     pub fn attachments_of(&self, session_id: &str) -> &[ComposerAttachment] {
@@ -120,14 +154,25 @@ impl State {
         }
     }
 
-    /// Attaches platform-neutral [`rune::FileHandle`]s (desktop paths or Android SAF URIs).
+    /// Attaches the [`rune::FileHandle`]s a picker brought (desktop paths or Android SAF URIs),
+    /// also when the box was locked while the picker was open.
     pub fn attach_handles(&mut self, handles: &[rune::FileHandle]) {
         self.composer_dragging = false;
         let Some(session_id) = self.attach_key() else {
             return;
         };
-        if !self.can_attach() || handles.is_empty() {
+        if handles.is_empty() {
             return;
+        }
+        match self.file_intake() {
+            FileIntake::Open | FileIntake::Locked => {}
+            FileIntake::Creating => {
+                self.record_attachment_error(
+                    "Files were not attached: the session is being created.".to_owned(),
+                );
+                return;
+            }
+            FileIntake::NoBox => return,
         }
         let Some(prep_tx) = self.prepare_tx.clone() else {
             let entry = self.attachments.entry(session_id).or_default();

@@ -311,20 +311,13 @@ fn confirm_body(s: &State, theme: &Theme, link: &crate::model::relay::PairingLin
 }
 
 fn connecting_body(theme: &Theme, name: &str, reduced_motion: bool) -> El {
-    col()
-        .w_full()
-        .py(32.0)
-        .gap(space::M)
-        .center()
-        .child(spinner_ring(theme, 24.0, theme.muted, reduced_motion))
-        .child(
-            text(format!("Connecting securely to {name}…"))
-                .font(theme.text(size::UI, 400.0))
-                .color(theme.muted)
-                .align(Align::Center)
-                .wrap()
-                .w_full(),
-        )
+    kit::loading_block(
+        theme,
+        "pair-connecting",
+        &format!("Connecting securely to {name}…"),
+        reduced_motion,
+    )
+    .py(32.0)
 }
 
 fn approve_body(

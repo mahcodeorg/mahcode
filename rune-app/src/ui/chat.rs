@@ -199,7 +199,10 @@ pub fn view(
             narrow,
             reduced_motion,
         ))
-        .child(composer::view(s, composer::Target::from_bot(bot), theme, narrow).key("composer"));
+        // A private chat has no message box (`SessionPane.tsx`).
+        .children((!bot.private).then(|| {
+            composer::view(s, composer::Target::from_bot(bot), theme, narrow).key("composer")
+        }));
     drop_target(
         col()
             .w_full()
@@ -232,6 +235,7 @@ pub(super) fn body(
     narrow: bool,
     reduced_motion: bool,
 ) -> El {
+    let session_id = target.session_id;
     if target.private {
         return kit::centered_note(
             theme,
@@ -240,7 +244,12 @@ pub(super) fn body(
         );
     }
     let Some(chat) = s.chats.get(target.session_id) else {
-        return kit::centered_note(theme, "Loading…", "");
+        return kit::loading_pane(
+            theme,
+            &format!("chat-loading-{session_id}"),
+            "Loading…",
+            !theme.avatar_motion,
+        );
     };
     transcript_list(
         s,
@@ -267,13 +276,23 @@ pub fn overlay_body(
         .as_ref()
         .filter(|o| o.session_id == session_id)
     else {
-        return kit::centered_note(theme, "Loading…", "");
+        return kit::loading_pane(
+            theme,
+            &format!("chat-loading-{session_id}"),
+            "Loading…",
+            !theme.avatar_motion,
+        );
     };
     if !overlay.chat.loaded && overlay.chat.transcript.messages.is_empty() {
         if overlay.load_error.is_some() {
             return col().w_full().grow(1.0);
         }
-        return kit::centered_note(theme, "Loading…", "");
+        return kit::loading_pane(
+            theme,
+            &format!("chat-loading-{session_id}"),
+            "Loading…",
+            !theme.avatar_motion,
+        );
     }
     let depth = s.child_stack.len().saturating_sub(1);
     transcript_list(
@@ -328,7 +347,12 @@ fn transcript_list(
                     "Try again",
                     State::reload_chat,
                 )),
-            None => kit::centered_note(theme, "Loading…", ""),
+            None => kit::loading_pane(
+                theme,
+                &format!("chat-loading-{target_session_id}"),
+                "Loading…",
+                !theme.avatar_motion,
+            ),
         };
     }
     if chat.rows.is_empty() {

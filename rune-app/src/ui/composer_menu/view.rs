@@ -2,7 +2,7 @@
 
 use rune::{Align, Color, El, ScrollSpec, Shadow, Side, Tx, col, row, text};
 
-use super::super::kit::{Theme, icons, radius, size, space};
+use super::super::kit::{self, Theme, icons, radius, size, space};
 use super::super::{State, composer};
 use super::mentions::CatalogStatus;
 use super::{LIST_KEY, MENU_KEY, commands, mentions};
@@ -236,7 +236,18 @@ fn mention_rows(
         } else if let Some(err) = s.composer_menu.mentions.file_error.as_deref() {
             err
         } else if matches!(s.composer_menu.mentions.catalog, CatalogStatus::Loading) {
-            "Loading skills…"
+            return vec![
+                row()
+                    .w_full()
+                    .px(space::M)
+                    .py(space::M)
+                    .child(kit::loading_line(
+                        theme,
+                        "mention-skills-loading",
+                        "Loading skills…",
+                        !theme.avatar_motion,
+                    )),
+            ];
         } else {
             "No matching skill, agent, or file"
         };

@@ -287,12 +287,12 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El 
     if mem.reflection_loaded {
         section = section.child(reflection_card::card(s, theme, narrow));
     } else if mem.reflection_loading {
-        section = section.child(
-            text("Loading settings…")
-                .key("memories-reflection-loading")
-                .font(theme.text(size::SMALL, 400.0))
-                .color(theme.faint),
-        );
+        section = section.child(kit::loading_line(
+            theme,
+            "memories-reflection-loading",
+            "Loading settings…",
+            !theme.avatar_motion,
+        ));
     }
     section = section.child(mcp_help_box(
         theme,
