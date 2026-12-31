@@ -246,17 +246,14 @@ pub fn dialog(s: &State, theme: &Theme, width: f32) -> Option<El> {
             ));
     } else {
         stack = stack.child(
-            row()
-                .w_full()
-                .gap(space::S)
-                .center_y()
-                .py(space::L)
-                .child(kit::spinner_ring(theme, 14.0, theme.accent, false))
-                .child(
-                    text("Loading Bot Context…")
-                        .font(theme.text(size::SMALL, 400.0))
-                        .color(theme.muted),
-                ),
+            kit::loading_line(
+                theme,
+                "bot-context-loading",
+                "Loading Bot Context…",
+                !theme.avatar_motion,
+            )
+            .w_full()
+            .py(space::L),
         );
     }
 

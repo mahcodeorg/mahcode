@@ -56,12 +56,15 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
     }
 
     if sc.loading && !sc.loaded {
-        return out.child(kit::notice(
-            theme,
-            "prefs-sched-loading",
-            Tone::Neutral,
-            "Loading schedules…",
-        ));
+        return out.child(
+            kit::loading_line(
+                theme,
+                "prefs-sched-loading",
+                "Loading schedules…",
+                !theme.avatar_motion,
+            )
+            .py(space::S),
+        );
     }
     if sc.items.is_empty() {
         return out.child(

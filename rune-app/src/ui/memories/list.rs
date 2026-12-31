@@ -148,11 +148,12 @@ pub fn view(s: &State, theme: &Theme, narrow: bool) -> El {
             .min_w(0.0),
     );
     if mem.memories_loading {
-        header = header.child(
-            text("Loading…")
-                .font(theme.text(size::SMALL, 450.0))
-                .color(theme.muted),
-        );
+        header = header.child(kit::loading_line(
+            theme,
+            "memories-list-loading",
+            "Loading…",
+            !theme.avatar_motion,
+        ));
     }
     header = header.child(add_btn);
 

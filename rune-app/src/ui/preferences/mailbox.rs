@@ -74,12 +74,15 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
 
     let Some(info) = &mb.info else {
         if mb.load_error.is_none() {
-            out = out.child(kit::notice(
-                theme,
-                "prefs-mb-loading",
-                Tone::Neutral,
-                "Loading…",
-            ));
+            out = out.child(
+                kit::loading_line(
+                    theme,
+                    "prefs-mb-loading",
+                    "Loading…",
+                    !theme.avatar_motion || !mb.loading,
+                )
+                .py(space::S),
+            );
         }
         return out;
     };
