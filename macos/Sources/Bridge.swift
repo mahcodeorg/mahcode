@@ -54,6 +54,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
         case .pushRegister:
             push.register()
             replyHandler(true, nil)
+        case .pushUnregister:
+            push.unregister()
+            replyHandler(true, nil)
         case let .pushSetOpenSession(sessionId):
             push.openSession = sessionId
             replyHandler(true, nil)

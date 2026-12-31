@@ -13,6 +13,7 @@ enum BridgeRequest: Equatable {
     case pushPermission
     case pushRequestPermission
     case pushRegister
+    case pushUnregister
     /// The session on screen (nil: none), for banners while the app is active.
     case pushSetOpenSession(sessionId: String?)
     /// Returns (and clears) push events received before the page listened.
@@ -65,6 +66,8 @@ enum BridgeRequest: Equatable {
             return .success(.pushRequestPermission)
         case "push.register":
             return .success(.pushRegister)
+        case "push.unregister":
+            return .success(.pushUnregister)
         case "push.setOpenSession":
             switch dict["sessionId"] {
             case nil, is NSNull:

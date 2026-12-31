@@ -111,6 +111,7 @@ check(BridgeRequest.parse(["op": "push.info"]) == .success(.pushInfo), "push.inf
 check(BridgeRequest.parse(["op": "push.permission"]) == .success(.pushPermission), "push.permission parses")
 check(BridgeRequest.parse(["op": "push.requestPermission"]) == .success(.pushRequestPermission), "push.requestPermission parses")
 check(BridgeRequest.parse(["op": "push.register"]) == .success(.pushRegister), "push.register parses")
+check(BridgeRequest.parse(["op": "push.unregister"]) == .success(.pushUnregister), "push.unregister parses")
 check(BridgeRequest.parse(["op": "push.drain"]) == .success(.drainPush), "push.drain parses")
 let sessionId = "0b9e2a52-6a77-4f7e-9a57-2f7f0c1d9a11"
 check(BridgeRequest.parse(["op": "push.setOpenSession", "sessionId": sessionId]) == .success(.pushSetOpenSession(sessionId: sessionId)), "open session parses")

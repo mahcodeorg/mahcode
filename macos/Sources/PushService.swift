@@ -64,6 +64,11 @@ final class PushService: NSObject, UNUserNotificationCenterDelegate {
         NSApplication.shared.registerForRemoteNotifications()
     }
 
+    func unregister() {
+        guard configured else { return }
+        NSApplication.shared.unregisterForRemoteNotifications()
+    }
+
     func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
