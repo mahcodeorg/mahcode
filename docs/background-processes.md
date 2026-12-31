@@ -88,7 +88,7 @@ enums lowercase (`"running"`, `"native"`, …).
   from Claude's own notification/BashOutput result; if the session is idle,
   send Claude a follow-up message so it continues.
 
-## 6. Frontend
+## 6. Frontend (web UI, removed after v1.12.0)
 
 - Overview card section **"Background processes"** (below Subagents): count of
   running; rows = spinner/✓/✗ + command (mono, truncated) + elapsed/exit +

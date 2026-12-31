@@ -1,12 +1,12 @@
 # Remote Access with the mahcode Relay
 
-The relay lets your client devices (mobile apps — iOS via invite-only TestFlight, Android as a self-built debug APK — browser, or locally built macOS app) reach a mahcode
+The relay lets your client devices (mobile apps — iOS via invite-only TestFlight, Android as a self-built debug APK — or the macOS app) reach a mahcode
 daemon running on your own machines — a home MacBook, a work laptop, a cloud pod —
 **without opening ports, port-forwarding, VPNs or USB tunnels**.
 
 ```
 Home MacBook daemon ──WSS (dial-out)──►┌─────────┐◄──WSS── iOS / Android app
-Work laptop daemon  ──WSS (dial-out)──►│  relay  │◄──WSS── browser / macOS app
+Work laptop daemon  ──WSS (dial-out)──►│  relay  │◄──WSS── macOS app
                                        └─────────┘
 ```
 
@@ -29,7 +29,7 @@ Security properties and limitations: [`docs/security.md`](../security.md#remote-
 | **Relay** | `mahcode relay-server`: public rendezvous service (same binary/image as the daemon). Stores no session data. |
 | **Enrollment token** | Shared secret that lets a daemon *register* as a machine on the relay. Only used once per machine by `mc relay connect`; never stored by the daemon. |
 | **Machine** | A daemon registered with the relay. Gets a `machine_id` + machine secret (kept in `<data_dir>/relay/`). |
-| **Device** | A paired client (phone, browser, Mac app). Holds its own X25519 key and a relay token. Revocable per device. |
+| **Device** | A paired client (phone, Mac app). Holds its own X25519 key and a relay token. Revocable per device. |
 | **Pairing** | One-time, human-confirmed exchange that trusts a device: QR / link → 6-digit code typed on the machine. |
 
 Paired devices do **not** use the daemon's `MAHCODE_API_TOKEN`; their identity is the
@@ -173,10 +173,8 @@ Check it:
 mc relay status      # state should be "online"
 ```
 
-Relay connections need no CORS setting (the relay does not check `Origin`). Direct,
-non-relay connections from the Android or macOS app do: put
-`MAHCODE_ALLOWED_ORIGINS=https://localhost,mahcode-app://app` in `local.env` and restart
-the daemon from your own terminal (see [Local configuration](local-config.md)).
+Neither relay connections nor direct connections from the mahcode app need a CORS
+setting: the app is not a browser.
 
 For a cloud/k8s daemon, run the same command inside the pod (with the token file copied
 in temporarily) or from a machine that can reach its API; the relay state lives in the
@@ -196,15 +194,14 @@ never grant itself remote access.
    ```
    It prints a QR code, a `mahcode://pair?...` link, and an expiry (5 minutes, single use).
 2. On the device:
-   - **iOS / Android app:** *Servers → Pair via relay → Scan QR code*, or paste the link (tapping
-     a `mahcode://pair` link opens the pairing screen directly). Tap **Pair**.
-   - **Browser / macOS app:** *Servers → Pair via relay*, paste the link, tap **Pair**.
+   In the app: *Servers → Pair via relay*, paste the link, tap **Pair**. The app has no QR
+   scanner and does not open `mahcode://` links by itself.
 3. The device shows its **fingerprint** and a **6-digit code**. The terminal shows the
    device name, platform and fingerprint. Check that the fingerprints match, then type the
    6-digit code into the terminal to approve (press Enter to reject).
 4. The device adds the machine automatically as **"<machine name> (via relay)"** and
    connects. Keys and the relay token are stored in the device's secure storage (Android
-   Keystore / macOS Keychain / browser storage).
+   Keystore / Apple Keychain).
 
 Sending the link through a chat app is acceptable: the code is single-use, expires, and
 approval still needs the 6-digit code from the device in front of you.

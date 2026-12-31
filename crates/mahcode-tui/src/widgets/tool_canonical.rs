@@ -2,7 +2,7 @@
 //! native tool vocabulary so the TUI renders them with the native cards:
 //! diff blocks for edits, write panels for created files, bash rows, etc.
 //!
-//! Mirrors `frontend/src/components/session/tools/canonical.ts`. Unknown names
+//! Mirrors `frontend/src/components/session/tools/canonical.ts` (tag v1.12.0). Unknown names
 //! pass through unchanged and canonical input maps to itself (idempotent).
 //! Multi-edits are flattened into one `edit`: the TUI diff card takes a single
 //! old/new pair.

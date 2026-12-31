@@ -72,7 +72,7 @@ struct UnauthorizedBody {
 /// preflights are answered without credentials. Such cross-origin requests
 /// must carry the bearer token on **every** `/api/*` route whenever a token is
 /// configured: the loopback exemption for legacy routes exists for the
-/// same-origin TUI/Web UI, and an allowlisted foreign origin should not
+/// same-origin and local clients, and an allowlisted foreign origin should not
 /// inherit it once the operator has chosen to require credentials. Without a
 /// token (loopback dev setups) allowlisted origins behave like same-origin.
 pub(crate) async fn require_bearer(

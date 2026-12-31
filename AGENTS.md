@@ -150,7 +150,7 @@ Map these roles onto the host's executor (by default a separate subagent using *
 
 ### D. TUI & Visual Fidelity (Design Matters)
 - Terminal UI aesthetics are a **top priority**.
-- Current product work focuses on `mahcode-tui`. The React Web UI in `frontend/` is out of scope unless the user explicitly asks to work on it.
+- Current product work focuses on `mahcode-tui`. The mahcode app in `rune-app/` is out of scope unless the user explicitly asks to work on it.
 - Hold a high bar for polish:
   - Precise borders and padding (no misaligned edges or clipping).
   - Subtle status spinners and live token/elapsed time metrics.
@@ -202,11 +202,11 @@ Before marking any work unit complete or committing:
 
 ## 5. Versioning & Releases
 
-- **Single source of truth:** Root [`VERSION`](VERSION) (semver `X.Y.Z`) and [`BUILD_NUMBER`](BUILD_NUMBER) (monotonic positive integer) are the only authoritative version files. **Never edit versions by hand** in `Cargo.toml`, `package.json`, `package-lock.json`, `build.gradle`, or `project.pbxproj`.
+- **Single source of truth:** Root [`VERSION`](VERSION) (semver `X.Y.Z`) and [`BUILD_NUMBER`](BUILD_NUMBER) (monotonic positive integer) are the only authoritative version files. **Never edit versions by hand** in `Cargo.toml`, `package.json` or `package-lock.json`.
 - **Sync & check:** Run `./scripts/version.sh sync` to propagate `VERSION` and `BUILD_NUMBER` across all manifests and refresh `Cargo.lock`, and `./scripts/version.sh check` to verify everything is in sync.
 - **Default bump is `minor`:** `./scripts/version.sh bump [minor|patch|major]` increments `VERSION` (default `minor`: `x.y.z` -> `x.(y+1).0`) and always increments `BUILD_NUMBER` by 1, then runs `sync`.
 - **Releases are made on GitHub** by [`.github/workflows/release.yml`](.github/workflows/release.yml); how to test, release and recover is in [`docs/guides/releasing.md`](docs/guides/releasing.md). Start one with the Actions button (`main` only, `ci` green) or with `./scripts/release.sh [minor|patch|major] [--dry-run]`, which requires a clean `main` synced with `origin/main`, bumps, runs the gates, commits `chore(release): vX.Y.Z (build N)`, tags `vX.Y.Z` and pushes. A run with the default choice `test` publishes nothing.
-- **What a release contains:** tests on Linux, macOS and Windows; Linux and macOS archives and apps, the Windows zip and setup file (required); the notarized DMG (only with the `apple-release` secrets) and Linux packages (optional); `SHA256SUMS`; container images `ghcr.io/mahcodeorg/mahcode` and `/website` tagged `vX.Y.Z`. Everything goes into a draft first and is made public at once. [`images.yml`](.github/workflows/images.yml) publishes only `main`'s images.
+- **What a release contains:** tests on Linux, macOS and Windows; Linux and macOS daemon archives, the macOS app, the Windows zip (required); the notarized DMG (only with the `apple-release` secrets) and Linux packages (optional); `SHA256SUMS`; container images `ghcr.io/mahcodeorg/mahcode` and `/website` tagged `vX.Y.Z`. Everything goes into a draft first and is made public at once. [`images.yml`](.github/workflows/images.yml) publishes only `main`'s images.
 - **The list of release files** is [`scripts/release-assets.sh`](scripts/release-assets.sh). Never rename an existing asset. Changes to the publishing scripts need `./scripts/test-release-scripts.sh`.
-- **Apple TestFlight uploads stay local:** Run `./scripts/macos-mas.sh --upload` (defaults to `VERSION` and `BUILD_NUMBER`) and archive/upload iOS per [`frontend/README.md`](frontend/README.md) using the same `VERSION` / `BUILD_NUMBER`.
+- **Apple TestFlight uploads stay local:** build with `./scripts/rune-app-build.sh ios --final --release` (signing variables: `--help`), which takes `VERSION` and `BUILD_NUMBER`, and upload the `.ipa` to App Store Connect.
 

@@ -89,18 +89,15 @@ same trust rule decides whether `X-Forwarded-Proto: https` is believed.
 
 - Cross-origin requests to `/api/ws` and unsafe methods are rejected unless
   the origin is listed in `MAHCODE_ALLOWED_ORIGINS` (exact match; `*` only
-  with a token). `mahcode-app://app`, the macOS app, is always listed: no web
-  page can send that origin. See [session-api.md](session-api.md).
+  with a token). See [session-api.md](session-api.md).
 - Every response carries `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, and
   `Content-Security-Policy: frame-ancestors 'none'`.
-- HTML pages (the embedded Web UI and the status page) carry:
+- HTML pages (the landing page at `/` and the status page) carry:
 
   ```text
-  default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
-  img-src 'self' data: blob: https:; font-src 'self' data:;
-  connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*;
-  object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';
+  frame-ancestors 'none'
   ```
 
   The Vite bundle loads one module script and one stylesheet from
@@ -237,11 +234,8 @@ daemons and remote clients. Full wire design: `docs/plans/phase12-relay-design.m
 3. **Serve only over TLS.** Terminate HTTPS at the ingress (Traefik
    `IngressRoute` with a certificate) and do not expose the Service through a
    `NodePort` or `LoadBalancer` that bypasses it.
-4. **Set allowed origins narrowly**: `MAHCODE_ALLOWED_ORIGINS=https://localhost,mahcode-app://app`
-   (the Capacitor Android app and the macOS app); add others only when needed. Avoid `*`.
-   The Web UI served by the daemon is same-origin and needs no entry.
-   On a public API-only daemon set `MAHCODE_WEB_UI=0` (Helm `webUI: false`,
-   the chart default): only `/api` is exposed and every other path is `404`.
+4. **Leave allowed origins empty.** The mahcode app is not a browser and needs no entry in
+   `MAHCODE_ALLOWED_ORIGINS`. Add an exact origin only for a web client of your own; avoid `*`.
 5. **Review trusted proxies.** The default suits a cluster where only the
    ingress can reach the pod; otherwise set `MAHCODE_TRUSTED_PROXIES` to the
    ingress pod CIDR.
@@ -250,7 +244,7 @@ daemons and remote clients. Full wire design: `docs/plans/phase12-relay-design.m
    (scrubbed), over files in workspaces or `config.toml`; do not add secrets to
    `MAHCODE_TOOL_ENV_PASSTHROUGH` unless a tool truly needs them.
 7. **Rotating the token**: update the Secret and restart the deployment, then
-   update every client (TUI config, browser, Android app):
+   update every client (TUI config, mahcode app):
 
    ```sh
    kubectl -n <ns> create secret generic mahcode-secrets \
@@ -288,5 +282,5 @@ daemons and remote clients. Full wire design: `docs/plans/phase12-relay-design.m
   laptop) still receive a configured `wirellm_key` through the child
   environment; on macOS same-user processes can inspect it. This path is for
   single-user machines.
-- **Static Web UI files are public** (they contain no secrets); only `/api/*`
-  is protected.
+- **The page at `/` is public** (it is static and contains no secrets); only
+  `/api/*` is protected.

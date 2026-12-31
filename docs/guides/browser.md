@@ -267,7 +267,7 @@ direct browser API without starting an LLM turn:
 Every tab the agent acts on shows a small overlay in its bottom-right corner:
 **mahcode is controlling this tab** with a **Stop** button (keyboard-focusable). One click cancels
 the running turn of the mahcode session that owns the tab's group — exactly as cancelling it in
-the TUI or web UI; other sessions are not touched. The toolbar popup has the same **Stop agent**
+the TUI or the app; other sessions are not touched. The toolbar popup has the same **Stop agent**
 button for the current tab (shown only on tabs of an agent's tab group).
 
 ```

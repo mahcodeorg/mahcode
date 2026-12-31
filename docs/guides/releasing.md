@@ -28,7 +28,7 @@ Either way:
 What happens, in order:
 
 1. Tests and builds on all systems. Each built program is started with an empty data folder and asked
-   for `--version` and `/api/health`; the Windows installer and setup file, and the Linux packages,
+   for `--version` and `/api/health`; the Windows installer and the Linux packages
    are installed, upgraded and removed.
 2. The files are checked against the list in `scripts/release-assets.sh`, and `SHA256SUMS` is written.
 3. A **draft** release gets every file, and its asset list is compared with the local one.
@@ -64,8 +64,9 @@ Without the secrets, build and add it from a Mac after the release:
 
 ```bash
 git checkout vX.Y.Z
-./scripts/macos-app.sh --notarize
-./scripts/release-add-dmg.sh target/macos/mahcode-X.Y.Z-arm64.dmg
+# APPLE_SIGN_IDENTITY and the APPLE_NOTARY_* variables: see the script's --help
+./scripts/rune-app-build.sh macos --final --release --out "$PWD/target/rune-app"
+./scripts/release-add-dmg.sh target/rune-app/macos/mahcode-X.Y.Z-arm64.dmg
 ```
 
 ## When a job fails
@@ -106,8 +107,8 @@ Only one publishing run works at a time; a second waits, and a third replaces th
 
 ## Still manual
 
-- TestFlight uploads: `./scripts/macos-mas.sh --upload` and the iOS archive
-  ([frontend/README.md](../../frontend/README.md)).
+- TestFlight uploads (`./scripts/rune-app-build.sh ios --final --release`, then upload the `.ipa`).
+- The Android APK (`./scripts/rune-app-build.sh android --final --release`).
 - The DMG while `apple-release` has no secrets.
 - The AUR recipe (`./scripts/package-linux.sh aur`), not published yet.
 - Windows files are not signed.

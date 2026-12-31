@@ -14,17 +14,21 @@ curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/ins
 
 No Rust toolchain or `sudo` needed. The script:
 
-1. downloads the daemon and the desktop app and checks them against the release's `SHA256SUMS`;
-2. installs `~/.local/bin/mahcode`, and the app (`~/.local/bin/mahcode-gui` with a desktop entry on
-   Linux; `/Applications/mahcode.app`, or `~/Applications` when that is not writable, on macOS);
+1. downloads the daemon and (on macOS) the mahcode app and checks them against the release's `SHA256SUMS`;
+2. installs `~/.local/bin/mahcode`, and on macOS the app (`/Applications/mahcode.app`, or
+   `~/Applications` when that is not writable);
 3. sets up the background service (launchd / `systemd --user`) with `mahcode server`, waits until it
-   answers, and opens the app (or the browser) on `http://127.0.0.1:4040`.
+   answers on `http://127.0.0.1:4040`, and on macOS opens the app.
+
+The daemon has no web interface. On Linux use the terminal interface (`mahcode tui`), build the app
+from [`rune-app/`](../../rune-app/README.md), or connect to this machine from the app on another
+device over the [relay](relay.md).
 
 | Variable | Effect |
 |---|---|
 | `MAHCODE_NO_SERVICE=1` | only install the binary |
-| `MAHCODE_NO_APP=1` | no desktop app; open the browser |
-| `MAHCODE_NO_OPEN=1` | open nothing |
+| `MAHCODE_NO_APP=1` | no desktop app, server only |
+| `MAHCODE_NO_OPEN=1` | do not open the app |
 | `PORT=5050` | port of a new installation |
 | `MAHCODE_VERSION=1.7.0` | a specific release |
 | `MAHCODE_INSTALL_DIR=/dir` | where the binary goes |
@@ -33,10 +37,8 @@ What you may see instead:
 
 - **No service** (container, WSL without systemd, root, no systemd user session): the binary is
   installed and the script prints the command that starts it (`mahcode serve`).
-- **No desktop session** (SSH, headless): no app on Linux, nothing is opened, the address is printed.
-  `loginctl enable-linger $USER` keeps the service running after you log out.
-- **WebKitGTK 4.1 missing** (Linux): the browser is used and the package command for your
-  distribution is printed. The app is not available before release 1.7.
+- **No desktop session** (SSH, headless): run `loginctl enable-linger $USER` on Linux to keep the
+  service running after you log out.
 - **Port in use**: nothing is started; the script says how to choose another port.
 - **macOS app and a custom port:** the app finds a server on port 4040 by itself. For another port,
   add the printed address in the app as a server.
@@ -50,8 +52,7 @@ running the old version until you restart it.
 
 ## Linux packages (.deb, .rpm, Arch)
 
-Releases after 1.8.0 also carry packages with the daemon/CLI, the desktop app, its menu entry and a
-systemd user unit. Download the file for your system from the
+Releases after 1.8.0 also carry packages with the daemon/CLI and a systemd user unit. Download the file for your system from the
 [latest release](https://github.com/mahcodeorg/mahcode/releases/latest) (a release lists only the
 packages that passed their install tests):
 
@@ -63,15 +64,7 @@ packages that passed their install tests):
 
 The daemon needs glibc 2.34 and the libstdc++ of GCC 11 or later. Debian 11 and Ubuntu 20.04 are too old.
 
-**The desktop app's libraries.** On Debian, Ubuntu and Fedora, WebKitGTK 4.1 is a *recommended*
-dependency: `apt` and `dnf` install it by default. On a server leave it out with
-`sudo apt install --no-install-recommends ./mahcode_*.deb` (which also skips `git`; install it
-yourself) or `sudo dnf install --setopt=install_weak_deps=False ./mahcode-*.rpm`. `pacman` installs
-no optional dependencies by itself, so the Arch package requires WebKitGTK; for an Arch server
-without it, use `install.sh`.
-
-**Starting it.** Installing starts nothing: mahcode runs per user. Opening **Mahcode** from the
-application menu starts your daemon and enables it for your next logins. Without the app:
+**Starting it.** Installing starts nothing: mahcode runs per user:
 
 ```bash
 mahcode server start        # enables and starts the packaged user unit
@@ -89,20 +82,18 @@ on it; `mahcode server uninstall` disables it. Set `PORT`, `HOST` and so on in
 your home directory and there is still only one daemon:
 
 - `~/.config/systemd/user/mahcode.service` takes precedence over the packaged unit, so the old
-  binary keeps serving, and the menu entry only starts that service.
-- `~/.local/share/applications/Mahcode.desktop` hides the package's menu entry, and `~/.local/bin`
-  or `~/.cargo/bin` usually comes before `/usr/bin` in `PATH`.
+  binary keeps serving.
+- `~/.local/bin` or `~/.cargo/bin` usually comes before `/usr/bin` in `PATH`.
 
 To switch to the package, remove the old install (not your data) and start again:
 
 ```bash
 ~/.local/bin/mahcode server uninstall      # or ~/.cargo/bin/mahcode
-rm -f ~/.local/bin/mahcode ~/.local/bin/mahcode-gui \
-      ~/.local/share/applications/Mahcode.desktop ~/.local/share/mahcode/app-install
+rm -f ~/.local/bin/mahcode
 /usr/bin/mahcode server start
 ```
 
-(Source installs: also remove `~/.cargo/bin/mahcode`, `mahcode-gui` and your shortcut.)
+(Source installs: also remove `~/.cargo/bin/mahcode` and your shortcut.)
 
 **Removing.** First `mahcode server uninstall`, then `sudo apt remove mahcode`,
 `sudo dnf remove mahcode` or `sudo pacman -R mahcode`. Your data in `~/.local/share/mahcode` and
@@ -115,48 +106,6 @@ rm -f ~/.local/bin/mahcode ~/.local/bin/mahcode-gui \
 
 For 64-bit x86 Windows 10 or 11. No administrator rights and no terminal needed.
 
-### Setup file (recommended)
-
-1. From the [latest release](https://github.com/mahcodeorg/mahcode/releases) download
-   `mahcode-<version>-x86_64-pc-windows-msvc-setup.exe`.
-2. Double-click it and click through. You can ask for a desktop icon; **Start mahcode** is offered
-   at the end.
-
-**SmartScreen:** the file is not signed, so Windows shows "Windows protected your PC" with
-"Unknown publisher". Choose **More info → Run anyway**. The browser may also ask you to keep a file
-that "isn't commonly downloaded". To check the file first, compare
-`Get-FileHash <file>` with its line in the release's `SHA256SUMS`.
-
-The Start menu then has:
-
-- **mahcode** — starts the server in the background when it is not running and opens mahcode in a
-  window of its own, with mahcode's title bar (Microsoft's WebView2, part of Windows 11 and of
-  up-to-date Windows 10). Without WebView2 it opens an Edge window instead, and without Edge your
-  default browser. Starting it again brings the open window to the front. The server keeps running
-  when you close the window.
-- **Stop mahcode** — shuts the server down, as Ctrl+C would, and closes mahcode's window. This
-  interrupts running chats.
-
-The server listens on `http://127.0.0.1:4040`. If it cannot start, a message says why. Logs are in
-`%LOCALAPPDATA%\mahcode\logs` (`server.log`, `launcher.log`; each is limited to 5 MB plus one
-older file).
-
-**Stop mahcode** also stops a server that the terminal interface (`mahcode` in a terminal) started.
-Port 4040 is fixed for the Start menu entries: a port set in `config.toml` is not used by them.
-
-**Upgrade:** run the newer setup file. If mahcode is running it asks before stopping it; in a silent
-install (`/VERYSILENT`) it changes nothing and ends with an error code. An open mahcode window is
-closed, also by a silent install when the server is not running; if it does not close, nothing is
-changed. The uninstaller does the same. Close terminals that run
-`mahcode` first. A setup file older than the installed mahcode asks before replacing it; a silent
-install refuses unless you add `/ALLOWDOWNGRADE`. Upgrading this way also
-works over an installation made by the script below, and the other way round.
-
-**Uninstall:** **Settings → Apps → Installed apps → mahcode**. This removes the program, the
-shortcuts and the `PATH` entry. Your chats, settings and keys stay in `%LOCALAPPDATA%\mahcode` and
-`%APPDATA%\mahcode`, and your project folders are not touched; delete those two folders only if you
-want the data gone for good.
-
 ### PowerShell script
 
 ```powershell
@@ -164,8 +113,7 @@ irm https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.ps
 mahcode serve
 ```
 
-Then open `http://127.0.0.1:4040`. This installs `mahcode.exe` alone, without Start menu entries:
-keep the window with `mahcode serve` open; Ctrl+C stops it.
+This installs `mahcode.exe`, the server and terminal interface; there is no Windows app. Keep the window with `mahcode serve` open (Ctrl+C stops it) and use `mahcode tui` in another one.
 
 The script downloads `mahcode-<version>-x86_64-pc-windows-msvc.zip`, checks it against the
 release's `SHA256SUMS`, puts `mahcode.exe` into `%LOCALAPPDATA%\Programs\mahcode` and adds that
@@ -437,7 +385,7 @@ mahcode server uninstall          # stops the service and removes its definition
 rm ~/.local/bin/mahcode           # source installs: ~/.cargo/bin/mahcode and your shortcut
 ```
 
-The desktop app on Linux:
+Releases up to 1.12.0 also installed a desktop app on Linux, which no longer works:
 
 ```bash
 rm -f ~/.local/bin/mahcode-gui \
