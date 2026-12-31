@@ -17,6 +17,10 @@ set -euo pipefail
 #               /Applications is not writable; override with MAHCODE_APP_DIR) and
 #               register it with LaunchServices (Spotlight/Raycast, mahcode:// links)
 #   --test      build and run the Swift unit-test harness (macos/Tests), then exit
+#
+# MAHCODE_DEVID_PROFILE (optional): a Developer ID provisioning profile with Push
+# Notifications. With a "Developer ID Application:" identity the app is built
+# with push; without it, as before.
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MACOS_DIR="$PROJECT_ROOT/macos"
@@ -58,7 +62,7 @@ for arg in "$@"; do
         --dmg) MAKE_DMG=1 ;;
         --no-dmg) MAKE_DMG=0 ;;
         --notarize) NOTARIZE=1 ;;
-        -h|--help) sed -n '4,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '4,24p' "$0"; exit 0 ;;
         *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -70,6 +74,16 @@ fi
 command -v swiftc >/dev/null || { echo "error: swiftc not found (xcode-select --install)" >&2; exit 1; }
 
 mkdir -p "$OUT_DIR"
+
+# Checked before the build; other identities cannot use a Developer ID profile.
+PUSH_PROFILE=""
+if [[ -n "${MAHCODE_DEVID_PROFILE:-}" && "$SIGN_ID" == "Developer ID Application: "* && "$RUN_TESTS" -eq 0 ]]; then
+    # shellcheck source=scripts/macos-profile.sh
+    . "$PROJECT_ROOT/scripts/macos-profile.sh"
+    [[ -f "$MAHCODE_DEVID_PROFILE" ]] || { echo "error: MAHCODE_DEVID_PROFILE file not found: $MAHCODE_DEVID_PROFILE" >&2; exit 1; }
+    require_push_profile "$MAHCODE_DEVID_PROFILE" "$(plutil -extract CFBundleIdentifier raw -o - "$MACOS_DIR/Info.plist")"
+    PUSH_PROFILE="$MAHCODE_DEVID_PROFILE"
+fi
 
 if [[ "$RUN_TESTS" -eq 1 ]]; then
     echo "==> Building Swift tests"
@@ -168,7 +182,16 @@ done < <(
            -o \( -type f -perm -111 ! -path "$APP/Contents/MacOS/mahcode" \) \) -print0
 )
 codesign "${SIGN_ARGS[@]}" "$APP/Contents/MacOS/mahcode"
-codesign "${SIGN_ARGS[@]}" "$APP"
+# Entitlements go on the outer app only, and only with the profile that allows them.
+ENTITLEMENT_ARGS=()
+if [[ -n "$PUSH_PROFILE" ]]; then
+    cp "$PUSH_PROFILE" "$APP/Contents/embedded.provisionprofile"
+    chmod 644 "$APP/Contents/embedded.provisionprofile"
+    write_push_entitlements "$ICON_WORK/push.entitlements"
+    ENTITLEMENT_ARGS=(--entitlements "$ICON_WORK/push.entitlements")
+    echo "    with push notifications ($PROFILE_APP_ID)"
+fi
+codesign "${SIGN_ARGS[@]}" ${ENTITLEMENT_ARGS[@]+"${ENTITLEMENT_ARGS[@]}"} "$APP"
 echo "==> Signed with: $([[ "$SIGN_ID" == "-" ]] && echo ad-hoc || echo "$SIGN_ID")"
 codesign --verify --strict --deep "$APP"
 

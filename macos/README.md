@@ -38,6 +38,24 @@ the git-ignored `local.env` / `.env` file (`scripts/local-env.sh`):
 | `ASC_KEY_ID` | App Store Connect API key ID |
 | `ASC_ISSUER_ID` | App Store Connect issuer UUID |
 
+The profile must be for `dev.mahcode.app` with Push Notifications; the script
+stops before signing otherwise.
+
+## Push notifications
+
+The app can only receive notifications when it is signed with the
+`com.apple.developer.aps-environment` entitlement, which needs a provisioning
+profile from the Apple Developer account:
+
+- **TestFlight / App Store:** `MAS_PROFILE`, above.
+- **Developer ID:** set `MAHCODE_DEVID_PROFILE` (environment or `local.env`) to a
+  Developer ID profile with Push Notifications and sign with a
+  `Developer ID Application:` identity. The script embeds the profile and adds
+  the entitlements; without the variable it signs as before.
+
+Ad-hoc and self-signed builds have no entitlement: the settings section says the
+build cannot receive notifications, and the system is never asked.
+
 ## Connecting to a daemon
 
 The page is served from the custom origin `mahcode-app://app`, which every daemon
@@ -60,9 +78,10 @@ Relay connections need no origin setting, because the relay does not check `Orig
 | App entry point, deep links (`application(_:open:)`) | `Sources/main.swift`, `Sources/AppDelegate.swift` |
 | Window, `WKWebView`, link policy (http/https links go to the default browser) | `Sources/WebWindowController.swift` |
 | `mahcode-app://app/` asset server (MIME types, SPA fallback, traversal guard) | `Sources/SchemeHandler.swift`, `Sources/WebAssets.swift` |
-| `mahcodeMac` bridge (Keychain storage, open external URL, drain links) | `Sources/Bridge.swift`, `Sources/BridgeRequest.swift` |
+| `mahcodeMac` bridge (Keychain storage, open external URL, drain links, push) | `Sources/Bridge.swift`, `Sources/BridgeRequest.swift` |
 | Keychain (service `dev.mahcode.app`, after first unlock, this device only) | `Sources/Keychain.swift` |
 | Pairing-link buffer for cold launch and reloads | `Sources/DeepLinkQueue.swift` |
+| Push: entitlement, permission, taps; buffer until the page listens | `Sources/PushService.swift`, `Sources/PushSupport.swift` |
 | Menus (Edit menu for Cmd+C/V/X/A/Z, Reload, zoom) | `Sources/MainMenu.swift` |
 
 On the frontend, `src/lib/platform.ts` detects the app through
@@ -77,6 +96,11 @@ An ad-hoc signed build has no keychain-access-group entitlement, so items go to
 the login keychain. Each item's access list trusts the exact build that wrote
 it. After a rebuild, macOS may ask once to allow the new build to read existing
 items; choose "Always Allow".
+
+A Developer ID build with `MAHCODE_DEVID_PROFILE` has an application identifier
+and keeps items in the data-protection keychain. Items written by earlier builds
+are still read from the login keychain and copied over. Going back to a build
+without the profile shows only what was not replaced since.
 
 ### Web Inspector
 

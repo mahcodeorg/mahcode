@@ -10,7 +10,7 @@ set -euo pipefail
 #
 # Needs (see frontend/README.md, "TestFlight"):
 #   - keychain identities "3rd Party Mac Developer Application/Installer"
-#   - Mac App Store profile for dev.mahcode.app at $MAS_PROFILE
+#   - Mac App Store profile for dev.mahcode.app, with Push Notifications, at $MAS_PROFILE
 #   - the macOS platform added to the "mahcode" app record in App Store Connect
 #   - App Store Connect API key at $ASC_KEY_PATH
 
@@ -61,9 +61,13 @@ for cert in "$APP_CERT" "$PKG_CERT"; do
     security find-identity -v | grep -qF "$cert" || { echo "error: missing signing identity: $cert" >&2; exit 1; }
 done
 [[ -f "$MAS_PROFILE" ]] || { echo "error: missing Mac App Store profile: $MAS_PROFILE" >&2; exit 1; }
+# The entitlements ask for push; the profile has to allow it, or the app cannot start.
+# shellcheck source=scripts/macos-profile.sh
+. "$PROJECT_ROOT/scripts/macos-profile.sh"
+require_push_profile "$MAS_PROFILE" "$BUNDLE_ID"
 
 echo "==> Building the thin client"
-"$PROJECT_ROOT/scripts/macos-app.sh" --no-dmg "${SKIP_WEB[@]}"
+MAHCODE_DEVID_PROFILE= "$PROJECT_ROOT/scripts/macos-app.sh" --no-dmg "${SKIP_WEB[@]}"
 
 rm -rf "$DIST"
 mkdir -p "$DIST"

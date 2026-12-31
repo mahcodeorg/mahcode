@@ -5,7 +5,8 @@
   The App Store requires the sandbox. The thin client only makes outgoing
   connections to a daemon (local, LAN or relay) and opens/saves files explicitly
   selected by the user via NSOpenPanel/NSSavePanel, so network.client and
-  files.user-selected.read-write are all it needs.
+  files.user-selected.read-write are all the sandbox needs. aps-environment is
+  for push notifications; the provisioning profile must carry it too.
   The identifier matches the iOS app: the macOS build joins the same App Store
   Connect record as another platform.
 -->
@@ -17,6 +18,8 @@
 	<true/>
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<key>com.apple.developer.aps-environment</key>
+	<string>production</string>
 	<key>com.apple.application-identifier</key>
 	<string>N853W9Q344.dev.mahcode.app</string>
 	<key>com.apple.developer.team-identifier</key>
