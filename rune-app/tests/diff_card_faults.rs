@@ -154,10 +154,24 @@ fn blocks_stand_still_under_the_pointer_and_after_copy() {
             h.point(key);
             assert_eq!(rects(&h), resting, "pointer on {key}");
         }
+        // The button over the code has nothing beside it and fits its word, as on the web: it
+        // alone may grow, to the left. Its right edge and height stay.
+        let code_button = keys.iter().position(|k| *k == "copy-code-a2-0").unwrap();
+        let still = |h: &Harness| {
+            let mut now = rects(h);
+            now[code_button] = now[code_button].map(|[x, y, w, t]| [x + w, y, 0.0, t]);
+            now
+        };
+        let resting = still(&h);
         for key in ["copy-msg-u1", "copy-code-a2-0", "copy-msg-a2"] {
             h.click(key);
             assert_eq!(h.label(key), "Copied");
-            assert_eq!(rects(&h), resting, "after {key}");
+            for (i, (now, was)) in still(&h).iter().zip(&resting).enumerate() {
+                let off = now
+                    .zip(*was)
+                    .map(|(n, w)| (0..4).any(|k| (n[k] - w[k]).abs() > 0.01));
+                assert_eq!(off, Some(false), "after {key}: {} {now:?} {was:?}", keys[i]);
+            }
         }
     }
 }
