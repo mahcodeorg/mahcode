@@ -84,6 +84,19 @@ impl Harness {
         self.serve();
     }
 
+    /// Frames until the diffs prepared in the background have landed.
+    pub fn wait_diffs(&mut self) {
+        for _ in 0..1000 {
+            self.rt.frame(1.0 / 60.0);
+            if self.rt.state.diff_ui.cache.borrow().is_idle() {
+                self.wait(0.5);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("a background diff did not finish");
+    }
+
     pub fn serve(&mut self) {
         let asked: Vec<Request> = self.requests.try_iter().collect();
         for req in asked {
