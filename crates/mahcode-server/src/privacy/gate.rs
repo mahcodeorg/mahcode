@@ -209,6 +209,11 @@ pub(crate) const ROUTES: &[(&str, Guard)] = &[
     ("/api/codex/quota", G::Open),
     ("/api/opencode/quota", G::Open),
     ("/api/utility/concurrency", G::Open),
+    // Devices and switches only, nothing of a chat.
+    ("/api/push", G::Open),
+    ("/api/push/devices", G::Open),
+    ("/api/push/devices/{id}", G::Open),
+    ("/api/push/devices/{id}/test", G::Open),
     ("/api/v1/relay/status", G::Open),
     ("/api/v1/relay/connect", G::Open),
     ("/api/v1/relay/disconnect", G::Open),

@@ -35,7 +35,7 @@ pub async fn tunnel_handler(
     if let Some(remaining) = state.throttle.blocked_for(key, now) {
         return throttled(remaining.as_secs());
     }
-    let Some(machine_id) = authenticate(&state, &headers) else {
+    let Some(machine_id) = authenticate_machine(&state, &headers) else {
         if state.throttle.record_failure(key, now).is_some() {
             tracing::warn!(client = %key, "relay: blocking client after failed tunnel auth");
         }
@@ -52,7 +52,7 @@ pub async fn tunnel_handler(
         .on_upgrade(move |socket| run_tunnel(state, machine_id, socket))
 }
 
-fn authenticate(state: &RelayState, headers: &HeaderMap) -> Option<String> {
+pub(crate) fn authenticate_machine(state: &RelayState, headers: &HeaderMap) -> Option<String> {
     let (machine_id, secret) = bearer(headers)?.split_once('.')?;
     if !is_hex_id(machine_id, 32) {
         return None;
