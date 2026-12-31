@@ -2,7 +2,7 @@
 
 use rune::{Align, Color, El, ScrollSpec, Shadow, Side, Tx, col, row, text};
 
-use super::super::kit::{Theme, icons, radius, size, space};
+use super::super::kit::{self, Theme, icons, radius, size, space};
 use super::super::{State, composer};
 use super::mentions::CatalogStatus;
 use super::{LIST_KEY, MENU_KEY, commands, mentions};
