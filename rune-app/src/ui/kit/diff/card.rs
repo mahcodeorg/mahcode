@@ -38,8 +38,8 @@ pub fn preview_placeholder_height(est_lines: usize) -> f32 {
         est_lines
     };
     let more_h = if can_collapse { SHOW_MORE_HEIGHT } else { 0.0 };
-    // +4.0 inner py(2.0) top+bottom, +2.0 for 1px top+bottom border.
-    (shown as f32 * ROW_HEIGHT + 4.0 + more_h + 2.0).max(SHOW_MORE_HEIGHT)
+    // +4.0 inner py(2.0) top+bottom; border(1.0) is an inset stroke and does not add height.
+    (shown as f32 * ROW_HEIGHT + 4.0 + more_h).max(SHOW_MORE_HEIGHT)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
