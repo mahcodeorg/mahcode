@@ -624,6 +624,10 @@ pub struct State {
     pub permission_picker: super::permission_picker::PermissionPickerState,
     /// The session whose message box shows "More options".
     pub composer_more: Option<String>,
+    /// The chat or draft whose `+` menu is open (phones only).
+    pub attach_menu: Option<String>,
+    /// Lets tests and pictures take a computer for a phone, or the reverse.
+    pub touch_override: Option<bool>,
     pub session_permissions: HashMap<String, crate::model::permissions::SessionPermissionInfo>,
     pub(super) permission_seq: u64,
     pub(super) permission_pending: HashMap<String, super::permission_picker::PendingPermission>,
@@ -722,6 +726,7 @@ pub struct ChildRef {
 
 impl State {
     pub fn close_overlays(&mut self) {
+        self.attach_menu = None;
         self.session_card.close_overlays();
         self.close_all_child_overlays(None);
     }
@@ -816,6 +821,8 @@ impl State {
             composer_menu: super::composer_menu::ComposerMenuState::default(),
             permission_picker: super::permission_picker::PermissionPickerState::default(),
             composer_more: None,
+            attach_menu: None,
+            touch_override: None,
             session_permissions: HashMap::new(),
             permission_seq: 0,
             permission_pending: HashMap::new(),

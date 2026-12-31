@@ -19,6 +19,7 @@ From the repository root:
 ./scripts/rune-app-build.sh macos   --release   # .app and .zip
 ./scripts/rune-app-build.sh ios-sim --release   # Simulator .app and its zip
 ./scripts/rune-app-build.sh ios     --release   # signed .ipa (needs a profile, see below)
+./scripts/rune-app-build.sh ios --release --no-sign   # unsigned .app, to check the build only
 ./scripts/rune-app-build.sh android --release   # arm64-v8a .apk
 ```
 
@@ -61,8 +62,10 @@ The script checks them first and names what is missing.
 Only from the environment; the values are blanked out of the build output.
 
 - **macOS:** ad-hoc unless `APPLE_SIGN_IDENTITY` is set. With `APPLE_NOTARY_PROFILE` (or `APPLE_NOTARY_KEY`, `…_KEY_ID`, `…_ISSUER_ID`) as well, the script **sends the build to Apple** for notarization and makes a `.dmg`.
-- **iPhone:** `APPLE_SIGN_IDENTITY` and `APPLE_PROVISIONING_PROFILE` (path of the `.mobileprovision`). Without both the script stops. Nothing is uploaded.
+- **iPhone:** `APPLE_SIGN_IDENTITY` and `APPLE_PROVISIONING_PROFILE` (path of the `.mobileprovision`). Without both the script stops, unless `--no-sign` is given: that .app cannot be installed. A wildcard `keychain-access-groups` of the profile is not copied into the app. Nothing is uploaded.
 - **Android:** the debug key unless `RUNE_ANDROID_KEYSTORE`, `RUNE_ANDROID_STORE_PASS`, `RUNE_ANDROID_KEY_ALIAS` (and `RUNE_ANDROID_KEY_PASS`) are set.
+
+The device build adds what App Store Connect requires before it signs: `Assets.car` from a 1024x1024 icon without alpha, the Info.plist keys Xcode would write (platform, SDK and Xcode versions of the Xcode in use, export compliance, local network text) and `PrivacyInfo.xcprivacy`.
 
 ## Trying a build
 

@@ -6,6 +6,7 @@ pub mod automations;
 mod branch_picker;
 mod chat;
 mod composer;
+mod composer_attach;
 pub mod composer_attachments;
 pub mod composer_menu;
 mod copy;
@@ -78,6 +79,11 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= s.poll_layout_sync(clock, tx);
     dirty |= s.poll_pinned_sync(clock, tx);
     dirty |= composer_menu::poll(s, clock, tx);
+    // A menu that lost its button (lock, lost connection, another page) must not come back.
+    if s.attach_menu.is_some() && !composer_attach::menu_shown(s) {
+        s.attach_menu = None;
+        dirty = true;
+    }
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= s.poll_drawer(clock, tx);
@@ -241,6 +247,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 && !s.picker.open
                 && !s.permission_picker.open
                 && s.composer_more.is_none()
+                && s.attach_menu.is_none()
                 && s.process_log.is_none()
                 && s.sidebar.menu.is_none()
                 && s.sidebar.session_menu.is_none()
@@ -760,6 +767,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(perm_popover);
     }
     root = root.children(composer::more_menu(s, &theme));
+    root = root.children(composer_attach::menu(s, &theme));
     let compact = composer::compact_toolbar(s);
     let anchor = if compact {
         composer::MORE

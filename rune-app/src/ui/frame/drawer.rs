@@ -205,6 +205,7 @@ impl State {
             || self.branches.open.is_some()
             || self.permission_picker.open
             || self.composer_more.is_some()
+            || self.attach_menu.is_some()
             || self.viewer.is_some()
             || self.process_log.is_some()
             || self.sidebar.menu.is_some()

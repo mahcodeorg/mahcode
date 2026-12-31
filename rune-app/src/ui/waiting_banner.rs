@@ -1,4 +1,6 @@
-//! The slim banner above the message box saying which managed sessions the idle bot waits for.
+//! The slim banner above the message box listing running managed sessions.
+//! Stays mounted while managed sessions run, even when the parent bot is active,
+//! so the status line appears above it without shifting the layout.
 
 use rune::{Easing, El, LoopSpec, el, row, text};
 
@@ -9,12 +11,21 @@ use crate::model::overview::types::Session;
 /// How many sessions the banner shows as buttons before folding them behind Show.
 const INLINE_LIMIT: usize = 2;
 
-/// The banner's words for `count` running managed sessions.
+/// The banner's words for `count` running managed sessions while the parent is idle.
 pub fn label(count: usize) -> String {
     if count == 1 {
         "Waiting on 1 managed session…".to_owned()
     } else {
         format!("Waiting on {count} managed sessions…")
+    }
+}
+
+/// The banner's words for `count` running managed sessions while the parent is active.
+pub fn running_label(count: usize) -> String {
+    if count == 1 {
+        "1 managed session running…".to_owned()
+    } else {
+        format!("{count} managed sessions running…")
     }
 }
 
@@ -82,9 +93,6 @@ pub fn view(
     narrow: bool,
     reduced_motion: bool,
 ) -> Option<El> {
-    if s.running(session_id) {
-        return None;
-    }
     let running: Vec<&Session> = s
         .overview
         .store
@@ -95,7 +103,16 @@ pub fn view(
     if running.is_empty() {
         return None;
     }
+    let active = s.running(session_id)
+        || s.chats
+            .get(session_id)
+            .is_some_and(|c| c.awaiting_status.is_some());
     let count = running.len();
+    let words = if active {
+        running_label(count)
+    } else {
+        label(count)
+    };
     let key = format!("waiting-{}", session_id);
     let open = s.expanded.contains(&key);
     let fold = count > INLINE_LIMIT;
@@ -128,7 +145,7 @@ pub fn view(
                 active: true,
                 reduced_motion,
             },
-            &label(count),
+            &words,
         ));
     for session in shown {
         box_row = box_row.child(session_button(session, theme));

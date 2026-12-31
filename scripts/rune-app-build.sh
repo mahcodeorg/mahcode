@@ -23,12 +23,12 @@ MIN_IOS="15.0"
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/rune-app-build.sh <platform> [--preview|--final] [--release] [--out <dir>]
+Usage: scripts/rune-app-build.sh <platform> [--preview|--final] [--release] [--no-sign] [--out <dir>]
 
 Platforms:
   macos     .app and .zip (a notarized .dmg with notarization credentials)
   ios-sim   .app for the iOS Simulator and a zip of it
-  ios       signed .ipa for a real device
+  ios       signed .ipa for a real device, ready for App Store Connect
   android   arm64-v8a .apk
   identity  only print id, name, version and build number
 
@@ -36,12 +36,14 @@ Options:
   --preview   "mahcode Native", dev.mahcode.native (default): installs beside the current apps
   --final     "mahcode", dev.mahcode.app: takes the place of the current apps
   --release   optimised build (default: debug)
+  --no-sign   ios only: an unsigned .app, no signing variables needed. It cannot be installed.
   --out <dir> output folder (default: <cargo target dir>/rune-app)
 
 Signing comes only from the environment (never from arguments or files):
   macos    APPLE_SIGN_IDENTITY (default: ad-hoc), APPLE_NOTARY_PROFILE or
            APPLE_NOTARY_KEY + APPLE_NOTARY_KEY_ID + APPLE_NOTARY_ISSUER_ID
   ios      APPLE_SIGN_IDENTITY and APPLE_PROVISIONING_PROFILE (path), both required
+           unless --no-sign
   android  RUNE_ANDROID_KEYSTORE, RUNE_ANDROID_STORE_PASS, RUNE_ANDROID_KEY_ALIAS,
            RUNE_ANDROID_KEY_PASS (default: the debug key)
 USAGE
@@ -58,6 +60,7 @@ PLATFORM=""
 CHANNEL="preview"
 CHANNEL_SET=0
 PROFILE="debug"
+NO_SIGN=0
 OUT=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -72,6 +75,7 @@ while [[ $# -gt 0 ]]; do
             CHANNEL_SET=1
             ;;
         --release) PROFILE="release" ;;
+        --no-sign) NO_SIGN=1 ;;
         --out)
             [[ $# -ge 2 && -n "$2" ]] || die "--out needs a folder"
             OUT="$2"
@@ -89,6 +93,7 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 [[ -n "$PLATFORM" ]] || { usage >&2; exit 2; }
+[[ "$NO_SIGN" -eq 0 || "$PLATFORM" == "ios" ]] || die "--no-sign is for 'ios' only"
 
 # ---- identity and version -------------------------------------------------------------------
 
@@ -124,9 +129,9 @@ if [[ "$CHANNEL" == "final" ]]; then
 WARNING
 fi
 
-if [[ "$PLATFORM" == "ios" ]]; then
+if [[ "$PLATFORM" == "ios" && "$NO_SIGN" -eq 0 ]]; then
     [[ -n "${APPLE_SIGN_IDENTITY:-}" && -n "${APPLE_PROVISIONING_PROFILE:-}" ]] ||
-        die "a device build needs APPLE_SIGN_IDENTITY and APPLE_PROVISIONING_PROFILE in the environment. Use 'ios-sim' for the Simulator."
+        die "a device build needs APPLE_SIGN_IDENTITY and APPLE_PROVISIONING_PROFILE in the environment. Use 'ios-sim' for the Simulator, or --no-sign."
     [[ -f "$APPLE_PROVISIONING_PROFILE" ]] || die "APPLE_PROVISIONING_PROFILE does not name a file"
 fi
 
@@ -199,6 +204,12 @@ case "$PLATFORM" in
         need ditto "part of macOS"
         if [[ "$PLATFORM" == "ios" ]]; then
             need_target aarch64-apple-ios
+            need xcodebuild "install Xcode"
+            need plutil "part of macOS"
+            need sips "part of macOS"
+            need sw_vers "part of macOS"
+            [[ "$NO_SIGN" -eq 1 ]] || need security "part of macOS"
+            xcrun --find actool >/dev/null 2>&1 || MISSING+=("actool: install Xcode and select it with xcode-select")
         else
             need_target aarch64-apple-ios-sim
         fi
@@ -375,6 +386,106 @@ build_macos() {
     fi
 }
 
+# 1024x1024 app icon for actool. App Store Connect rejects an alpha channel; a round trip
+# through JPEG drops it.
+ios_asset_catalog() {
+    local set="$1/AppIcon.appiconset"
+    mkdir -p "$set"
+    sips -s format jpeg -s formatOptions best "$STAGE/icon.png" --out "$STAGE/icon.jpg" >/dev/null
+    sips -s format png "$STAGE/icon.jpg" --out "$set/icon.png" >/dev/null
+    [[ "$(sips -g hasAlpha "$set/icon.png")" == *"hasAlpha: no"* ]] || die "the app icon still has alpha"
+    echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' >"$set/Contents.json"
+    echo '{"info":{"author":"xcode","version":1}}' >"$1/Contents.json"
+}
+
+ios_privacy_manifest() {
+    cat >"$1" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSPrivacyTracking</key>
+    <false/>
+    <key>NSPrivacyTrackingDomains</key>
+    <array/>
+    <key>NSPrivacyCollectedDataTypes</key>
+    <array/>
+    <key>NSPrivacyAccessedAPITypes</key>
+    <array>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>C617.1</string>
+                <string>3B52.1</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>
+PLIST
+}
+
+# What App Store Connect wants and Rune's ios-app does not write: the compiled icon and the
+# Info.plist keys Xcode would add. Changes the bundle, so it runs before signing.
+ios_store_fixes() {
+    local app="$1" xcode_plist
+    ios_asset_catalog "$STAGE/Assets.xcassets"
+    xcrun actool "$STAGE/Assets.xcassets" --compile "$app" --platform iphoneos \
+        --minimum-deployment-target "$MIN_IOS" --target-device iphone --target-device ipad \
+        --app-icon AppIcon --output-partial-info-plist "$STAGE/icon.plist" >"$STAGE/actool.log" ||
+        { cat "$STAGE/actool.log" >&2; die "actool failed"; }
+    [[ -f "$app/Assets.car" ]] || die "actool made no Assets.car"
+
+    # The values of the Xcode that builds.
+    xcode_plist="$(xcode-select -p)/../Info.plist"
+    local sdk_version sdk_build dtxcode dtcompiler xcode_build os_build
+    sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+    sdk_build="$(xcrun --sdk iphoneos --show-sdk-build-version)"
+    xcode_build="$(xcodebuild -version | sed -n 's/^Build version //p')"
+    dtxcode="$(plutil -extract DTXcode raw "$xcode_plist")"
+    dtcompiler="$(plutil -extract DTCompiler raw "$xcode_plist")"
+    os_build="$(sw_vers -buildVersion)"
+
+    python3 -I -S - "$app/Info.plist" "$STAGE/icon.plist" \
+        "DTPlatformName=iphoneos" "DTPlatformVersion=$sdk_version" "DTPlatformBuild=$sdk_build" \
+        "DTSDKName=iphoneos$sdk_version" "DTSDKBuild=$sdk_build" "DTXcode=$dtxcode" \
+        "DTXcodeBuild=$xcode_build" "DTCompiler=$dtcompiler" "BuildMachineOSBuild=$os_build" <<'PY'
+import plistlib, sys
+path, icon, *pairs = sys.argv[1:]
+with open(path, "rb") as f:
+    info = plistlib.load(f)
+with open(icon, "rb") as f:
+    info.update(plistlib.load(f))
+for key, value in (p.split("=", 1) for p in pairs):
+    if not value:
+        sys.exit(f"rune-app-build: no value for {key}")
+    info[key] = value
+info["CFBundleSupportedPlatforms"] = ["iPhoneOS"]
+info["ITSAppUsesNonExemptEncryption"] = False
+info["NSLocalNetworkUsageDescription"] = (
+    "mahcode connects to the mahcode daemon running on a computer in your local network.")
+with open(path, "wb") as f:
+    plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)
+PY
+    plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy" >/dev/null
+}
+
+# Signs the app with what its profile grants and packs the .ipa.
+ios_sign_and_pack() {
+    local app="$1" ipa="$2"
+    cp "$APPLE_PROVISIONING_PROFILE" "$app/embedded.mobileprovision"
+    xattr -cr "$app"
+    quiet_secrets codesign --force --sign "$APPLE_SIGN_IDENTITY" \
+        --entitlements "$STAGE/entitlements.plist" --generate-entitlement-der "$app"
+    quiet_secrets codesign --verify --strict "$app"
+    mkdir -p "$STAGE/Payload"
+    ditto --norsrc "$app" "$STAGE/Payload/$(basename "$app")"
+    rm -f "$ipa"
+    ditto -c -k --norsrc --keepParent "$STAGE/Payload" "$ipa"
+}
+
 build_ios() {
     local ios_app
     ios_app="$(cargo metadata --manifest-path "$MANIFEST" --format-version 1 --locked |
@@ -391,25 +502,42 @@ for p in json.load(sys.stdin)["packages"]:
     local args=(--manifest-path "$MANIFEST" --package mahcode-app --bin mahcode-app
         --name "$APP_NAME" --display-name "$APP_NAME" --bundle-id "$APP_ID"
         --version "$VERSION" --build-number "$BUILD_NUMBER" --deployment-target "$MIN_IOS"
-        --icon "$STAGE/icon.png" "--$PROFILE" --out "$STAGE/bundle")
+        "--$PROFILE" --out "$STAGE/bundle")
     [[ -z "$FEATURES" ]] || args+=(--features "$FEATURES")
 
-    local product
+    local product=""
     if [[ "$PLATFORM" == "ios" ]]; then
-        # The app is signed with the entitlements its profile grants.
-        security cms -D -i "$APPLE_PROVISIONING_PROFILE" >"$STAGE/profile.plist" 2>/dev/null ||
-            die "cannot read the provisioning profile"
-        plutil -extract Entitlements xml1 -o "$STAGE/entitlements.plist" "$STAGE/profile.plist" ||
-            die "the provisioning profile has no entitlements"
-        product="$DEST/$BASE-ios$SUFFIX.ipa"
-        args+=(--target device --sign "$APPLE_SIGN_IDENTITY"
-            --provisioning-profile "$APPLE_PROVISIONING_PROFILE"
-            --entitlements "$STAGE/entitlements.plist" --ipa-out "$product")
+        if [[ "$NO_SIGN" -eq 0 ]]; then
+            # The app is signed with the entitlements its profile grants. A wildcard keychain
+            # group stays out: the app then has only its own, as in an Xcode export.
+            security cms -D -i "$APPLE_PROVISIONING_PROFILE" >"$STAGE/profile.plist" 2>/dev/null ||
+                die "cannot read the provisioning profile"
+            python3 -I -S - "$STAGE/profile.plist" "$STAGE/entitlements.plist" <<'PY' ||
+import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    entitlements = plistlib.load(f).get("Entitlements")
+if not entitlements:
+    sys.exit(1)
+if any("*" in group for group in entitlements.get("keychain-access-groups", [])):
+    del entitlements["keychain-access-groups"]
+with open(sys.argv[2], "wb") as f:
+    plistlib.dump(entitlements, f)
+PY
+                die "the provisioning profile has no entitlements"
+            product="$DEST/$BASE-ios$SUFFIX.ipa"
+        fi
+        ios_privacy_manifest "$STAGE/PrivacyInfo.xcprivacy"
+        args+=(--target device --no-sign --privacy-manifest "$STAGE/PrivacyInfo.xcprivacy")
     else
         product="$DEST/$BASE-ios-sim$SUFFIX.zip"
-        args+=(--target sim --sign -)
+        args+=(--target sim --sign - --icon "$STAGE/icon.png")
     fi
     CARGO_TARGET_DIR="$TARGET_DIR" quiet_secrets "$ios_app" "${args[@]}"
+
+    if [[ "$PLATFORM" == "ios" ]]; then
+        ios_store_fixes "$STAGE/bundle/$APP_NAME.app"
+        [[ "$NO_SIGN" -eq 1 ]] || ios_sign_and_pack "$STAGE/bundle/$APP_NAME.app" "$product"
+    fi
 
     rm -rf "${DEST:?}/$APP_NAME.app"
     ditto "$STAGE/bundle/$APP_NAME.app" "$DEST/$APP_NAME.app"
@@ -417,7 +545,11 @@ for p in json.load(sys.stdin)["packages"]:
         rm -f "$product"
         ditto -c -k --norsrc --keepParent "$DEST/$APP_NAME.app" "$product"
     fi
-    PRODUCTS+=("$DEST/$APP_NAME.app" "$product")
+    PRODUCTS+=("$DEST/$APP_NAME.app")
+    [[ -z "$product" ]] || PRODUCTS+=("$product")
+    if [[ "$NO_SIGN" -eq 1 ]]; then
+        echo "UNSIGNED: this app cannot be installed on a device or uploaded."
+    fi
 }
 
 build_android() {
