@@ -3,7 +3,6 @@
 use rune::{El, el};
 
 use super::phone_header::{self, Bar, Identity, Lead, Phase};
-use crate::model::session_card::ChildState;
 use crate::model::types::Bot;
 use crate::ui::kit::{Theme, avatar, icons};
 use crate::ui::{State, overview, sidebar, telemetry};
@@ -111,7 +110,9 @@ pub fn session(
     place: overview::Place,
     mut actions: Vec<El>,
 ) -> El {
-    let phase = Phase::of(about.compacting, about.asking, about.running);
+    let agents = crate::ui::session_card::running_subagents(s, about.id);
+    let working = about.running || agents > 0;
+    let phase = Phase::of(about.compacting, about.asking, working);
     let entry = s.overview.store.session(about.id);
     let owner = entry
         .and_then(|x| x.owner_session_id.as_deref())
@@ -129,12 +130,6 @@ pub fn session(
         },
         None => Lead::Menu,
     };
-    let agents = s.session_card.summary(about.id).map_or(0, |x| {
-        x.subagents
-            .iter()
-            .filter(|a| a.state == ChildState::Running)
-            .count()
-    });
     let run_of = entry
         .and_then(|x| x.automation_id.as_deref())
         .and_then(|id| s.automations.find(id))
@@ -143,7 +138,7 @@ pub fn session(
         s,
         theme,
         place,
-        about.running || about.compacting,
+        working || about.compacting,
     ));
     actions.push(telemetry::chip(s, theme, about.id, true));
     let mounted = about.id.to_owned();

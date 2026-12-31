@@ -181,6 +181,23 @@ impl Harness {
         self.rect(key).is_some()
     }
 
+    fn text(&self, key: &str) -> String {
+        let all = self.rt.elements();
+        let el = all
+            .iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"));
+        if let Some(text) = el.text.clone().filter(|t| !t.is_empty()) {
+            return text;
+        }
+        let prefix = format!("{}/", el.path);
+        all.iter()
+            .filter(|e| e.path.starts_with(&prefix))
+            .filter_map(|e| e.text.as_deref().or(e.label.as_deref()))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     fn front(&self) -> Option<String> {
         self.rt.state.chat_id()
     }
@@ -459,3 +476,5 @@ fn medium_popover_refresh_is_not_covered_by_the_opener() {
 
 #[path = "session_card/reconnect.rs"]
 mod reconnect;
+#[path = "session_card/subagents.rs"]
+mod subagents;

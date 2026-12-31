@@ -94,12 +94,32 @@ fn dot(color: rune::Color) -> El {
         .fill(color)
 }
 
-fn busy(s: &State, id: &str) -> bool {
-    s.session_card.summary(id).is_some_and(|x| {
+/// A spawned child's own entry knows best whether it still works.
+pub(crate) fn subagent_state(s: &State, agent: &model::Subagent) -> model::ChildState {
+    match agent
+        .session
+        .as_deref()
+        .and_then(|id| s.overview.store.session(id))
+    {
+        Some(child) if child.running() => model::ChildState::Running,
+        Some(child) if child.status == "faulted" => model::ChildState::Failed,
+        _ => agent.state,
+    }
+}
+
+/// Running subagents of `session_id` (using the child session's own status when known).
+pub(crate) fn running_subagents(s: &State, session_id: &str) -> usize {
+    s.session_card.summary(session_id).map_or(0, |x| {
         x.subagents
             .iter()
-            .any(|a| a.state == model::ChildState::Running)
-    }) || s.overview.store.managed(id).iter().any(|x| x.running())
+            .filter(|a| subagent_state(s, a) == model::ChildState::Running)
+            .count()
+    })
+}
+
+fn busy(s: &State, id: &str) -> bool {
+    running_subagents(s, id) > 0
+        || s.overview.store.managed(id).iter().any(|x| x.running())
         || s.chats
             .get(id)
             .is_some_and(|c| c.processes.list.iter().any(|p| p.status == "running"))

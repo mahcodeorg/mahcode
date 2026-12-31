@@ -146,19 +146,9 @@ pub(super) fn subagents(
     reduced_motion: bool,
 ) -> Vec<El> {
     let agents = &summary.subagents;
-    // A spawned child's own entry knows best whether it still works.
-    let state_of = |a: &crate::model::session_card::Subagent| match a
-        .session
-        .as_deref()
-        .and_then(|id| s.overview.store.session(id))
-    {
-        Some(child) if child.running() => ChildState::Running,
-        Some(child) if child.status == "faulted" => ChildState::Failed,
-        _ => a.state,
-    };
     let running = agents
         .iter()
-        .filter(|a| state_of(a) == ChildState::Running)
+        .filter(|a| super::subagent_state(s, a) == ChildState::Running)
         .count();
     let open = s.session_card.agents_open && !agents.is_empty();
     let words = if agents.is_empty() {
@@ -185,11 +175,11 @@ pub(super) fn subagents(
     }
     // Newest first; running ones float to the top.
     let mut ordered: Vec<_> = agents.iter().rev().collect();
-    ordered.sort_by_key(|a| state_of(a) != ChildState::Running);
+    ordered.sort_by_key(|a| super::subagent_state(s, a) != ChildState::Running);
     let rows = ordered
         .into_iter()
         .map(|agent| {
-            let state = state_of(agent);
+            let state = super::subagent_state(s, agent);
             let (mark, color, words) = match state {
                 ChildState::Running => (
                     kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion),
