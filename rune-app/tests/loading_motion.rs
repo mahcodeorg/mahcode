@@ -55,7 +55,7 @@ fn view(st: &St, cx: &mut Cx<St>) -> El {
         .child(body)
 }
 
-fn open(name: &str, look: Look, reduced: bool) -> Runtime<St> {
+fn open(name: &'static str, look: Look, reduced: bool) -> Runtime<St> {
     let mut rt = App::new(AppSpec::without_init(name, SIZE, view))
         .init(move || St {
             look,
