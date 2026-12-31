@@ -98,6 +98,32 @@ pub fn view(
     {
         return card;
     }
+    if crate::model::tool_label::is_subagent_tool_name(&call.tool_name) {
+        let resolved = s.chat().and_then(|c| c.resolved_subagents.get(&call.id));
+        return super::subagent_row::view_subagent(
+            s,
+            theme,
+            key,
+            call,
+            resolved,
+            running,
+            open,
+            narrow,
+            reduced_motion,
+        );
+    }
+    if crate::model::tool_label::is_create_session_tool(&call.tool_name) {
+        return super::subagent_row::view_attached(
+            s,
+            theme,
+            key,
+            call,
+            running,
+            open,
+            narrow,
+            reduced_motion,
+        );
+    }
     let process = s.chat().and_then(|c| c.process_by_call.get(&call.id));
     let process_open = s.chat_id().and_then(|sid| {
         let pid = s
@@ -170,55 +196,7 @@ pub fn quiet_row(
     };
     let line = tool_line_label(call, running);
     let command = command_of_value(&call.tool_name, &call.arguments);
-    let details = open.then(|| {
-        let section = Section {
-            s,
-            theme,
-            key,
-            narrow,
-        };
-        let mut details = col().w_full().gap(space::M);
-        if let Some(command) = &command {
-            details = details.child(section.draw(
-                "cmd",
-                "Command",
-                &format!("$ {command}"),
-                theme.chat_fg,
-                Some(command.clone()),
-            ));
-        } else if !call.arguments.is_null() {
-            let arguments = pretty_json(&call.arguments);
-            details = details.child(section.draw(
-                "args",
-                &format!("{} arguments", call.tool_name),
-                &arguments,
-                theme.chat_fg,
-                Some(arguments.clone()),
-            ));
-        }
-        details.child(match call.result.as_deref() {
-            Some(result) => {
-                let (label, color) = if call.is_error {
-                    ("Error", theme.danger)
-                } else {
-                    ("Output", theme.muted)
-                };
-                // An empty result is shown, and copied, as the web app writes it.
-                let shown = if result.is_empty() { "(empty)" } else { result };
-                section.draw("out", label, shown, color, Some(shown.to_owned()))
-            }
-            None if is_running => {
-                section.draw("out", "Output", "Still running.", theme.faint, None)
-            }
-            None => section.draw(
-                "out",
-                "Output",
-                "No result was recorded.",
-                theme.faint,
-                None,
-            ),
-        })
-    });
+    let details = open.then(|| call_details(s, theme, key, call, command.as_deref(), is_running, narrow));
     let action = command.map(|command| {
         copy::button(
             s,
@@ -266,4 +244,61 @@ pub fn quiet_row(
         },
         details,
     )
+}
+
+pub(super) fn call_details(
+    s: &State,
+    theme: &Theme,
+    key: &str,
+    call: &ToolCall,
+    command: Option<&str>,
+    is_running: bool,
+    narrow: bool,
+) -> El {
+    let section = Section {
+        s,
+        theme,
+        key,
+        narrow,
+    };
+    let mut details = col().w_full().gap(space::M);
+    if let Some(command) = command {
+        details = details.child(section.draw(
+            "cmd",
+            "Command",
+            &format!("$ {command}"),
+            theme.chat_fg,
+            Some(command.to_owned()),
+        ));
+    } else if !call.arguments.is_null() {
+        let arguments = pretty_json(&call.arguments);
+        details = details.child(section.draw(
+            "args",
+            &format!("{} arguments", call.tool_name),
+            &arguments,
+            theme.chat_fg,
+            Some(arguments.clone()),
+        ));
+    }
+    details.child(match call.result.as_deref() {
+        Some(result) => {
+            let (label, color) = if call.is_error {
+                ("Error", theme.danger)
+            } else {
+                ("Output", theme.muted)
+            };
+            let shown = if result.is_empty() { "(empty)" } else { result };
+            section.draw("out", label, shown, color, Some(shown.to_owned()))
+        }
+        None if is_running => {
+            section.draw("out", "Output", "Still running.", theme.faint, None)
+        }
+        None => section.draw(
+            "out",
+            "Output",
+            "No result was recorded.",
+            theme.faint,
+            None,
+        ),
+    })
 }

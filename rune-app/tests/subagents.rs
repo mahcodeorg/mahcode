@@ -2,3 +2,5 @@
 
 #[path = "subagents/model.rs"]
 mod model;
+#[path = "subagents/rows.rs"]
+mod rows;

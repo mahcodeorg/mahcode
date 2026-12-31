@@ -43,10 +43,10 @@ use crate::model::types::Bot;
 
 pub use kit::Theme;
 pub use state::{
-    ActivePage, AddServerOutcome, Chat, PairStep, PairingFlow, PendingPermission, PendingQuestion,
-    QuestionDraft, RELAY_NOT_REMEMBERED, Reply, Request, State, Switch, SwitchOutcome,
-    TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit, UpdateServerOutcome,
-    default_device_name, pairing_platform, token_read_error,
+    ActivePage, AddServerOutcome, Chat, ChildKind, ChildRef, PairStep, PairingFlow,
+    PendingPermission, PendingQuestion, QuestionDraft, RELAY_NOT_REMEMBERED, Reply, Request, State,
+    Switch, SwitchOutcome, TOKEN_KEYCHAIN_SAVE_ERROR, TOKEN_NOT_REMEMBERED, TokenEdit,
+    UpdateServerOutcome, default_device_name, pairing_platform, token_read_error,
 };
 
 /// Below this window width the left menu is a drawer over the chat (the web's 900 px).

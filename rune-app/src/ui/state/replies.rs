@@ -117,6 +117,9 @@ impl State {
             .compaction_live
             .as_ref()
             .is_some_and(|ses| ses.live.as_ref().is_some_and(|l| l.active))
+            || self
+                .chat()
+                .is_some_and(has_visible_running_subagent)
     }
 
     /// Merges compaction/migration elapsed start time, stage, and words from `GET /api/bots`:
@@ -728,4 +731,22 @@ impl State {
             self.reload(&session_id);
         }
     }
+}
+
+fn has_visible_running_subagent(chat: &super::Chat) -> bool {
+    let Some(range) = &chat.visible_rows else {
+        return false;
+    };
+    let end = range.end.min(chat.rows.len());
+    let start = range.start.min(end);
+    chat.rows[start..end].iter().any(|r| {
+        matches!(
+            &r.kind,
+            crate::model::rows::RowKind::Tool { call, .. }
+                if chat.resolved_subagents.get(&call.id).is_some_and(|sub| {
+                    sub.status == crate::model::subagent::ChildStatus::Running
+                        && sub.started_at_ms.is_some()
+                })
+        )
+    })
 }

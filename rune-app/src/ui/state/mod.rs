@@ -575,6 +575,8 @@ pub struct State {
     pub clock_tick: u64,
     /// Next `clock` value when the shared 1-second timer should fire (`None` when idle).
     pub next_clock_at: Option<f64>,
+    /// Stack of open read-only child/attached-session overlays.
+    pub child_stack: Vec<ChildRef>,
     pub focused: bool,
     /// Drafts and unconfirmed messages are written to disk.
     pub persists: bool,
@@ -624,7 +626,28 @@ pub struct State {
     requests: Sender<Request>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildKind {
+    Subagent,
+    Attached,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChildRef {
+    pub session_id: String,
+    pub agent: Option<String>,
+    pub status: Option<crate::model::subagent::ChildStatus>,
+    pub kind: ChildKind,
+    pub opener_key: Option<String>,
+}
+
 impl State {
+    /// Opens a child session or attached session in the read-only overlay from the main chat.
+    pub fn open_child_from_main(&mut self, child: ChildRef, _tx: &mut rune::Tx) {
+        self.child_stack.clear();
+        self.child_stack.push(child);
+    }
+
     pub fn new(source_name: String, requests: Sender<Request>) -> State {
         State {
             bots: Vec::new(),
@@ -703,6 +726,7 @@ impl State {
             marks_read: false,
             clock_tick: 0,
             next_clock_at: None,
+            child_stack: Vec::new(),
             focused: false,
             persists: false,
             source_name,

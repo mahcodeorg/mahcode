@@ -7,6 +7,7 @@ pub mod entrance;
 pub mod pictures;
 mod process_chip;
 pub mod rail;
+mod subagent_row;
 mod thinking;
 mod tool;
 mod tool_group;

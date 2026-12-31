@@ -37,6 +37,7 @@ mod sidebar_items;
 mod slider;
 mod summary;
 mod theme;
+mod timeline_row;
 mod toast;
 
 pub use activity_line::{ActivityLine, activity_line};
@@ -95,6 +96,7 @@ pub use sidebar_items::{add_button, heading_with_add};
 pub use slider::step_slider;
 pub use summary::{format_commas, stage_label, words_text};
 pub use theme::{Insets, Shades, Theme, Tone, radius, size, space};
+pub use timeline_row::{TimelineRow, TimelineTone};
 pub use toast::{Toast, ToastTone, toast, toast_layer};
 
 /// A field's placeholder, set off so that the caret of an empty field does not cover its first

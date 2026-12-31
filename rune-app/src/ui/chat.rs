@@ -352,8 +352,21 @@ pub(super) fn body(
             chat.rows.len(),
             64.0,
             move |s: &State, i| {
-                let row = s.chats.get(&key_session).and_then(|c| c.rows.get(i));
-                Cow::Borrowed(row.map_or("", |r| r.key.as_str()))
+                let Some(chat) = s.chats.get(&key_session) else {
+                    return Cow::Borrowed("");
+                };
+                let Some(row) = chat.rows.get(i) else {
+                    return Cow::Borrowed("");
+                };
+                if let crate::model::rows::RowKind::Tool { call, .. } = &row.kind
+                    && chat.resolved_subagents.get(&call.id).is_some_and(|sub| {
+                        sub.status == crate::model::subagent::ChildStatus::Running
+                            && sub.started_at_ms.is_some()
+                    })
+                {
+                    return Cow::Owned(format!("{}@{}", row.key, s.clock_tick));
+                }
+                Cow::Borrowed(row.key.as_str())
             },
             move |s: &State, i| match s.chats.get(&row_session).and_then(|c| c.rows.get(i)) {
                 Some(r) => transcript::view(s, r, &row_theme, narrow, today, reduced_motion),
