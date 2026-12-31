@@ -5,10 +5,9 @@ use std::rc::Rc;
 use rune::{Align, El, ScrollSpec, Tx, col, row, text};
 
 use super::super::kit::{self, Theme, Tone, space};
-use super::super::{State, chat, composer, composer_attachments, frame, permission_picker};
+use super::super::{State, chat, composer, composer_attachments, frame};
 use crate::model::create::Target;
 use crate::model::model_label;
-use crate::model::permissions::DEFAULT_PERMISSION_MODE;
 
 /// Workspace name, else project name (`draftLabel`).
 pub(super) fn label(s: &State, target: &Target) -> Option<String> {
@@ -73,13 +72,6 @@ fn message_box(s: &State, key: &str, theme: &Theme) -> El {
     let leading = vec![
         composer_attachments::attach_button(theme, s.can_attach()),
         kit::model_label(theme, model.as_deref(), &name, effort, choose).shrink(),
-        permission_picker::button(
-            theme,
-            s.new_sessions.permission_mode,
-            DEFAULT_PERMISSION_MODE,
-            !s.permission_picker.connected(s.online, s.lost) || creating,
-            State::open_permission_picker,
-        ),
     ];
     let empty = value.text.trim().is_empty() && s.attachments_of(key).is_empty();
     let ready = !empty && !offline && !creating && !s.has_preparing_attachments(key);
