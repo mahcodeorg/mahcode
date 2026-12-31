@@ -61,6 +61,8 @@ mod frame_phone;
 mod frame_phone_more;
 #[path = "../frame_wide.rs"]
 mod frame_wide;
+#[path = "../handoff/mod.rs"]
+mod handoff;
 #[path = "../headless.rs"]
 mod headless;
 #[path = "../layout_ops.rs"]

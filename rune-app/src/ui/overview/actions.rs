@@ -329,6 +329,7 @@ impl State {
                 });
             }
             Want::Sessions => {
+                self.handoffs_listed();
                 self.register_listed_children();
                 if let Some(overlay) = self.child_overlay.as_mut()
                     && overlay.chat.refresh_subagents(&self.overview.store)

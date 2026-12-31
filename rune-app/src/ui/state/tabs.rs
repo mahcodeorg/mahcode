@@ -182,6 +182,7 @@ impl State {
                 session_id: session_id.to_owned(),
             });
             self.fetch_session_permission(session_id);
+            self.ask_handoff(session_id);
             self.read_chat(session_id);
             self.load_processes(session_id);
         }

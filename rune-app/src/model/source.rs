@@ -263,6 +263,32 @@ impl Source {
         }
     }
 
+    pub fn handoff_preference(
+        &self,
+        session_id: &str,
+    ) -> Result<super::handoff::HandoffPreference, String> {
+        match self {
+            Source::Daemon(client) => client.handoff_preference(session_id),
+            Source::Fixtures(dir) => {
+                saved(dir, &format!("handoff_model_{session_id}.json"), |body| {
+                    serde_json::from_str(body).map_err(|e| e.to_string())
+                })
+            }
+        }
+    }
+
+    pub fn handoff_record(
+        &self,
+        session_id: &str,
+    ) -> Result<super::handoff::HandoffRecord, String> {
+        match self {
+            Source::Daemon(client) => client.handoff_record(session_id),
+            Source::Fixtures(dir) => saved(dir, &format!("handoff_{session_id}.json"), |body| {
+                serde_json::from_str(body).map_err(|e| e.to_string())
+            }),
+        }
+    }
+
     pub fn branch(&self, session_id: &str) -> Result<Option<String>, String> {
         match self {
             Source::Daemon(client) => client.branch(session_id),

@@ -152,6 +152,7 @@ impl State {
             return;
         }
         self.session_card.asked_automations.clear();
+        self.handoffs_reconnected();
         self.telemetry_reconnected();
         // Events were missed: read again what they would have said.
         self.reload_child_overlay();
@@ -677,6 +678,18 @@ impl State {
             ev @ (Event::StepProgress { .. }
             | Event::WatchdogStatus { .. }
             | Event::ProjectCompactionSettings { .. }) => self.telemetry_event(&ev),
+            Event::SessionHandoffStarted {
+                session_id,
+                model,
+                override_current,
+            } => {
+                after.sessions = true;
+                self.handoff_started(&session_id, model, override_current);
+            }
+            Event::SessionHandoffFinished { session_id } => {
+                after.sessions = true;
+                self.handoff_finished(&session_id);
+            }
             Event::SessionMigrationStarted {
                 session_id,
                 headline,

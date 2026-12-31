@@ -50,8 +50,9 @@ impl State {
         if let Some(target) = self.new_session_target() {
             return !self.lost && !self.new_sessions.pending.contains_key(&target.key());
         }
-        self.chat_id()
-            .is_some_and(|id| !self.session_private(&id) && !self.input_blocked(&id))
+        self.chat_id().is_some_and(|id| {
+            !self.session_private(&id) && !self.input_blocked(&id) && !self.handoff_locked(&id)
+        })
     }
 
     pub fn attachments_of(&self, session_id: &str) -> &[ComposerAttachment] {

@@ -119,7 +119,10 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     let empty = s.draft.text.trim().is_empty() && !has_attachments;
     let uploading = s.has_pending_send(target.session_id);
     let preparing = s.has_preparing_attachments(target.session_id);
-    let placeholder = if summarizing {
+    let locked = s.handoff_locked(target.session_id);
+    let placeholder = if locked {
+        "Handing off\u{2026} chat is locked until it finishes".to_owned()
+    } else if summarizing {
         "Message sends after the summary".to_owned()
     } else if compacting {
         "Message sends after compaction".to_owned()
@@ -145,7 +148,8 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     .return_inserts_newline(!s.app_prefs.send_on_enter)
     .role("combobox")
     .on_input_key(composer_menu::on_composer_key)
-    .on_input_paste(|s: &mut State, content, tx| s.paste_attachments(content, tx));
+    .on_input_paste(|s: &mut State, content, tx| s.paste_attachments(content, tx))
+    .disabled(locked);
     let strip = composer_attachments::strip_view(s, target.session_id, theme);
     let body = match strip {
         Some(strip) => col().w_full().child(strip).child(field),
@@ -153,10 +157,11 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     };
     let (name, effort) = model_label::label(target.selected_model, &s.models);
     // Without a catalog, or while compacting or summarizing, the model picker is disabled.
-    let choose = (!s.choices.is_empty() && !target.private && !compacting && !summarizing)
-        .then_some(State::open_picker);
+    let choose =
+        (!s.choices.is_empty() && !target.private && !compacting && !summarizing && !locked)
+            .then_some(State::open_picker);
     let mut leading = vec![
-        composer_attachments::attach_button(theme, !target.private),
+        composer_attachments::attach_button(theme, !target.private && !locked),
         kit::model_label(theme, target.selected_model, &name, effort, choose).shrink(),
     ];
     if !target.personal
@@ -175,7 +180,7 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     }
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
         if compact_toolbar(s) {
-            leading.push(more_button(theme, target.session_id));
+            leading.push(more_button(theme, target.session_id).disabled(locked));
         } else {
             // A long branch gives way before the model and the mode do.
             leading.push(
@@ -188,11 +193,11 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     // Matches Composer.tsx (`showStopPrimary = running && !hasContent`):
     // while a turn is running (including mid-turn compaction) and the draft is empty, show Stop.
     let action = if running && empty {
-        kit::stop_button(theme, stopping, State::stop)
+        kit::stop_button(theme, stopping, State::stop).disabled(stopping || locked)
     } else {
         kit::send_button(
             theme,
-            !empty && !target.private && !uploading && !preparing,
+            !empty && !target.private && !uploading && !preparing && !locked,
             |s: &mut State, tx: &mut rune::Tx| s.send_and_follow(tx),
         )
     };

@@ -53,6 +53,9 @@ pub struct Bot {
     /// The chat is being summarized for a model switch.
     #[serde(deserialize_with = "nullable")]
     pub summarizing: bool,
+    /// The chat is being handed off; set from the app's own record of hand offs.
+    #[serde(skip)]
+    pub handing_off: bool,
     /// Snapshot of an active compaction/migration from `GET /api/bots`.
     pub summary_progress: Option<super::compaction::SummaryProgressSnapshot>,
     #[serde(flatten)]

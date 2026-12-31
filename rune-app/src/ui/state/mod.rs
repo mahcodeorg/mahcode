@@ -158,6 +158,15 @@ pub enum Request {
         message_id: String,
         model: String,
     },
+    /// Which utility model the chat's hand off uses.
+    HandoffModel {
+        session_id: String,
+        ticket: u64,
+    },
+    /// Whether the session is being handed off.
+    HandoffRecord {
+        session_id: String,
+    },
     /// The headline and clock of a summary for a model switch.
     Migration {
         session_id: String,
@@ -350,6 +359,14 @@ pub enum Reply {
         session_id: String,
         message_id: String,
         preview: Result<SwitchPreview, String>,
+    },
+    HandoffModel {
+        ticket: u64,
+        result: Result<crate::model::handoff::HandoffPreference, String>,
+    },
+    HandoffRecord {
+        session_id: String,
+        record: Result<crate::model::handoff::HandoffRecord, String>,
     },
     Migration {
         session_id: String,
@@ -544,6 +561,7 @@ pub struct State {
     pub session_card: crate::ui::session_card::SessionCard,
     pub preferences: preferences::Preferences,
     pub app_prefs: AppPrefs,
+    pub handoff: super::handoff::HandoffUi,
     pub app_settings: app_settings::AppSettingsState,
     pub automations: automations::AutomationsPageState,
     pub active_page: ActivePage,
@@ -754,6 +772,7 @@ impl State {
             telemetry: Default::default(),
             preferences: preferences::Preferences::default(),
             app_prefs: AppPrefs::default(),
+            handoff: Default::default(),
             app_settings: app_settings::AppSettingsState::default(),
             automations: automations::AutomationsPageState::default(),
             active_page: ActivePage::default(),

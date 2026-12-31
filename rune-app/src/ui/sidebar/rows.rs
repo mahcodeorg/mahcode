@@ -135,7 +135,7 @@ fn status_color(theme: &Theme, tone: BotStatusTone) -> Color {
 
 /// The ring and badge of a bot, in the web's order (`botAvatarNotice`, then the activity).
 pub fn bot_notice(bot: &Bot, running_managed: usize) -> BotNotice {
-    if bot.compacting || bot.summarizing {
+    if bot.compacting || bot.summarizing || bot.handing_off {
         BotNotice::Compacting
     } else if bot.running() {
         BotNotice::Working
@@ -203,7 +203,11 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
     let theme = cx.theme;
     let session = cx.maps.sessions_by_id.get(bot.session_id.as_str()).copied();
     let running = running_managed(cx, bot);
-    let mut status = bot_row_status(bot, running, bot.compacting || bot.summarizing);
+    let mut status = bot_row_status(
+        bot,
+        running,
+        bot.compacting || bot.summarizing || bot.handing_off,
+    );
     if let Some(status) = &mut status
         && status.tone == BotStatusTone::Warn
         && let Some(label) = bot.details.quota_blocked.as_ref().and_then(quota_label)
@@ -528,7 +532,9 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
         model_id,
     );
     let ago = format_ago(Some(last_at(session)), cx.now_ms);
-    let activity = if session.summarizing {
+    let activity = if session.handing_off {
+        Some("Handing off")
+    } else if session.summarizing {
         Some("Summarizing")
     } else if session.compacting {
         Some("Compacting")

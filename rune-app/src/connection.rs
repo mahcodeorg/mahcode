@@ -10,6 +10,7 @@ use std::sync::mpsc::{self, Sender};
 use rune::{AppHandle, Tx};
 
 use crate::loader;
+use crate::model::actions;
 use crate::model::app_prefs::SettingsSection;
 use crate::model::auth::AuthGate;
 use crate::model::context;
@@ -435,6 +436,22 @@ pub fn start_with_updater(
         state.clear_uploads();
         None
     };
+
+    if let Source::Daemon(client) = &source {
+        let (action_tx, action_rx) = mpsc::channel();
+        state.connect_actions(action_tx);
+        let action_client = client.clone();
+        let action_updater = updater.clone();
+        std::thread::spawn(move || {
+            actions::run(action_client, action_rx, move |outcome| {
+                action_updater.update(move |state: &mut State, _| {
+                    if state.generation == generation {
+                        state.apply_action(outcome);
+                    }
+                });
+            });
+        });
+    }
 
     let (sidebar_tx, sidebar_rx) = mpsc::channel();
     state.sidebar.connect(sidebar_tx.clone());

@@ -104,6 +104,9 @@ pub struct Session {
     pub compacting: bool,
     #[serde(deserialize_with = "nullable")]
     pub summarizing: bool,
+    /// The session is being handed off; set from the app's own record of hand offs.
+    #[serde(skip)]
+    pub handing_off: bool,
     /// What a listed session is busy with, from `GET /api/sessions`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub activity: Option<String>,

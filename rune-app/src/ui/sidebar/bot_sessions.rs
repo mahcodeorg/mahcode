@@ -57,7 +57,7 @@ pub fn view(s: &State, bot: &Bot, cx: &Ctx<'_>, sessions: &[&Session]) -> Option
         .pb(4.0);
 
     for session in res.rows {
-        let activity = session.compacting || session.summarizing;
+        let activity = session.compacting || session.summarizing || session.handing_off;
         let state = if activity {
             SessionUiState::Working
         } else {

@@ -84,6 +84,11 @@ impl State {
         {
             return true;
         }
+        if self.chat_id().is_some_and(|id| {
+            crate::ui::handoff::card::view_of(self, &id).is_some_and(|c| c.error.is_none())
+        }) {
+            return true;
+        }
         if self.transcript_visible(false)
             && let Some(bot) = self.bot()
         {
@@ -221,6 +226,7 @@ impl State {
                 }
                 self.known_bot_sessions = bots.iter().map(|b| b.session_id.clone()).collect();
                 self.bots = bots;
+                self.mark_handing_off();
                 self.hydrate_summary_progress();
                 self.sort_bots();
                 self.forget_gone_bot_menu();
@@ -533,6 +539,12 @@ impl State {
                 preview,
             } => self.previewed(&session_id, &message_id, preview),
             Reply::Migration { session_id, record } => self.summary_read(&session_id, record),
+            Reply::HandoffModel { ticket, result } => {
+                self.handoff_preference_read(ticket, result);
+            }
+            Reply::HandoffRecord { session_id, record } => {
+                self.handoff_record_read(&session_id, record);
+            }
             Reply::Branch { session_id, branch } => {
                 if let (Some(chat), Ok(branch)) = (self.chats.get_mut(&session_id), branch) {
                     chat.branch = branch;

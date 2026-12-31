@@ -1,5 +1,6 @@
 //! Data model and daemon access. Nothing here may depend on the UI framework.
 
+pub mod actions;
 pub mod activity;
 pub mod activity_args;
 #[cfg(test)]
@@ -34,6 +35,7 @@ pub mod context;
 mod context_tests;
 pub mod create;
 pub mod diff;
+pub mod handoff;
 pub mod layout;
 pub mod mail;
 pub mod mentions;

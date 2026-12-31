@@ -327,7 +327,7 @@ impl State {
 
 /// A bot's picture and the mood it shows.
 pub fn face(bot: &Bot) -> avatar::Face<'_> {
-    let mood = if bot.compacting || bot.summarizing {
+    let mood = if bot.compacting || bot.summarizing || bot.handing_off {
         avatar::Mood::Sleepy
     } else if bot.attention.is_some() {
         avatar::Mood::Asking

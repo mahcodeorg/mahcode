@@ -18,6 +18,7 @@ impl State {
         if (text.is_empty() && !has_attachments)
             || self.session_private(&session_id)
             || self.input_blocked(&session_id)
+            || self.handoff_locked(&session_id)
             || self.checking(&session_id)
             || self.submitting(&session_id)
             || self.has_preparing_attachments(&session_id)
@@ -83,7 +84,10 @@ impl State {
     pub fn send_and_follow(&mut self, tx: &mut rune::Tx) {
         if let Some(session_id) = self.chat_id() {
             // The send before this one is not through yet: the text stays.
-            if self.checking(&session_id) || self.submitting(&session_id) {
+            if self.checking(&session_id)
+                || self.submitting(&session_id)
+                || self.handoff_locked(&session_id)
+            {
                 return;
             }
             let trimmed = self.draft.text.trim().to_owned();
@@ -300,7 +304,7 @@ impl State {
         let Some(session_id) = self.chat_id() else {
             return;
         };
-        if self.input_blocked(&session_id) {
+        if self.input_blocked(&session_id) || self.handoff_locked(&session_id) {
             return;
         }
         let (Some(link), true) = (&self.link, self.online) else {

@@ -131,6 +131,7 @@ impl State {
             self.ask(Request::Branch {
                 session_id: session_id.clone(),
             });
+            self.ask_handoff(&session_id);
             self.fetch_session_permission(&session_id);
         }
         let chat = self.chats.entry(session_id.clone()).or_default();
@@ -245,6 +246,7 @@ impl State {
                 self.ask(Request::Branch {
                     session_id: session_id.to_owned(),
                 });
+                self.ask_handoff(session_id);
                 self.fetch_session_permission(session_id);
             }
             self.read_chat(session_id);

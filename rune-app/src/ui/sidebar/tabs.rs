@@ -35,7 +35,7 @@ fn indicator(theme: &Theme, s: &State, maps: &SidebarMaps<'_>, tab: Tab) -> Opti
             .get(bot.session_id.as_str())
             .copied()
             .unwrap_or(0);
-        if bot.running() || bot.compacting || bot.summarizing || managed > 0 {
+        if bot.running() || bot.compacting || bot.summarizing || bot.handing_off || managed > 0 {
             working = true;
         }
     }

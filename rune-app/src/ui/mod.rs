@@ -11,6 +11,7 @@ mod copy;
 pub mod draft;
 pub mod frame;
 pub mod gallery;
+pub mod handoff;
 pub mod kit;
 mod live;
 pub mod memories;
@@ -90,6 +91,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= activity::poll(s, clock, tx);
     dirty |= s.poll_child_overlay(clock, tx);
     s.ask_summary();
+    dirty |= s.sync_handoff();
     dirty |= s.poll_switch_focus(tx);
     if s.overview.update_card.phase == overview::context_state::UpdatePhase::Done
         && s.overview.update_card.hide_at.is_none()
@@ -659,6 +661,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             s, &theme, width, height, narrow,
         ));
     }
+    root = root
+        .children(handoff::dialog::view(s, &theme, narrow))
+        .children(handoff::dialog::list(s, &theme, (width, height), narrow));
     if let Some(dialog) = sidebar::session_dialogs::dialog(s, &theme, narrow) {
         root = root.child(dialog);
     }

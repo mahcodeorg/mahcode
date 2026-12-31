@@ -29,6 +29,7 @@ pub fn is_open(s: &State) -> bool {
     };
     if s.session_private(&sid)
         || s.input_blocked(&sid)
+        || s.handoff_locked(&sid)
         || s.session_role(&sid) == Some(Role::Child)
         || !s.attachments_of(&sid).is_empty()
     {
@@ -162,7 +163,12 @@ fn execute_command(s: &mut State, content: &str, tx: &mut Tx) -> bool {
             false
         }
         ParsedCommand::Command { name, arg, .. } => {
-            if compacting && matches!(name, CommandName::Model | CommandName::Compact) {
+            if compacting
+                && matches!(
+                    name,
+                    CommandName::Model | CommandName::Compact | CommandName::Handoff
+                )
+            {
                 s.show_toast(
                     format!(
                         "/{} is available once the compaction finishes.",
@@ -212,6 +218,10 @@ fn execute_command(s: &mut State, content: &str, tx: &mut Tx) -> bool {
                         s.telemetry_compact();
                         true
                     }
+                }
+                CommandName::Handoff => {
+                    s.open_handoff();
+                    true
                 }
                 CommandName::Watchdog => match parse_watchdog_arg(arg) {
                     None => {
