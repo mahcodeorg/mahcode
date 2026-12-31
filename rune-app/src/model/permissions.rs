@@ -24,6 +24,30 @@ pub const ALL_PERMISSION_MODES: [PermissionMode; 3] = [
     PermissionMode::FullAccess,
 ];
 
+pub const CODEX_PERMISSION_MODES: [PermissionMode; 2] =
+    [PermissionMode::AcceptEdits, PermissionMode::FullAccess];
+
+/// Returns `true` when `model_id` routes to the Codex engine (`codex/` or `codex-cli/`).
+pub fn is_codex_model(model_id: &str) -> bool {
+    let lower = model_id.to_ascii_lowercase();
+    lower.starts_with("codex/") || lower.starts_with("codex-cli/")
+}
+
+/// Permission modes offered in the new-session draft picker for `model` and current `picked` mode.
+///
+/// Codex does not support `Ask`, so it is hidden unless the user already picked it before
+/// switching to a Codex model (a stricter choice is never silently loosened).
+pub fn draft_permission_modes(
+    model: Option<&str>,
+    picked: Option<PermissionMode>,
+) -> &'static [PermissionMode] {
+    if picked == Some(PermissionMode::Ask) || !model.is_some_and(is_codex_model) {
+        &ALL_PERMISSION_MODES
+    } else {
+        &CODEX_PERMISSION_MODES
+    }
+}
+
 impl PermissionMode {
     pub fn label(self) -> &'static str {
         match self {
@@ -125,4 +149,44 @@ fn fixture_session_permission(dir: &Path, session_id: &str) -> SessionPermission
         return found.info;
     }
     SessionPermissionInfo::default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_codex_model_matches_codex_prefixes_case_insensitively() {
+        assert!(is_codex_model("codex/gpt-5.4"));
+        assert!(is_codex_model("codex-cli/x"));
+        assert!(is_codex_model("Codex/X"));
+        assert!(is_codex_model("CODEX-CLI/x#high"));
+        assert!(is_codex_model("codex/x#medium"));
+
+        assert!(!is_codex_model("openai/gpt-5.4"));
+        assert!(!is_codex_model("anthropic/claude-sonnet-4"));
+        assert!(!is_codex_model("codex"));
+        assert!(!is_codex_model(""));
+    }
+
+    #[test]
+    fn draft_permission_modes_hides_ask_for_codex_unless_already_picked() {
+        assert_eq!(
+            draft_permission_modes(Some("codex/gpt-5.4"), None),
+            &CODEX_PERMISSION_MODES
+        );
+        assert_eq!(
+            draft_permission_modes(Some("codex/gpt-5.4"), Some(PermissionMode::AcceptEdits)),
+            &CODEX_PERMISSION_MODES
+        );
+        assert_eq!(
+            draft_permission_modes(Some("codex/gpt-5.4"), Some(PermissionMode::Ask)),
+            &ALL_PERMISSION_MODES
+        );
+        assert_eq!(
+            draft_permission_modes(Some("openai/gpt-5.4"), None),
+            &ALL_PERMISSION_MODES
+        );
+        assert_eq!(draft_permission_modes(None, None), &ALL_PERMISSION_MODES);
+    }
 }

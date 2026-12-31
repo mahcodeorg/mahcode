@@ -15,6 +15,8 @@ use mahcode_app::ui::permission_picker::{PERMISSION_BTN, PERMISSION_POPOVER};
 use rune::Key;
 use serde_json::{Value, json};
 
+#[path = "permission_mode/codex.rs"]
+mod codex;
 #[path = "permission_mode/support.rs"]
 mod support;
 #[path = "permission_mode/toolbar.rs"]
