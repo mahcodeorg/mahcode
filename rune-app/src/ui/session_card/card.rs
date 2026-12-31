@@ -10,16 +10,19 @@ use crate::model::session_card::Summary;
 
 const MENU_KEY: &str = "session-card-menu";
 
-fn header(s: &State, theme: &Theme, session_id: &str, place: Place) -> El {
-    let session = s.overview.store.session(session_id);
+fn delete_allowed(s: &State, session_id: &str) -> bool {
     // Delete has `/delete`; a private session has no message box to type it in.
-    let delete = session.is_some_and(|x| {
+    s.overview.store.session(session_id).is_some_and(|x| {
         x.private
             && !x.running()
             && x.owner_session_id
                 .as_deref()
                 .is_some_and(|o| s.bots.iter().any(|b| b.session_id == o))
-    });
+    })
+}
+
+fn header(s: &State, theme: &Theme, session_id: &str, place: Place) -> El {
+    let delete = delete_allowed(s, session_id);
     let mut header = row()
         .w_full()
         .h(36.0)
@@ -44,7 +47,6 @@ fn header(s: &State, theme: &Theme, session_id: &str, place: Place) -> El {
             move |s: &mut State| s.set_overview_open(place, false),
         ));
     } else {
-        let id = id.clone();
         header = header.child(kit::icon_button(
             theme,
             "session-card-refresh",
@@ -62,18 +64,28 @@ fn header(s: &State, theme: &Theme, session_id: &str, place: Place) -> El {
             |s: &mut State| s.session_card.menu_open = !s.session_card.menu_open,
         ));
     }
-    if !s.session_card.menu_open {
-        return header;
+    header
+}
+
+/// The floating options menu of the open session card, mounted at the window root so the card's
+/// rounded clip and low-height cap never cut it.
+pub fn menu(s: &State, theme: &Theme, place: Place) -> Option<El> {
+    if !s.session_card.menu_open || !s.overview.open_in(place) {
+        return None;
     }
+    let session_id = super::session_in_front(s)?;
+    let delete = delete_allowed(s, session_id);
+    let id = session_id.to_owned();
     let mut entries: Vec<MenuEntry<State>> = Vec::new();
     if place == Place::Beside {
         entries.push(MenuEntry::item(
             "session-card-menu-collapse",
             "Collapse",
             Some(&icons::CHEVRON_UP),
-            move |s: &mut State, _: &mut Tx| {
+            move |s: &mut State, tx: &mut Tx| {
                 s.session_card.menu_open = false;
                 s.set_overview_open(place, false);
+                tx.focus("overview-toggle", false);
             },
         ));
         let refresh = id.clone();
@@ -81,9 +93,10 @@ fn header(s: &State, theme: &Theme, session_id: &str, place: Place) -> El {
             "session-card-menu-refresh",
             "Refresh",
             Some(&icons::REFRESH),
-            move |s: &mut State, _: &mut Tx| {
+            move |s: &mut State, tx: &mut Tx| {
                 s.session_card.menu_open = false;
                 s.session_overview_refresh(&refresh);
+                tx.focus("session-card-options", false);
             },
         ));
     }
@@ -95,20 +108,27 @@ fn header(s: &State, theme: &Theme, session_id: &str, place: Place) -> El {
             move |s: &mut State, _: &mut Tx| {
                 s.session_card.menu_open = false;
                 s.overview.sheet.close_now();
+                s.overview.set_open(Place::Over, false);
                 s.ask_delete(&id);
             },
         ));
     }
-    header.child(kit::menu(
+    if entries.is_empty() {
+        return None;
+    }
+    Some(kit::menu(
         theme,
         kit::MenuSpec {
             key: MENU_KEY,
             label: "Overview options",
-            anchor: kit::MenuAnchor::Key("session-card-options".to_owned()),
+            anchor: kit::MenuAnchor::KeyEnd("session-card-options".to_owned()),
             width: 180.0,
         },
         entries,
-        |s: &mut State, _: &mut Tx| s.session_card.menu_open = false,
+        |s: &mut State, tx: &mut Tx| {
+            s.session_card.menu_open = false;
+            tx.focus("session-card-options", false);
+        },
     ))
 }
 

@@ -653,6 +653,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(tab_menu) = tabs::menu::overlay(s, &theme, width, height) {
         root = root.child(tab_menu);
     }
+    root = root.children(session_card::menu(s, &theme, place));
     root = root.children(sidebar::empty::project_menu(s, &theme));
     root = root.children(draft::tab::menu(s, &theme));
     if let Some(opts) = sidebar::options::overlay(s, &theme, width, height) {

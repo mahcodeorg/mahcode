@@ -88,3 +88,94 @@ fn medium_popover_closes_on_open_diff_and_jump_to_chat() {
         "jumping to chat should close the medium popover"
     );
 }
+
+#[test]
+fn options_menu_not_clipped_in_low_card_dismisses_and_deletes_private_session() {
+    use mahcode_app::model::overview::api::{Data, Want};
+    use mahcode_app::model::overview::types::Session;
+
+    // Low window so the card is short, yet tall enough for the menu below the header.
+    let mut h = Harness::new("card-low-menu", (1500.0, 200.0));
+    h.open("plain");
+    h.click("session-card-options");
+    assert!(h.shows("session-card-menu"));
+    let menu = h.rect("session-card-menu").expect("menu rect");
+    let refresh = h.rect("session-card-menu-refresh").expect("refresh item rect");
+    assert!(
+        refresh[1] + refresh[3] <= menu[1] + menu[3] + 1.0,
+        "menu item must not be clipped by the card: menu={menu:?} refresh={refresh:?}"
+    );
+    // The menu must not be ancestor-clipped inside the card either: check the card's bottom vs menu's bottom.
+    let card_el = h
+        .rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with("session-card-plain-")))
+        .expect("card element");
+    let card = h.rect(card_el.key.as_deref().unwrap()).expect("card rect");
+    assert!(
+        menu[1] + menu[3] <= 200.0 && menu[3] >= 60.0,
+        "menu should keep its full height outside the low card ({card:?}): menu={menu:?}"
+    );
+    // Verify the menu is NOT a descendant of the clipped card element.
+    let menu_el = h
+        .rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("session-card-menu"))
+        .expect("menu element");
+    assert!(
+        !menu_el.path.starts_with(&format!("{}/", card_el.path)),
+        "menu must be mounted outside the clipped card: menu_path={} card_path={}",
+        menu_el.path,
+        card_el.path
+    );
+
+    // Escape closes the menu and returns focus to the options button.
+    h.rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    h.serve();
+    assert!(!h.shows("session-card-menu"));
+    assert_eq!(h.rt.presented_focus_key(), Some("session-card-options"));
+
+    // Press outside closes the menu.
+    h.click("session-card-options");
+    assert!(h.shows("session-card-menu"));
+    h.rt.pointer_down(20.0, 20.0);
+    h.rt.pointer_up(20.0, 20.0);
+    h.serve();
+    assert!(!h.shows("session-card-menu"));
+
+    // Private session of a bot: "Delete" opens the delete confirmation.
+    let mut wide = Harness::new("card-private-delete", WIDE);
+    wide.rt.update(|s, _| {
+        let mut sessions = s
+            .overview
+            .store
+            .sessions()
+            .data
+            .unwrap_or_default()
+            .to_vec();
+        sessions.push(Session {
+            id: "priv".into(),
+            owner_session_id: Some("s1".into()),
+            title: Some("Private note".into()),
+            status: "idle".into(),
+            private: true,
+            ..Session::default()
+        });
+        s.overview
+            .store
+            .apply(&Want::Sessions, Ok(Data::Sessions(sessions)));
+    });
+    wide.open("priv");
+    wide.click("session-card-options");
+    assert!(wide.shows("session-card-menu-delete"));
+    wide.click("session-card-menu-delete");
+    assert!(
+        wide.rt.state.overview.deleting.is_some(),
+        "Delete in card menu should ask before deleting a private session"
+    );
+}

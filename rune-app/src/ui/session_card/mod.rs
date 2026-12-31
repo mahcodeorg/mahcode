@@ -19,7 +19,7 @@ use super::overview::{MARGIN, Place};
 use crate::model::session_card::{self as model, Memo, Summary};
 use crate::model::types::Bot;
 
-pub use card::view;
+pub use card::{menu, view};
 pub use dialog::view as dialog;
 
 /// The card's width when it floats beside or over the chat (`CARD_WIDTH`).
