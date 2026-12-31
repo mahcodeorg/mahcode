@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError } from '../../api/errors';
 import type { ApiClient } from '../../api/http';
 import type { SessionRecord } from '../../api/types';
 import { markSessionRead } from '../../api/workspacesHttp';
@@ -63,6 +64,7 @@ import {
 import { WorkspaceView } from './WorkspaceView';
 import { useOverlayEntry } from '../ui/useOverlayEntry';
 import { useWorkspacePush } from '../../push/useWorkspacePush';
+import { PromptSeenContext } from '../../session/promptSeen';
 
 export interface WorkspaceProps {
   server: ServerConfig;
@@ -483,13 +485,7 @@ export function WorkspaceInner({
   });
   // A tapped notification: drop whatever is in front and show the session. One
   // created while the app was away is fetched first; an unknown one is ignored.
-  const openFromPush = async (sessionId: string) => {
-    let target = data.sessions.find((s) => s.id === sessionId);
-    if (!target) {
-      target = (await api.getSession(sessionId).catch(() => null)) ?? undefined;
-      if (!target) return;
-      data.upsertSession(target);
-    }
+  const showPushed = (target: SessionRecord) => {
     setup.close();
     leaveSettings();
     setPaletteOpen(false);
@@ -500,16 +496,37 @@ export function WorkspaceInner({
     setCreatingPersonalBot(false);
     setForkingBot(null);
     actions.closeNewWorkspace();
-    actions.openSession(sessionId, target.workspace_id ?? null);
+    actions.openSession(target.id, target.workspace_id ?? null);
+  };
+  const latestShowPushed = useRef(showPushed);
+  latestShowPushed.current = showPushed;
+  const openFromPush = async (sessionId: string, alive: () => boolean) => {
+    let target = data.sessions.find((s) => s.id === sessionId);
+    if (!target) {
+      try {
+        target = await api.getSession(sessionId);
+      } catch (error) {
+        return error instanceof ApiError && error.status === 404;
+      }
+      if (!alive()) return false;
+      data.upsertSession(target);
+    }
+    latestShowPushed.current(target);
+    return true;
   };
   const activeTabKind = desktop ? focusedTabKind(layoutShell?.layout ?? null) : null;
   const automationsTabActive = desktop && activeTabKind === 'automations';
   const memoriesTabActive = desktop && activeTabKind === 'memories';
   const automationsActive = autoRoute !== null || automationsTabActive;
   const memoriesActive = memoriesOpen || memoriesTabActive;
-  useWorkspacePush(
-    viewing && !settingsOpen && !memoriesActive && !automationsActive ? activeId : null,
-    (id) => void openFromPush(id),
+  const onScreenId = viewing && !settingsOpen && !memoriesActive && !automationsActive ? activeId : null;
+  useWorkspacePush(server.id, onScreenId, connection === 'open', openFromPush);
+  const { seePrompt } = actions;
+  const promptSeen = useCallback(
+    (sessionId: string, requestId: string) => {
+      if (sessionId === onScreenId) seePrompt(sessionId, requestId);
+    },
+    [onScreenId, seePrompt],
   );
 
   const handleOpenAutomations = useCallback(
@@ -722,6 +739,7 @@ export function WorkspaceInner({
     desktop && !autoRoute && !memoriesOpen && hasTabShell(layoutShell?.layout ?? null, ui.pinnedTabs.length);
 
   return (
+    <PromptSeenContext.Provider value={promptSeen}>
     <BotPreferencesProvider
       bots={bots.bots}
       api={api}
@@ -916,5 +934,6 @@ export function WorkspaceInner({
       />
       <Toaster />
     </BotPreferencesProvider>
+    </PromptSeenContext.Provider>
   );
 }

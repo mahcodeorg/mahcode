@@ -5,13 +5,20 @@
 
 import { ApiError } from '../api/errors';
 import type { ApiClient } from '../api/http';
-import { pushApi, type PushServerStatus, type PushTestResult } from '../api/push';
+import { pushApi, TOKEN_SUFFIX_LENGTH, type PushServerStatus, type PushTestResult } from '../api/push';
 import { getAuthState } from '../store/authState';
 import type { KeyValueStore, ServerConfig } from '../store/servers';
-import { stripToken } from '../store/servers';
+import { needsToken, stripToken } from '../store/servers';
 import type { TokenVault } from '../store/tokenVault';
 import type { PushNative, PushPermission, PushSupportInfo } from './native';
-import { DEFAULT_PUSH_PREFS, loadPushState, savePushState, type PushServerPrefs } from './store';
+import {
+  DEFAULT_PUSH_PREFS,
+  loadPushState,
+  savePushState,
+  type PushRemoval,
+  type PushRowMatch,
+  type PushServerPrefs,
+} from './store';
 
 export const OLD_SERVER_MESSAGE = 'This server is too old for notifications.';
 
@@ -37,8 +44,18 @@ export interface PushSnapshot {
   error: string | null;
 }
 
+/** What has to be deleted on `server`, when its switch may have left a row there. */
+function removalOf(server: ServerConfig, prefs: PushServerPrefs, forgotten: boolean): PushRemoval | null {
+  const { deviceId, unanswered } = prefs;
+  if (!deviceId && !unanswered) return null;
+  const base = { server: stripToken(server), forgotten, since: Date.now() };
+  return deviceId ? { ...base, deviceId } : { ...base, match: unanswered };
+}
+
 export class PushController {
   private servers: ServerConfig[] = [];
+  /** The saved server list has arrived: before that nothing is known about anyone. */
+  private listed = false;
   private token: string | null = null;
   private tokenWaiters: (() => void)[] = [];
   private info: PushSupportInfo | null = null;
@@ -101,6 +118,11 @@ export class PushController {
     };
   }
 
+  /** `serverId` -> machine id, as far as the daemons have told. */
+  machineIds(): Record<string, string | undefined> {
+    return Object.fromEntries(Object.entries(this.state().servers).map(([id, prefs]) => [id, prefs.machineId]));
+  }
+
   /** Re-reads build support and the system permission; never asks for it. */
   async refresh(): Promise<void> {
     try {
@@ -115,6 +137,7 @@ export class PushController {
   /** Called with the loaded server list, at app start and whenever it changes. */
   setServers(servers: ServerConfig[]): void {
     this.servers = servers;
+    this.listed = true;
     this.starting ??= this.start();
     void this.starting.then(() => this.sync());
   }
@@ -130,8 +153,14 @@ export class PushController {
       this.tokenWaiters.push(resolve);
       setTimeout(resolve, TOKEN_WAIT_MS);
     });
-    await this.deps.native.register();
+    await this.requestNative();
     await arrived;
+  }
+
+  /** Asks the phone for a token, noting that there is one to drop later. */
+  private async requestNative(): Promise<void> {
+    if (!this.state().tokenRequested) this.update((s) => void (s.tokenRequested = true));
+    await this.deps.native.register();
   }
 
   /** The main switch turned on: the only place the system is asked. */
@@ -146,6 +175,8 @@ export class PushController {
     this.errors.delete(serverId);
     this.sent.delete(serverId);
     this.update((s) => {
+      // The row an unfinished deletion was looking for is about to be this one.
+      s.removals = s.removals.filter((r) => r.deviceId || r.server.id !== serverId);
       s.servers[serverId] = { ...(s.servers[serverId] ?? DEFAULT_PUSH_PREFS), enabled: true };
     });
     await this.requestToken().catch((error: Error) => {
@@ -161,10 +192,9 @@ export class PushController {
     this.update((s) => {
       const prefs = s.servers[serverId];
       if (!prefs) return;
-      if (prefs.deviceId && server) {
-        s.removals.push({ server: stripToken(server), deviceId: prefs.deviceId, forgotten: false, since: Date.now() });
-      }
-      s.servers[serverId] = { ...prefs, enabled: false, deviceId: undefined };
+      const removal = server && removalOf(server, prefs, false);
+      if (removal) s.removals.push(removal);
+      s.servers[serverId] = { ...prefs, enabled: false, deviceId: undefined, unanswered: undefined };
     });
     await this.sync();
   }
@@ -181,12 +211,13 @@ export class PushController {
     this.servers = this.servers.filter((s) => s.id !== server.id);
     this.sent.delete(server.id);
     this.errors.delete(server.id);
-    const deviceId = this.state().servers[server.id]?.deviceId;
+    const prefs = this.state().servers[server.id];
+    const removal = prefs && removalOf(server, prefs, true);
     const pending = this.state().removals.some((r) => r.server.id === server.id);
-    if (deviceId || pending) await this.keepSecrets(server);
+    if (removal || pending) await this.keepSecrets(server);
     this.update((s) => {
-      for (const removal of s.removals) if (removal.server.id === server.id) removal.forgotten = true;
-      if (deviceId) s.removals.push({ server: stripToken(server), deviceId, forgotten: true, since: Date.now() });
+      for (const other of s.removals) if (other.server.id === server.id) other.forgotten = true;
+      if (removal) s.removals.push(removal);
       delete s.servers[server.id];
     });
     await this.sync();
@@ -229,13 +260,14 @@ export class PushController {
   }
 
   private async pass(): Promise<void> {
+    if (!this.listed) return;
     clearTimeout(this.retryTimer);
     // No token yet (first run, or the phone was offline): ask; it arrives as an event.
-    const wanted = Object.values(this.state().servers).some((p) => p.enabled);
-    if (wanted && !this.token && this.info?.configured) await this.deps.native.register().catch(() => undefined);
+    if (this.needsToken() && !this.token && this.info?.configured) await this.requestNative().catch(() => undefined);
     // Deletions first: a re-added server may register the same row again.
-    const removed = await Promise.all(this.state().removals.map((r) => this.delete(r.server, r.deviceId, r.forgotten, r.since)));
+    const removed = await Promise.all(this.state().removals.map((r) => this.delete(r)));
     const added = await Promise.all(this.servers.map((server) => this.register(server)));
+    await this.dropToken();
     if ([...removed, ...added].every(Boolean)) {
       this.attempt = 0;
       return;
@@ -248,6 +280,24 @@ export class PushController {
     }, delay);
   }
 
+  /** Somewhere is on, or a row can only be found by registering it again. */
+  private needsToken(): boolean {
+    const { servers, removals } = this.state();
+    return Object.values(servers).some((p) => p.enabled) || removals.some((r) => !r.deviceId);
+  }
+
+  /** Off everywhere: the phone stops keeping a token. */
+  private async dropToken(): Promise<void> {
+    if (!this.state().tokenRequested || !this.info?.configured || this.needsToken()) return;
+    try {
+      await this.deps.native.unregister();
+    } catch {
+      return; // the flag stays: the next pass tries again
+    }
+    this.token = null;
+    this.update((s) => void (s.tokenRequested = false));
+  }
+
   private async withSecrets(server: ServerConfig, forgotten: boolean): Promise<ServerConfig> {
     if (!forgotten) return this.servers.find((s) => s.id === server.id) ?? server;
     const id = vaultId(server.id);
@@ -258,11 +308,16 @@ export class PushController {
   }
 
   /** True when there is nothing left to retry for this row. */
-  private async delete(stored: ServerConfig, deviceId: string, forgotten: boolean, since: number): Promise<boolean> {
-    let done = Date.now() - since > REMOVAL_TTL_MS;
+  private async delete(removal: PushRemoval): Promise<boolean> {
+    const { server: stored, forgotten } = removal;
+    let done = Date.now() - removal.since > REMOVAL_TTL_MS;
     if (!done) {
       try {
         const server = await this.withSecrets(stored, forgotten);
+        // Without its credentials nothing the server says would be about this row.
+        if (needsToken(server)) return false;
+        const deviceId = removal.deviceId ?? (await this.findRow(server, removal.match));
+        if (!deviceId) return false;
         await this.call(server, (api) => api.remove(deviceId));
         done = true;
       } catch (error) {
@@ -272,7 +327,7 @@ export class PushController {
     }
     if (!done) return false;
     this.update((s) => {
-      s.removals = s.removals.filter((r) => !(r.server.id === stored.id && r.deviceId === deviceId));
+      s.removals = s.removals.filter((r) => !(r.server.id === stored.id && r.deviceId === removal.deviceId));
     });
     if (forgotten && !this.state().removals.some((r) => r.server.id === stored.id)) {
       await this.deps.vault.remove(vaultId(stored.id)).catch(() => undefined);
@@ -280,17 +335,53 @@ export class PushController {
     return true;
   }
 
+  /**
+   * The id of this phone's row when the registration's answer was lost: the one
+   * the daemon lists, if only one can be it, else registered again to learn it.
+   * Null while there is no token to do that with.
+   */
+  private async findRow(server: ServerConfig, match: PushRowMatch | undefined): Promise<string | null> {
+    const platform = this.deps.native.platform;
+    const { devices = [] } = await this.call(server, (api) => api.status());
+    const mine = devices.filter(
+      (d) => d.platform === platform && d.app_id === match?.appId && d.token_suffix === match?.tokenSuffix,
+    );
+    if (mine.length === 1) return mine[0]!.id;
+    const { info, token } = this;
+    if (!info?.configured || !token) return null;
+    const device = await this.call(server, (api) =>
+      api.register({
+        platform,
+        token,
+        app_id: info.appId,
+        environment: info.environment,
+        include_title: false,
+        kinds: [],
+      }),
+    );
+    return device.id;
+  }
+
   private async register(server: ServerConfig): Promise<boolean> {
     const prefs = this.state().servers[server.id];
     const info = this.info;
     const token = this.token;
     if (!prefs?.enabled || !info?.configured || !token) return true;
-    if (getAuthState(server.id).kind !== 'ok') return true;
+    if (getAuthState(server.id).kind !== 'ok' || needsToken(server)) return true;
     const fingerprint = JSON.stringify([server.baseUrl, server.relaySecrets?.clientToken, token, prefs.kinds, prefs.includeTitle]);
     if (this.sent.get(server.id) === fingerprint) return true;
+    let posted = false;
     try {
-      const device = await this.call(server, (api) =>
-        api.register({
+      const device = await this.call(server, async (api) => {
+        const { machine_id } = await api.status();
+        this.update((s) => {
+          const current = s.servers[server.id];
+          if (!current) return;
+          if (machine_id) current.machineId = machine_id;
+          current.unanswered = { appId: info.appId, tokenSuffix: token.slice(-TOKEN_SUFFIX_LENGTH) };
+        });
+        posted = true;
+        return api.register({
           platform: this.deps.native.platform,
           token,
           app_id: info.appId,
@@ -298,8 +389,8 @@ export class PushController {
           device_name: info.deviceName,
           include_title: prefs.includeTitle,
           kinds: prefs.kinds,
-        }),
-      );
+        });
+      });
       this.sent.set(server.id, fingerprint);
       this.errors.delete(server.id);
       const now = this.state().servers[server.id];
@@ -307,13 +398,15 @@ export class PushController {
       const forgotten = !this.servers.some((s) => s.id === server.id);
       if (forgotten) await this.keepSecrets(server);
       this.update((s) => {
-        s.removals = s.removals.filter((r) => r.deviceId !== device.id);
+        // The id is known now: nothing has to be searched for on this server.
+        s.removals = s.removals.filter((r) => r.deviceId !== device.id && (r.deviceId || r.server.id !== server.id));
         const current = s.servers[server.id];
         // Turned off or removed while the request was on its way: delete it again.
         if (!current?.enabled) {
           s.removals.push({ server: stripToken(server), deviceId: device.id, forgotten, since: Date.now() });
         } else {
           current.deviceId = device.id;
+          current.unanswered = undefined;
           if (stale && stale !== device.id) {
             s.removals.push({ server: stripToken(server), deviceId: stale, forgotten: false, since: Date.now() });
           }
@@ -324,6 +417,13 @@ export class PushController {
       return true;
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
+      // A refusal is an answer: no row was made. Silence or a 5xx says nothing.
+      if (posted && status >= 400 && status < 500) {
+        this.update((s) => {
+          const current = s.servers[server.id];
+          if (current) current.unanswered = undefined;
+        });
+      }
       this.errors.set(server.id, status === 404 ? OLD_SERVER_MESSAGE : (error as Error).message);
       this.emit();
       // Only an unreachable or failing server is worth another try on a timer.

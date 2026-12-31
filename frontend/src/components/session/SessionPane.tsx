@@ -13,6 +13,7 @@ import { resolveContextWindow } from '../../session/contextTokens';
 import { ChildEventLog } from '../../session/childEventLog';
 import { useSession } from '../../session/useSession';
 import { useSessionTelemetry } from '../../session/useSessionTelemetry';
+import { usePromptsSeen } from '../../session/promptSeen';
 import { useSessionProcesses } from '../../session/useSessionProcesses';
 import { useProjectTerminals } from '../../session/useProjectTerminals';
 import type { AuthView } from '../../session/useAuthState';
@@ -163,6 +164,10 @@ export function SessionPane({
   const live = useSessionTelemetry(socket, sessionId);
   const session = useSession(api, socket, sessionId);
   const { state } = session;
+  usePromptsSeen(sessionId, [
+    ...state.permissions.map((p) => p.request_id),
+    ...(state.question ? [state.question.callId] : []),
+  ]);
   const isPrivate = usePrivateChat({ api, socket, sessionId, bot, record, reload: session.reload, onSessionChanged });
   const access = useBotAccess(
     api,

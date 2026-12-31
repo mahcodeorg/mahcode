@@ -49,6 +49,16 @@ describe('notification settings', () => {
     expect(render(snapshot(), ready)).not.toContain('Send a test');
   });
 
+  it('keeps the switch usable while the system would still ask', () => {
+    const off = snapshot({ permission: 'ask_again' });
+    expect(unavailableReason(off, ready)).toBeNull();
+    const html = render(off, ready);
+    expect(html).not.toContain('disabled=""');
+    expect(html).toContain('asks once more');
+    const on = snapshot({ permission: 'ask_again', prefs: { ...DEFAULT_PUSH_PREFS, enabled: true } });
+    expect(render(on, ready)).toContain('off and on');
+  });
+
   it('is listed in the phone apps only', () => {
     const ids = (phone: boolean) => platformNav(phone).flatMap((g) => g.sections.map((s) => s.id));
     expect(ids(true)).toContain('notifications');

@@ -191,6 +191,22 @@ export function useShellActions(deps: Deps) {
     });
   }, [api, socket, patchSession]);
 
+  // A question or permission request shown in the open session: tell the daemon
+  // it was read, once. A "mark as unread" by hand stays.
+  const seenPrompts = useRef(new Set<string>());
+  const markedUnreadRef = useRef(markedUnread);
+  markedUnreadRef.current = markedUnread;
+  const seePrompt = useCallback(
+    (sessionId: string, requestId: string) => {
+      if (sessionId !== activeIdRef.current || !viewingRef.current || seenPrompts.current.has(requestId)) return;
+      const tracker = readTracker.current;
+      if (markedUnreadRef.current === true || (tracker.id === sessionId && tracker.held)) return;
+      seenPrompts.current.add(requestId);
+      markSessionRead(api.workspaceClient(), sessionId).catch(() => seenPrompts.current.delete(requestId));
+    },
+    [api],
+  );
+
   /** Review-panel text goes to the focused session (steering it while a turn runs). */
   const sendToAgent = useCallback(
     (text: string) => {
@@ -215,5 +231,6 @@ export function useShellActions(deps: Deps) {
     newSessionIn: openDraftInWorkspace,
     moveSession,
     sendToAgent,
+    seePrompt,
   };
 }

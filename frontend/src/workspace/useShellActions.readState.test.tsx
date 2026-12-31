@@ -184,4 +184,52 @@ describe('useShellActions read-state sync', () => {
     expect(markSessionReadMock).toHaveBeenCalledTimes(1);
     expect(onClearBotCompacted).toHaveBeenCalledWith('s1');
   });
+
+  it('marks a shown prompt read once per request, never over a "mark as unread" or for another session', async () => {
+    const api = { workspaceClient: () => ({}) } as unknown as ApiClient;
+    const sock = fakeSocket();
+    markSessionReadMock.mockResolvedValue({});
+    let see!: (sessionId: string, requestId: string) => void;
+    let setActive!: (s: SessionRecord) => void;
+    let setViewing!: (v: boolean) => void;
+
+    function Harness() {
+      const [viewing, _setViewing] = useState(true);
+      const [active, _setActive] = useState<SessionRecord>(session({ unread: false }));
+      setActive = _setActive;
+      setViewing = _setViewing;
+      see = useShellActions({
+        api,
+        socket: sock.socket,
+        sessions: [active],
+        active,
+        upsertSession: _setActive,
+        patchSession: (_id, fields) => _setActive((prev) => ({ ...prev, ...fields })),
+        upsertWorkspace: () => undefined,
+        select: () => undefined,
+        setActiveWorkspace: () => undefined,
+        openDraftInWorkspace: () => undefined,
+        viewing,
+      }).seePrompt;
+      return null;
+    }
+
+    await act(async () => root.render(<Harness />));
+    act(() => see('other', 'r1'));
+    expect(markSessionReadMock).not.toHaveBeenCalled();
+    act(() => see('s1', 'r1'));
+    act(() => see('s1', 'r1'));
+    expect(markSessionReadMock).toHaveBeenCalledTimes(1);
+    act(() => see('s1', 'r2'));
+    expect(markSessionReadMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => setViewing(false));
+    act(() => see('s1', 'r3'));
+    await act(async () => setViewing(true));
+    expect(markSessionReadMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => setActive(session({ unread: true, marked_unread: true })));
+    act(() => see('s1', 'r4'));
+    expect(markSessionReadMock).toHaveBeenCalledTimes(2);
+  });
 });

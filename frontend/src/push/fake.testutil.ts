@@ -34,6 +34,10 @@ export class FakePhone implements PushNative {
     this.registered += 1;
     this.tokenListener(this.token);
   };
+  unregistered = 0;
+  unregister = async () => {
+    this.unregistered += 1;
+  };
   onToken = (listener: (token: string) => void) => void (this.tokenListener = listener);
   onTokenError = () => undefined;
   onTap = () => undefined;
@@ -51,11 +55,17 @@ export class FakeDaemon {
   rows = new Map<string, PushRegistration>();
   posts = 0;
   private next = 1;
+  machineId: string | null = null;
+  /** Registrations are stored, but their answers never arrive. */
+  loseAnswer = false;
+  list() {
+    return [...this.rows].map(([id, r]) => ({ id, platform: r.platform, app_id: r.app_id, token_suffix: r.token.slice(-6) }));
+  }
 
   async request(method: string, path: string, body?: unknown): Promise<unknown> {
     if (!this.online) throw new ApiError('Cannot reach server (network error)', 0);
     if (this.old) throw new ApiError('404', 404);
-    if (method === 'GET') return { available: true, reason: null };
+    if (method === 'GET') return { available: true, reason: null, machine_id: this.machineId, devices: this.list() };
     if (path.endsWith('/test')) return { status: 'sent' };
     if (method === 'DELETE') {
       if (!this.rows.delete(path.split('/').pop()!)) throw new ApiError('404', 404);
@@ -66,6 +76,9 @@ export class FakeDaemon {
     const existing = [...this.rows].find(([, r]) => r.platform === row.platform && r.token === row.token)?.[0];
     const id = existing ?? `device-${this.next++}`;
     this.rows.set(id, row);
+    if (this.loseAnswer) {
+      throw new ApiError('Cannot reach server (network error)', 0);
+    }
     return { id };
   }
 
