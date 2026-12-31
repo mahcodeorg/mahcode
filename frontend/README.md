@@ -104,7 +104,7 @@ npm run ios:open                     # run on a simulator or device from Xcode
 
   It builds the thin client, signs it with the App Sandbox (`macos/entitlements.mas.plist`, outgoing network only) and the "3rd Party Mac Developer Application/Installer" identities, embeds the Mac App Store profile `~/apple-signing/mahcode-mas.provisionprofile`, and uploads the `.pkg` with the API key above. Internal group "Internal" gets every build automatically.
 
-## Notifications (iPhone and Android)
+## Notifications (iPhone, Android and the Mac app)
 
 Settings → Notifications, per server. The daemon sends through its relay; the
 app only registers the phone (`/api/push`, `src/push/`).
@@ -119,6 +119,8 @@ app only registers the phone (`/api/push`, `src/push/`).
 - `PushSupport` (`ios/App/App/PushSupport.swift`, `PushSupportPlugin.java`)
   reports what the build supports and keeps back the banner of the session on
   screen.
+- **Mac app** uses the same page code over its bridge (`src/push/macNative.ts`);
+  signing is described in [`macos/README.md`](../macos/README.md#push-notifications).
 
 ## Server requirements
 
