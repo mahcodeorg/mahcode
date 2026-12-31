@@ -5,7 +5,9 @@ use std::rc::Rc;
 use rune::{Align, El, ScrollSpec, Tx, col, row, text};
 
 use super::super::kit::{self, Theme, Tone, space};
-use super::super::{State, chat, composer, composer_attachments, frame, permission_picker};
+use super::super::{
+    State, chat, composer, composer_attach, composer_attachments, frame, permission_picker,
+};
 use crate::model::create::Target;
 use crate::model::model_label;
 use crate::model::permissions::DEFAULT_PERMISSION_MODE;
@@ -71,7 +73,7 @@ fn message_box(s: &State, key: &str, theme: &Theme) -> El {
     let (name, effort) = model_label::label(model.as_deref(), &s.models);
     let choose = (!s.choices.is_empty() && !offline && !creating).then_some(State::open_picker);
     let leading = vec![
-        composer_attachments::attach_button(theme, s.can_attach()),
+        composer_attach::button(s, theme, s.can_attach()),
         kit::model_label(theme, model.as_deref(), &name, effort, choose).shrink(),
         permission_picker::button(
             theme,

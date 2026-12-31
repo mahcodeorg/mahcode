@@ -8,10 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rune::{
-    Color, El, FileDialogOptions, Image, ImageCache, ImageLimits, SurfaceFit, Tx, col, el, row,
-    text,
-};
+use rune::{Color, El, Image, ImageCache, ImageLimits, SurfaceFit, col, el, row, text};
 
 use super::State;
 use super::kit::{self, Theme, icons, radius, size, space};
@@ -428,27 +425,4 @@ pub fn drop_overlay(theme: &Theme) -> El {
                 .font(theme.text(size::BODY, 500.0))
                 .color(theme.accent),
         )
-}
-
-/// `+` button at the left of the composer toolbar; opens a multi-file picker that delivers
-/// [`rune::FileHandle`]s so it works on desktop and Android SAF (`content://` URIs).
-pub fn attach_button(theme: &Theme, enabled: bool) -> El {
-    kit::icon_button(
-        theme,
-        "attach",
-        &icons::PLUS,
-        "Attach files",
-        |_: &mut State, tx: &mut Tx| {
-            let options = FileDialogOptions {
-                title: "Attach files".into(),
-                ..Default::default()
-            };
-            tx.pick_files(options, |s: &mut State, res, _| match res {
-                Ok(Some(handles)) => s.attach_handles(&handles),
-                Ok(None) => {}
-                Err(err) => s.record_attachment_error(format!("Could not open files: {err}")),
-            });
-        },
-    )
-    .disabled(!enabled)
 }

@@ -4,7 +4,8 @@ use rune::{El, col, row};
 
 use super::kit::{self, icons, space};
 use super::{
-    State, Theme, branch_picker, chat, composer_attachments, composer_menu, permission_picker,
+    State, Theme, branch_picker, chat, composer_attach, composer_attachments, composer_menu,
+    permission_picker,
 };
 use crate::model::model_label;
 use crate::model::overview::types::Session;
@@ -159,7 +160,7 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
         (!s.choices.is_empty() && !target.private && !compacting && !summarizing && !locked)
             .then_some(State::open_picker);
     let mut leading = vec![
-        composer_attachments::attach_button(theme, !target.private && !locked),
+        composer_attach::button(s, theme, !target.private && !locked),
         kit::model_label(theme, target.selected_model, &name, effort, choose).shrink(),
     ];
     if !target.personal
