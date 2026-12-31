@@ -108,6 +108,9 @@ impl State {
                 self.set_preview_session(&session_id);
             }
         }
+        if opened || was_managed {
+            self.count_session_in_front();
+        }
         // A private chat is never asked for.
         if private {
             self.watch();
@@ -243,6 +246,7 @@ impl State {
             self.load_processes(session_id);
         }
         self.watch();
+        self.count_session_in_front();
         self.sync_layout_workspace();
     }
 
@@ -380,6 +384,7 @@ impl State {
         self.diff_ui.clear();
         self.rail.reset();
         self.watch();
+        self.count_session_in_front();
         self.sync_layout_workspace();
     }
 

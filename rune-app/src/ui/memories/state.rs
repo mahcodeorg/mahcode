@@ -55,6 +55,7 @@ impl State {
         self.active_page = ActivePage::Chat;
         self.memories.open_dropdown = None;
         self.memories.model_picker.open = false;
+        self.count_session_in_front();
         self.mark_read_if_unread();
     }
 

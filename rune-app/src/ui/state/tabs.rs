@@ -549,6 +549,7 @@ impl State {
                 self.load_processes(sid);
             }
             self.watch();
+            self.count_session_in_front();
             self.mark_read_if_unread();
         }
     }

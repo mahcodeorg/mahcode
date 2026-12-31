@@ -193,7 +193,8 @@ impl State {
             self.picker.open = false;
             self.permission_picker.open = false;
             self.composer_more = None;
-        self.session_card.close_overlays();
+            self.session_card.close_overlays();
+            self.count_session_in_front();
             self.mark_read_if_unread();
         }
     }

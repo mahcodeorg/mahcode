@@ -78,3 +78,28 @@ fn background_subagent_shows_in_phone_bar_card_and_pill() {
         "collapsed pill should include the working spinner (children={children})"
     );
 }
+
+#[test]
+fn collapsed_card_switch_to_loaded_chat_counts_running_subagent() {
+    let mut h = Harness::new("card-collapsed-switch", WIDE);
+    setup_bg_subagent(&mut h);
+    h.open("plain");
+    h.open("work");
+    h.click("session-card-collapse");
+
+    // Switch back to `plain` (already loaded in `chats`, no network reply needed).
+    h.rt.update(|s, _| s.open_managed("plain"));
+    h.settle();
+
+    let all = h.rt.elements();
+    let toggle = all
+        .iter()
+        .find(|e| e.key.as_deref() == Some("overview-toggle"))
+        .unwrap();
+    let prefix = format!("{}/", toggle.path);
+    let children = all.iter().filter(|e| e.path.starts_with(&prefix)).count();
+    assert!(
+        children >= 3,
+        "collapsed pill should show working spinner when switching to an already-loaded chat (children={children})"
+    );
+}

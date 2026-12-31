@@ -223,6 +223,13 @@ pub fn opener(
 }
 
 impl State {
+    /// Counts the subagents (and edits when a card is open) of whichever session is in front.
+    pub(in crate::ui) fn count_session_in_front(&mut self) {
+        if let Some(id) = session_in_front(self).map(str::to_owned) {
+            self.session_card_counted(&id);
+        }
+    }
+
     /// Counts the edits and subagents of the session in front; a bot's own chat has its panel.
     pub(in crate::ui) fn session_card_counted(&mut self, session_id: &str) {
         if self.chat_id().as_deref() != Some(session_id)
