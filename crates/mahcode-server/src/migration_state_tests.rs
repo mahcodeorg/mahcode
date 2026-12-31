@@ -144,7 +144,7 @@ async fn get_session_and_status_snapshot_expose_active_migration() {
     let session_id = session.id;
     state.db.insert_session(&session).expect("session");
 
-    let app = build_unprotected_router(state.clone(), false);
+    let app = build_unprotected_router(state.clone());
 
     // Before migration: `migration` is null on both endpoints.
     let res = app

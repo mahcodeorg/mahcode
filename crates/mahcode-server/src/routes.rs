@@ -39,7 +39,7 @@ use crate::ws::ws_handler;
 use crate::antigravity_quota::QuotaSnapshot;
 use crate::{
     Database, MessageRecord, ProjectRecord, SessionRecord, TranscriptEntry,
-    TranscriptManager, assets::static_handler, permissions::PermissionCoordinator,
+    TranscriptManager, landing::landing_handler, permissions::PermissionCoordinator,
 };
 use mahcode_agent::{CancellationToken, ChildControlRegistry, SkillRegistry, SteerInput};
 use mahcode_core::{EventBus, Session, SessionId, SessionStatus};
@@ -219,11 +219,7 @@ pub struct ActiveSteerSession {
 /// Build the Axum HTTP application router from shared [`AppState`].
 ///
 /// All REST endpoints live under `/api`; every other request falls back to
-/// [`static_handler`], which serves embedded Web UI assets with SPA fallback
-/// (or the built-in status page when no bundle is embedded). Unknown
-/// `/api/*` paths keep returning `404 Not Found`. With `MAHCODE_WEB_UI=0`
-/// (see [`crate::assets::WEB_UI_ENV`]) the daemon is API-only and every
-/// non-API path answers `404`.
+/// [`landing_handler`]: a static page on `/`, `404 Not Found` elsewhere.
 pub fn build_router(state: AppState) -> Router {
     build_router_with_cors(
         state,
@@ -233,8 +229,8 @@ pub fn build_router(state: AppState) -> Router {
     )
 }
 
-pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router {
-    let router = Router::new()
+pub(crate) fn build_unprotected_router(state: AppState) -> Router {
+    Router::new()
         .route("/api/health", get(health))
         .route(
             "/api/projects",
@@ -328,16 +324,8 @@ pub(crate) fn build_unprotected_router(state: AppState, web_ui: bool) -> Router 
         .route("/api/mcp", post(mcp_handler))
         // In front of every route above; see `privacy::gate`.
         .route_layer(axum::middleware::from_fn_with_state(state.clone(), crate::privacy::gate::gate))
-        // Non-API requests (e.g. the Web UI's client-router paths such as
-        // `/sessions/123`) are served by the static asset handler.
-        ;
-    if web_ui {
-        router.fallback(static_handler).with_state(state)
-    } else {
-        router
-            .fallback(crate::assets::api_only_handler)
-            .with_state(state)
-    }
+        .fallback(landing_handler)
+        .with_state(state)
 }
 
 /// Build the application router with bearer authentication for `/api/v1/*`.
@@ -383,7 +371,7 @@ pub(crate) fn build_router_with_proxies(
         .set_attachments_root(state.transcript_mgr.all_attachments_dir());
     let trusted_proxies = std::sync::Arc::new(trusted_proxies);
     let relay = state.relay.clone();
-    build_unprotected_router(state, crate::assets::web_ui_enabled())
+    build_unprotected_router(state)
         .layer(from_fn_with_state(
             crate::api_auth::ApiAuth::new(token, protect_all_api, allowed_origins)
                 .with_trusted_proxies(std::sync::Arc::clone(&trusted_proxies))

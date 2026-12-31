@@ -4,7 +4,7 @@
 //! - `Referrer-Policy: no-referrer`
 //! - `X-Frame-Options: DENY`
 //! - `Content-Security-Policy: frame-ancestors 'none'` unless the handler
-//!   already set a fuller policy (HTML pages from [`crate::assets`] use
+//!   already set a fuller policy (the page from [`crate::landing`] uses
 //!   [`HTML_CSP`]).
 //! - `Strict-Transport-Security` only when the request reached a trusted
 //!   proxy over HTTPS (see [`crate::client_ip::TrustedProxies`]); the daemon
@@ -24,19 +24,10 @@ use axum::response::Response;
 
 use crate::client_ip::{TrustedProxies, peer_ip};
 
-/// Content-Security-Policy for the embedded Web UI and the status page.
-///
-/// Verified against the Vite bundle: `index.html` loads one module script and
-/// one stylesheet from `./assets/`, has no inline scripts, and uses a
-/// `data:` favicon. React sets inline `style` attributes, hence
-/// `'unsafe-inline'` for styles only. The 3D character viewer needs
-/// `'wasm-unsafe-eval'` (mesh decoder; WebAssembly only, not `eval`) and
-/// `blob:` in `connect-src` (textures unpacked from the downloaded model).
-pub(crate) const HTML_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
-style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; \
-connect-src 'self' blob: https: wss: http://localhost:* http://127.0.0.1:* ws://localhost:* \
-ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'; \
-frame-ancestors 'none'";
+/// Content-Security-Policy of the daemon's one HTML page: its inline style and
+/// nothing else.
+pub(crate) const HTML_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; \
+base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// Baseline policy for non-HTML responses.
 pub(crate) const BASE_CSP: &str = "frame-ancestors 'none'";

@@ -15,8 +15,8 @@
 //!   auto-spawning (`ensure_daemon_running`), and browser opening (`open_browser`)
 //! - [`service`] — `mahcode server …`: the daemon as a launchd / systemd user service
 //! - [`error`] — `CliError`, the crate-wide error type
-//! - [`handlers`] — subcommand handlers (`handle_serve`, `handle_web`,
-//!   `handle_tui`, `handle_run`, `handle_config`) and [`dispatch`]
+//! - [`handlers`] — subcommand handlers (`handle_serve`, `handle_tui`,
+//!  , `handle_run`, `handle_config`) and [`dispatch`]
 
 #[cfg(all(unix, feature = "browser"))]
 pub mod browser_cmd;
@@ -43,7 +43,6 @@ pub use daemon_mgr::{check_daemon_health, ensure_daemon_running, open_browser};
 pub use error::CliError;
 pub use handlers::{
     dispatch, handle_auth, handle_config, handle_mcp, handle_run, handle_serve, handle_tui,
-    handle_web,
 };
 
 /// Crate version, mirrored from `Cargo.toml` at build time.

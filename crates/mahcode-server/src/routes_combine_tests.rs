@@ -104,7 +104,7 @@ async fn create_list_lock_and_cancel_combine() {
     let fx = RouteFixture::new();
     let s1 = fx.add_session(&fx.project_a.id, SessionStatus::Idle);
     let s2 = fx.add_session(&fx.project_a.id, SessionStatus::Idle);
-    let app = crate::routes::build_unprotected_router(fx.state.clone(), false);
+    let app = crate::routes::build_unprotected_router(fx.state.clone());
     // A job needs a utility model; this one is not configured, so the runner pauses.
     fx.state
         .db
@@ -174,7 +174,7 @@ async fn validation_rejects_fewer_than_two_and_cross_project_and_running() {
     let s_a = fx.add_session(&fx.project_a.id, SessionStatus::Idle);
     let s_b = fx.add_session(&fx.project_b.id, SessionStatus::Idle);
     let s_run = fx.add_session(&fx.project_a.id, SessionStatus::Running);
-    let app = crate::routes::build_unprotected_router(fx.state.clone(), false);
+    let app = crate::routes::build_unprotected_router(fx.state.clone());
 
     for (ids, expected) in [
         (vec![s_a.to_string()], StatusCode::BAD_REQUEST),

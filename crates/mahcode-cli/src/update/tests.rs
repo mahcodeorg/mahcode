@@ -58,18 +58,67 @@ mod unix_replace {
         std::fs::read(out).unwrap()
     }
 
-    pub(super) const TARGET: &str = "x86_64-unknown-linux-gnu";
+    pub(super) const TARGET: &str = if cfg!(target_os = "macos") {
+        "aarch64-apple-darwin"
+    } else {
+        "x86_64-unknown-linux-gnu"
+    };
+
+    #[cfg(target_os = "macos")]
+    fn app_asset() -> String {
+        format!("mahcode-app-2.0.0-{TARGET}.zip")
+    }
+
+    /// An ad-hoc signed `mahcode.app` in `dir` whose program is `program`.
+    #[cfg(target_os = "macos")]
+    pub(super) fn bundle(dir: &Path, program: &str, text: &str) -> std::path::PathBuf {
+        let app = dir.join("mahcode.app");
+        script(&app.join("Contents/MacOS").join(program), text);
+        std::fs::write(
+            app.join("Contents/Info.plist"),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+                 <key>CFBundleExecutable</key><string>{program}</string>\
+                 <key>CFBundleIdentifier</key><string>dev.mahcode.test</string></dict></plist>"
+            ),
+        )
+        .unwrap();
+        release::run_tool(
+            "codesign",
+            &["--force".as_ref(), "--sign".as_ref(), "-".as_ref(), app.as_os_str()],
+        )
+        .unwrap();
+        app
+    }
+
+    #[cfg(target_os = "macos")]
+    fn zipped_app(work: &Path) -> Vec<u8> {
+        let app = bundle(&work.join("new"), "mahcode-app", "new-app");
+        let out = work.join(app_asset());
+        release::run_tool(
+            "ditto",
+            &[
+                "-c".as_ref(),
+                "-k".as_ref(),
+                "--keepParent".as_ref(),
+                app.as_os_str(),
+                out.as_os_str(),
+            ],
+        )
+        .unwrap();
+        std::fs::read(out).unwrap()
+    }
 
     pub(super) fn published(work: &Path, with_app: bool) -> Files {
         let mut assets = vec![(
             format!("mahcode-2.0.0-{TARGET}.tar.gz"),
             archive(work, &format!("mahcode-2.0.0-{TARGET}"), "mahcode", "new-daemon"),
         )];
+        #[cfg(not(target_os = "macos"))]
+        let _ = with_app;
+        #[cfg(target_os = "macos")]
         if with_app {
-            assets.push((
-                format!("mahcode-gui-2.0.0-{TARGET}.tar.gz"),
-                archive(work, &format!("mahcode-gui-2.0.0-{TARGET}"), "mahcode-gui", "new-app"),
-            ));
+            assets.push((app_asset(), zipped_app(work)));
         }
         let sums: String = assets
             .iter()
@@ -87,20 +136,26 @@ mod unix_replace {
     pub(super) fn install(home: &Path) -> std::path::PathBuf {
         let exe = home.join(".local/bin/mahcode");
         script(&exe, "old-daemon");
-        let gui = home.join(".local/bin/mahcode-gui");
-        script(&gui, "old-app");
+        exe
+    }
+
+    /// The app as releases up to 1.12 installed it, with its record.
+    #[cfg(target_os = "macos")]
+    pub(super) fn install_app(home: &Path, version: &str) -> std::path::PathBuf {
+        let app = bundle(&home.join("Applications"), "mahcode", "old-app");
+        let program = app.join("Contents/MacOS/mahcode");
         let record = home.join(".local/share/mahcode/app-install");
         std::fs::create_dir_all(record.parent().unwrap()).unwrap();
         std::fs::write(
             record,
             format!(
-                "path={}\nsha256={}\nversion=1.0.0\n",
-                gui.display(),
-                sha(&std::fs::read(&gui).unwrap())
+                "path={}\nsha256={}\nversion={version}\n",
+                program.display(),
+                sha(&std::fs::read(&program).unwrap())
             ),
         )
         .unwrap();
-        exe
+        app
     }
 
     pub(super) async fn run(home: &Path, files: &Files) -> Result<(), CliError> {
@@ -123,51 +178,58 @@ mod unix_replace {
 }
 
 #[cfg(unix)]
-use unix_replace::{Files, TARGET, archive, install, published, read, run, script, sha};
+use unix_replace::{TARGET, install, published, read, run};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use unix_replace::script;
+#[cfg(target_os = "macos")]
+use unix_replace::install_app;
 
 #[cfg(unix)]
 #[tokio::test]
-async fn replaces_daemon_and_app_together_and_cleans_up() {
+async fn replaces_the_daemon_and_cleans_up() {
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("home");
     let exe = install(&home);
-    let files = published(&work.path().join("assets"), true);
-
-    run(&home, &files).await.unwrap();
-
-    let gui = home.join(".local/bin/mahcode-gui");
-    assert!(read(&exe).contains("new-daemon"));
-    assert!(read(&gui).contains("new-app"));
-    assert_eq!(app::installed(&home).unwrap().unwrap().version, "2.0.0");
-    let left = std::fs::read_dir(home.join(".local/bin")).unwrap().count();
-    assert_eq!(left, 2, "no staging files are left");
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn a_release_without_an_app_keeps_the_installed_one() {
-    let work = tempfile::tempdir().unwrap();
-    let home = work.path().join("home");
-    let exe = install(&home);
-    run(&home, &published(&work.path().join("assets"), false))
+    run(&home, &published(&work.path().join("assets"), true))
         .await
         .unwrap();
     assert!(read(&exe).contains("new-daemon"));
-    assert!(read(&home.join(".local/bin/mahcode-gui")).contains("old-app"));
+    let left = std::fs::read_dir(home.join(".local/bin")).unwrap().count();
+    assert_eq!(left, 1, "no staging files are left");
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn replaces_the_app_and_records_its_new_program() {
+    let work = tempfile::tempdir().unwrap();
+    let home = work.path().join("home");
+    let exe = install(&home);
+    let app_dir = install_app(&home, "1.0.0");
+
+    run(&home, &published(&work.path().join("assets"), true))
+        .await
+        .unwrap();
+
+    assert!(read(&exe).contains("new-daemon"));
+    let ours = app::installed(&home).unwrap().unwrap();
+    assert_eq!(ours.executable, app_dir.join("Contents/MacOS/mahcode-app"));
+    assert_eq!(ours.version, "2.0.0");
+    assert!(read(&ours.executable).contains("new-app"));
+}
+
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn an_app_that_was_replaced_by_hand_is_not_ours() {
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("home");
     install(&home);
-    script(&home.join(".local/bin/mahcode-gui"), "built-from-source");
+    let program = install_app(&home, "1.0.0").join("Contents/MacOS/mahcode");
+    script(&program, "built-from-source");
     assert_eq!(app::installed(&home).unwrap(), None);
     run(&home, &published(&work.path().join("assets"), true))
         .await
         .unwrap();
-    assert!(read(&home.join(".local/bin/mahcode-gui")).contains("built-from-source"));
+    assert!(read(&program).contains("built-from-source"));
 }
 
 #[cfg(unix)]
@@ -177,22 +239,23 @@ async fn a_bad_checksum_changes_nothing() {
     let home = work.path().join("home");
     let exe = install(&home);
     let mut files = published(&work.path().join("assets"), true);
-    let url = asset_url("v2.0.0", &format!("mahcode-gui-2.0.0-{TARGET}.tar.gz"));
+    let url = asset_url("v2.0.0", &format!("mahcode-2.0.0-{TARGET}.tar.gz"));
     files.0.insert(url, b"tampered".to_vec());
 
     let error = run(&home, &files).await.unwrap_err();
 
     assert!(error.to_string().contains("checksum mismatch"), "{error}");
     assert!(read(&exe).contains("old-daemon"));
-    assert_eq!(std::fs::read_dir(home.join(".local/bin")).unwrap().count(), 2);
+    assert_eq!(std::fs::read_dir(home.join(".local/bin")).unwrap().count(), 1);
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 #[tokio::test]
-async fn the_hand_attached_dmg_is_never_picked() {
+async fn a_release_without_an_app_keeps_the_installed_one_and_ignores_a_dmg() {
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("home");
     let exe = install(&home);
+    let program = install_app(&home, "1.0.0").join("Contents/MacOS/mahcode");
     let mut files = published(&work.path().join("assets"), false);
     // Attached to the release by hand: not listed in SHA256SUMS.
     files
@@ -200,7 +263,7 @@ async fn the_hand_attached_dmg_is_never_picked() {
         .insert(asset_url("v2.0.0", "mahcode-2.0.0-arm64.dmg"), b"dmg".to_vec());
     run(&home, &files).await.unwrap();
     assert!(read(&exe).contains("new-daemon"));
-    assert!(read(&home.join(".local/bin/mahcode-gui")).contains("old-app"));
+    assert!(read(&program).contains("old-app"));
 }
 
 #[test]
@@ -212,11 +275,11 @@ fn an_app_from_the_dmg_is_reported_not_replaced() {
     std::fs::create_dir_all(&bundle).unwrap();
     assert_eq!(app::unmanaged(&places, None), Some(bundle.clone()));
     let ours = InstalledApp {
-        executable: bundle.join("Contents/MacOS/mahcode"),
+        executable: bundle.join("Contents/MacOS/mahcode-app"),
         version: "1.0.0".into(),
     };
     assert_eq!(app::unmanaged(&places, Some(&ours)), None);
-    let notice = app::unmanaged_notice(&bundle, true);
+    let notice = app::unmanaged_notice(&bundle);
     assert!(notice.contains("DMG") && notice.contains("TestFlight"), "{notice}");
 }
 
@@ -273,17 +336,13 @@ fn only_a_service_running_this_binary_is_restarted() {
     assert_eq!((running.port, running.pid), (5050, Some(42)));
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn stage_never_downgrades_newer_installed_app() {
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("home");
     let exe = install(&home);
-    // Mark the installed app as newer than release v2.0.0.
-    let newer_app = InstalledApp {
-        executable: home.join(".local/bin/mahcode-gui"),
-        version: "3.0.0".into(),
-    };
+    install_app(&home, "3.0.0");
     let files = published(&work.path().join("assets"), true);
     let plan = Plan {
         current: "1.0.0",
@@ -292,19 +351,21 @@ async fn stage_never_downgrades_newer_installed_app() {
         target: TARGET,
     };
     let release = Release { tag: "v2.0.0".into() };
-    let staged = stage(&files, &plan, &release, Some(&newer_app))
+    let newer_app = app::installed(&home).unwrap();
+    let staged = stage(&files, &plan, &release, newer_app.as_ref())
         .await
         .unwrap();
     assert!(staged.binary.is_some(), "older daemon should still stage");
     assert!(staged.app.is_none(), "newer app must not be downgraded");
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn apply_rolls_back_daemon_when_app_replace_fails() {
     let work = tempfile::tempdir().unwrap();
     let home = work.path().join("home");
     let exe = install(&home);
+    install_app(&home, "1.0.0");
     let files = published(&work.path().join("assets"), true);
     let plan = Plan {
         current: "1.0.0",
@@ -314,13 +375,12 @@ async fn apply_rolls_back_daemon_when_app_replace_fails() {
     };
     let release = Release { tag: "v2.0.0".into() };
     let installed_app = app::installed(&home).unwrap();
-    let mut staged = stage(&files, &plan, &release, installed_app.as_ref())
+    let staged = stage(&files, &plan, &release, installed_app.as_ref())
         .await
         .unwrap();
 
     // Remove the staged app source to force app::replace() to fail.
-    let app_dir = staged.dir.join(format!("mahcode-gui-2.0.0-{TARGET}"));
-    std::fs::remove_dir_all(&app_dir).unwrap();
+    std::fs::remove_dir_all(staged.dir.join("app")).unwrap();
     assert!(staged.app.is_some());
 
     let err = apply(&staged, &plan, &release).unwrap_err();
@@ -334,65 +394,6 @@ async fn apply_rolls_back_daemon_when_app_replace_fails() {
         "1.0.0",
         "app-install record must not advance on failure"
     );
-    // Keep staged alive until after assertions.
-    let _ = staged.binary.take();
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn linux_update_sets_executable_mode_and_refreshes_icon() {
-    let work = tempfile::tempdir().unwrap();
-    let home = work.path().join("home");
-    let exe = install(&home);
-    let assets_dir = work.path().join("assets");
-    let daemon_tar = archive(
-        &assets_dir,
-        &format!("mahcode-2.0.0-{TARGET}"),
-        "mahcode",
-        "new-daemon",
-    );
-    // Build GUI tarball with mahcode-gui (non-executable inside staging checked after copy)
-    // and mahcode.png icon.
-    let gui_dir_name = format!("mahcode-gui-2.0.0-{TARGET}");
-    let gui_dir = assets_dir.join(&gui_dir_name);
-    script(&gui_dir.join("mahcode-gui"), "new-app");
-    std::fs::write(gui_dir.join("mahcode.png"), b"PNG-ICON-V2").unwrap();
-    let gui_tar_path = assets_dir.join(format!("{gui_dir_name}.tar.gz"));
-    release::run_tool(
-        "tar",
-        &[
-            "-czf".as_ref(),
-            gui_tar_path.as_os_str(),
-            "-C".as_ref(),
-            assets_dir.as_os_str(),
-            gui_dir_name.as_ref(),
-        ],
-    )
-    .unwrap();
-    let gui_tar = std::fs::read(&gui_tar_path).unwrap();
-
-    let daemon_name = format!("mahcode-2.0.0-{TARGET}.tar.gz");
-    let gui_name = format!("{gui_dir_name}.tar.gz");
-    let sums = format!(
-        "{}  {daemon_name}\n{}  {gui_name}\n",
-        sha(&daemon_tar),
-        sha(&gui_tar)
-    );
-    let mut map = HashMap::new();
-    map.insert(asset_url("v2.0.0", &daemon_name), daemon_tar);
-    map.insert(asset_url("v2.0.0", &gui_name), gui_tar);
-    map.insert(asset_url("v2.0.0", "SHA256SUMS"), sums.into_bytes());
-    let files = Files(map);
-
-    run(&home, &files).await.unwrap();
-
-    let gui = home.join(".local/bin/mahcode-gui");
-    let mode = std::fs::metadata(&gui).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o755, "updated mahcode-gui must be executable (0755)");
-
-    let icon_dst = home.join(".local/share/icons/hicolor/256x256/apps/mahcode.png");
-    assert_eq!(std::fs::read(&icon_dst).unwrap(), b"PNG-ICON-V2");
-    assert!(read(&exe).contains("new-daemon"));
 }
 
 struct FlakyStatusManager {

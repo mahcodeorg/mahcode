@@ -61,15 +61,6 @@ pub enum Commands {
         #[arg(long, value_name = "UID:GID")]
         run_as: Option<String>,
     },
-    /// Launch the embedded Web UI.
-    Web {
-        /// TCP port to bind (overrides config).
-        #[arg(long)]
-        port: Option<u16>,
-        /// Do not automatically open a browser.
-        #[arg(long)]
-        no_open: bool,
-    },
     /// Launch the terminal TUI client.
     Tui {
         /// Session to attach to on startup.
