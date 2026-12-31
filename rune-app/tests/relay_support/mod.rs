@@ -326,7 +326,13 @@ fn serve_conn(
                 if matches!(
                     e.kind(),
                     std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) => {}
+                ) =>
+            {
+                // The read holds the lock for its whole timeout. Without a pause this thread takes
+                // the lock again at once, and a `PeerHandle::send` from another thread may wait
+                // until the app's next ping (25 s).
+                std::thread::sleep(Duration::from_millis(1));
+            }
             Err(_) => return,
         }
     }

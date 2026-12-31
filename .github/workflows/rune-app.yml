@@ -127,7 +127,7 @@ jobs:
 
       - name: rune-cli of the pinned revision
         run: |
-          rev="$(sed -nE 's/^rune = \{.*rev = "([0-9a-f]{40})".*/\1/p' rune-app/Cargo.toml)"
+          rev="$(sed -nE 's/^rune = \{.*rev = "([0-9a-f]{40})".*/\1/p' rune-app/Cargo.toml | head -n 1)"
           cargo install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
 
       - name: macOS app (ad-hoc signed)
