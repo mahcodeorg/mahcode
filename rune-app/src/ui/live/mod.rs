@@ -138,6 +138,7 @@ impl State {
         if !back {
             return;
         }
+        self.session_card.asked_automations.clear();
         self.telemetry_reconnected();
         // Events were missed: read again what they would have said.
         self.ask(Request::Bots);

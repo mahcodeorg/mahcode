@@ -7,6 +7,7 @@ mod dialog;
 mod info;
 mod lists;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use rune::{El, row, text};
@@ -50,6 +51,8 @@ pub struct SessionCard {
     /// Cards on screen: edits are counted only while there is one.
     cards: usize,
     pub file: Option<FileDialog>,
+    /// Automation ids that were missing from a loaded list and already refreshed once this connection.
+    pub asked_automations: HashSet<String>,
 }
 
 impl SessionCard {
@@ -258,8 +261,24 @@ impl State {
             .store
             .session(session_id)
             .and_then(|x| x.automation_id.as_deref());
-        if run_of.is_some_and(|id| self.automations.find(id).is_none()) {
-            crate::ui::automations::actions::refresh(self);
+        if let Some(id) = run_of
+            && self.automations.find(id).is_none()
+        {
+            let loaded = matches!(
+                self.automations.status,
+                crate::ui::automations::LoadStatus::Ready
+            );
+            let ask = if loaded {
+                self.session_card.asked_automations.insert(id.to_owned())
+            } else {
+                !matches!(
+                    self.automations.status,
+                    crate::ui::automations::LoadStatus::Loading
+                )
+            };
+            if ask {
+                crate::ui::automations::actions::refresh(self);
+            }
         }
     }
 

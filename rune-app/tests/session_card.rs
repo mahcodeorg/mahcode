@@ -480,3 +480,5 @@ mod reconnect;
 mod subagents;
 #[path = "session_card/overlays.rs"]
 mod overlays;
+#[path = "session_card/automations_once.rs"]
+mod automations_once;
