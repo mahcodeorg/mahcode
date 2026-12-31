@@ -1,5 +1,7 @@
 //! `/v1/push`: what reaches APNs and FCM, and what a machine may not do.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::http::Version;
@@ -8,6 +10,7 @@ use serde_json::{Value, json};
 use super::super::push_limits::{MAX_SENDS_PER_MINUTE, MAX_TOKENS_PER_DAY, PushLimiter};
 use super::PushGateway;
 use crate::push::test_support::*;
+use crate::relay::push_fcm::{FcmClient, FcmConfig};
 
 const APPS: &str = "dev.mahcode.app";
 const SESSION: &str = "11111111-2222-3333-4444-555555555555";
@@ -110,8 +113,8 @@ async fn fcm_message_follows_the_contract() {
 
 async fn apns_outcome(production: (u16, &str), sandbox: (u16, &str)) -> (Value, usize, usize) {
     let body = |reason: &str| json!({ "reason": reason });
-    let prod = fake(always(production.0, body(production.1))).await;
-    let sand = fake(always(sandbox.0, body(sandbox.1))).await;
+    let prod = fake_http2(always(production.0, body(production.1))).await;
+    let sand = fake_http2(always(sandbox.0, body(sandbox.1))).await;
     let relay = relay(PushGateway::new(
         Some(apns_client(&prod, &sand)),
         None,
@@ -187,7 +190,7 @@ async fn only_unregistered_condemns_an_fcm_token() {
 
 #[tokio::test]
 async fn what_a_machine_may_not_send() {
-    let apns = fake(always(200, Value::Null)).await;
+    let apns = fake_http2(always(200, Value::Null)).await;
     let relay = relay(PushGateway::new(
         Some(apns_client(&apns, &apns)),
         None,
@@ -301,4 +304,71 @@ fn a_machine_can_reach_only_a_few_tokens_a_day() {
     assert!(limiter.admit("other", &["one more".into()], later).is_ok());
     let next_day = start + Duration::from_secs(25 * 3600);
     assert!(limiter.admit("m", &["one more".into()], next_day).is_ok());
+}
+
+#[tokio::test]
+async fn only_a_test_is_about_no_session() {
+    let fcm = fake_fcm(200, json!({})).await;
+    let relay = relay(PushGateway::new(None, Some(fcm_client(&fcm)), APPS)).await;
+    let about = |kind: &str| {
+        json!({
+            "kind": kind, "session_id": "",
+            "devices": [device("fcm", FCM_TOKEN, "production")],
+        })
+    };
+    assert_eq!(post(&relay, &about("turn_finished")).await.0, 400);
+    assert_eq!(post(&relay, &about("test")).await.0, 200);
+    let message = &fcm.requests()[1].json()["message"];
+    assert_eq!(message["data"]["session_id"], json!(""));
+    assert_eq!(message["android"]["notification"]["tag"], json!("test"));
+}
+
+#[tokio::test]
+async fn a_device_id_is_an_id_and_a_title_has_no_control_characters() {
+    let fcm = fake_fcm(200, json!({})).await;
+    let relay = relay(PushGateway::new(None, Some(fcm_client(&fcm)), APPS)).await;
+    let mut forged = device("fcm", FCM_TOKEN, "production");
+    forged["id"] = json!("d1\nforged log line");
+    assert_eq!(post(&relay, &request(vec![forged])).await.0, 400);
+
+    let mut titled = device("fcm", FCM_TOKEN, "production");
+    titled["title"] = json!("a\r\nb\u{1b}[2J");
+    assert_eq!(post(&relay, &request(vec![titled])).await.0, 200);
+    let message = &fcm.requests()[1].json()["message"];
+    assert_eq!(message["notification"]["title"], json!("ab[2J"));
+}
+
+#[tokio::test]
+async fn a_hanging_token_endpoint_is_waited_for_once() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            counted.fetch_add(1, Ordering::SeqCst);
+            held.push(socket);
+        }
+    });
+    let config = FcmConfig {
+        project_id: "test-project".into(),
+        client_email: "push@test-project.invalid".into(),
+        private_key: rsa_key_pem(),
+        token_uri: format!("{url}/token"),
+        base_url: url,
+    };
+    let fcm = FcmClient::with_timeout(config, Duration::from_millis(300)).unwrap();
+    let relay = relay(PushGateway::new(None, Some(Arc::new(fcm)), APPS)).await;
+    let devices = vec![device("fcm", FCM_TOKEN, "production"); 16];
+    let started = Instant::now();
+    let (_, reply) = post(&relay, &request(devices)).await;
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let results = reply["results"].as_array().unwrap();
+    assert!(
+        results
+            .iter()
+            .all(|r| r["reason"] == json!("oauth_unreachable"))
+    );
 }

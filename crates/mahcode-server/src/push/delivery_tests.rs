@@ -9,12 +9,12 @@ use crate::relay::push::PushGateway;
 
 #[tokio::test]
 async fn the_title_is_per_device_and_a_working_environment_is_stored() {
-    let bad = fake(always(
+    let bad = fake_http2(always(
         400,
         serde_json::json!({ "reason": "BadDeviceToken" }),
     ))
     .await;
-    let good = fake(always(200, serde_json::Value::Null)).await;
+    let good = fake_http2(always(200, serde_json::Value::Null)).await;
     let gateway = PushGateway::new(Some(apns_client(&bad, &good)), None, "dev.mahcode.app");
     let relay = relay(gateway).await;
     let harness = harness();
@@ -54,7 +54,7 @@ async fn the_title_is_per_device_and_a_working_environment_is_stored() {
             .unwrap();
     }
     let devices = harness.state.db.push_devices().unwrap();
-    let results = deliver(&harness.state, PushKind::TurnFailed, id, &devices)
+    let results = deliver(&harness.state, PushKind::TurnFailed, Some(id), &devices)
         .await
         .unwrap();
     assert!(results.iter().all(|r| r.status == PushStatus::Sent));
@@ -77,5 +77,51 @@ async fn the_title_is_per_device_and_a_working_environment_is_stored() {
         stored
             .iter()
             .all(|d| d.environment == PushEnvironment::Sandbox)
+    );
+}
+
+#[tokio::test]
+async fn a_title_stays_plain_when_privacy_cannot_be_read() {
+    let apns = fake_http2(always(200, serde_json::Value::Null)).await;
+    let gateway = PushGateway::new(Some(apns_client(&apns, &apns)), None, "dev.mahcode.app");
+    let relay = relay(gateway).await;
+    let harness = harness();
+    relay.connect(&harness.state, harness.dir.path());
+    let id = SessionId::new();
+    let now = chrono::Utc::now();
+    let db = &harness.state.db;
+    db.insert_session(&Session {
+        id,
+        project_id: PROJECT.into(),
+        parent_session_id: None,
+        agent: "Code".into(),
+        title: Some("Secret plan".into()),
+        status: SessionStatus::Idle,
+        messages: Vec::new(),
+        created_at: now,
+        updated_at: now,
+    })
+    .unwrap();
+    db.register_push_device(PushRegistration {
+        platform: PushPlatform::Apns,
+        token: APNS_TOKEN,
+        app_id: "dev.mahcode.app",
+        environment: PushEnvironment::Production,
+        device_name: None,
+        include_title: Some(true),
+        kinds: None,
+        relay_device_id: None,
+    })
+    .unwrap();
+    db.lock()
+        .execute_batch("ALTER TABLE bot_privacy RENAME TO bot_privacy_gone")
+        .unwrap();
+    let devices = db.push_devices().unwrap();
+    deliver(&harness.state, PushKind::TurnFinished, Some(id), &devices)
+        .await
+        .unwrap();
+    assert_eq!(
+        apns.requests()[0].json()["aps"]["alert"]["title"],
+        "mahcode"
     );
 }

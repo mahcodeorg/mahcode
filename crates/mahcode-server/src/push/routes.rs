@@ -5,13 +5,11 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Extension, Json, Router};
-use mahcode_core::SessionId;
 use serde::Deserialize;
 use serde_json::json;
-use uuid::Uuid;
 
 use super::db::{DeviceKind, PushDeviceView, PushRegistration};
-use super::delivery::{availability, deliver};
+use super::delivery::{availability, deliver, machine_id};
 use crate::AppState;
 use crate::push_types::{
     PushEnvironment, PushKind, PushPlatform, PushStatus, valid_app_id, valid_token,
@@ -55,6 +53,7 @@ async fn overview(State(state): State<AppState>) -> Response {
     Json(json!({
         "available": availability.reason().is_none(),
         "reason": availability.reason(),
+        "machine_id": machine_id(&state.relay),
         "devices": devices,
     }))
     .into_response()
@@ -151,9 +150,8 @@ async fn test(State(state): State<AppState>, Path(id): Path<String>) -> Response
         Ok(None) => return not_found(),
         Err(cause) => return internal(cause),
     };
-    // No such session, so a tap just opens the app.
-    let nowhere = SessionId(Uuid::nil());
-    let outcome = deliver(&state, PushKind::TurnFinished, nowhere, &[device]).await;
+    // About no session, so a tap just opens the app.
+    let outcome = deliver(&state, PushKind::Test, None, &[device]).await;
     let (status, reason) = match outcome {
         Ok(results) => match results.into_iter().next() {
             Some(result) => (result.status, result.reason),

@@ -20,9 +20,9 @@ use super::push_apns::{ApnsClient, ApnsConfig};
 use super::push_fcm::{FcmClient, FcmConfig};
 use super::tunnel::authenticate_machine;
 use crate::push_types::{
-    MAX_DEVICES_PER_REQUEST, MAX_TITLE_CHARS, PushKind, PushPlatform, PushStatus,
+    MAX_DEVICES_PER_REQUEST, MAX_TITLE_CHARS, PLAIN_TITLE, PushKind, PushPlatform, PushStatus,
     RelayPushCapabilities, RelayPushDevice, RelayPushRequest, RelayPushResponse, RelayPushResult,
-    valid_app_id, valid_session_id, valid_token,
+    valid_app_id, valid_device_id, valid_session_id, valid_token,
 };
 use crate::relay_proto::ids::sha256_hex;
 
@@ -36,6 +36,16 @@ pub struct Notice<'a> {
     pub session_id: &'a str,
     /// The authenticated machine, never taken from the request body.
     pub machine_id: &'a str,
+}
+
+impl Notice<'_> {
+    /// Newer news of the same kind about a session replaces the older one.
+    pub(super) fn collapse_id(&self) -> String {
+        match self.session_id {
+            "" => self.kind.as_str().to_string(),
+            session => format!("{session}-{}", self.kind.as_str()),
+        }
+    }
 }
 
 /// The configured push services.
@@ -165,6 +175,16 @@ pub(super) fn safe_reason(raw: Option<&str>) -> String {
     }
 }
 
+/// A daemon's title without control characters.
+fn clean_title(raw: &str) -> String {
+    let clean: String = raw.chars().filter(|c| !c.is_control()).collect();
+    if clean.trim().is_empty() {
+        PLAIN_TITLE.to_string()
+    } else {
+        clean
+    }
+}
+
 fn admit_machine(
     state: &RelayState,
     peer: SocketAddr,
@@ -217,14 +237,26 @@ pub async fn push_handler(
     if count == 0 || count > MAX_DEVICES_PER_REQUEST {
         return error(StatusCode::BAD_REQUEST, "invalid_device_count");
     }
-    let well_formed = valid_session_id(&request.session_id)
-        && request
-            .devices
-            .iter()
-            .all(|device| device.id.len() <= 64 && device.title.chars().count() <= MAX_TITLE_CHARS);
+    // Only a test is about no session.
+    let session_ok = match request.session_id.as_str() {
+        "" => request.kind == PushKind::Test,
+        id => valid_session_id(id),
+    };
+    let well_formed = session_ok
+        && request.devices.iter().all(|device| {
+            valid_device_id(&device.id) && device.title.chars().count() <= MAX_TITLE_CHARS
+        });
     if !well_formed {
-        return error(StatusCode::BAD_REQUEST, "field_too_long");
+        return error(StatusCode::BAD_REQUEST, "invalid_field");
     }
+    let devices: Vec<RelayPushDevice> = request
+        .devices
+        .iter()
+        .map(|device| RelayPushDevice {
+            title: clean_title(&device.title),
+            ..device.clone()
+        })
+        .collect();
     let tokens: Vec<String> = request
         .devices
         .iter()
@@ -247,8 +279,7 @@ pub async fn push_handler(
         machine_id: &machine_id,
     };
     let results = join_all(
-        request
-            .devices
+        devices
             .iter()
             .map(|device| state.push.deliver(device, &notice)),
     )

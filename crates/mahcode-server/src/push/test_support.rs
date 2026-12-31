@@ -8,10 +8,11 @@ use axum::http::{Request, StatusCode, Version};
 use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio_rustls::rustls::pki_types::CertificateDer;
 
 use crate::AppState;
 use crate::relay::push::PushGateway;
-use crate::relay::push_apns::{ApnsClient, ApnsConfig, http_builder};
+use crate::relay::push_apns::{ApnsClient, ApnsConfig};
 use crate::relay::push_fcm::{FcmClient, FcmConfig};
 use crate::relay::{RelayConfig, RelayState, serve_relay};
 use crate::relay_client::state::RelayStateFile;
@@ -46,8 +47,8 @@ pub(crate) type Responder = Arc<dyn Fn(&Recorded) -> (u16, Value) + Send + Sync>
 pub(crate) struct Fake {
     pub url: String,
     pub seen: Arc<Mutex<Vec<Recorded>>>,
-    /// PEM of the TLS certificate, when the server speaks TLS.
-    pub certificate: Option<String>,
+    /// The TLS certificate, when the server speaks TLS.
+    pub certificate: Option<CertificateDer<'static>>,
 }
 
 impl Fake {
@@ -156,7 +157,7 @@ pub(crate) async fn fake_http2(responder: Responder) -> Fake {
     Fake {
         url,
         seen,
-        certificate: Some(issued.cert.pem()),
+        certificate: Some(issued.cert.der().clone()),
     }
 }
 
@@ -182,14 +183,11 @@ pub(crate) fn apns_client(production: &Fake, sandbox: &Fake) -> Arc<ApnsClient> 
     let mut config = ApnsConfig::new(ec_key_pem().into_bytes(), "KEYID".into(), "TEAMID".into());
     config.production_url = production.url.clone();
     config.sandbox_url = sandbox.url.clone();
-    let mut http = http_builder();
-    for server in [production, sandbox] {
-        if let Some(pem) = &server.certificate {
-            http =
-                http.add_root_certificate(reqwest::Certificate::from_pem(pem.as_bytes()).unwrap());
-        }
-    }
-    Arc::new(ApnsClient::with_http(config, http.build().unwrap()).unwrap())
+    let roots = [production, sandbox]
+        .iter()
+        .filter_map(|server| server.certificate.clone())
+        .collect();
+    Arc::new(ApnsClient::with_roots(config, roots).unwrap())
 }
 
 /// An FCM client; `server` answers both the OAuth and the send request.

@@ -137,7 +137,7 @@ async fn an_older_relay_is_asked_once() {
 
 #[tokio::test]
 async fn test_push_reaches_the_service_and_a_dead_token_is_dropped() {
-    let apns = fake(always(410, json!({ "reason": "Unregistered" }))).await;
+    let apns = fake_http2(always(410, json!({ "reason": "Unregistered" }))).await;
     let gateway = PushGateway::new(Some(apns_client(&apns, &apns)), None, "dev.mahcode.app");
     let relay = relay(gateway).await;
     let harness = harness();
@@ -158,5 +158,24 @@ async fn test_push_reaches_the_service_and_a_dead_token_is_dropped() {
         result,
         json!({ "status": "invalid_token", "reason": "Unregistered" })
     );
+    // A test is about no session: the app only opens.
+    let sent = &apns.requests()[0];
+    assert_eq!(sent.json()["session_id"], json!(""));
+    assert_eq!(sent.json()["kind"], json!("test"));
+    assert_eq!(sent.header("apns-collapse-id"), "test");
+    assert!(sent.json()["aps"].get("thread-id").is_none());
     assert!(harness.state.db.push_devices().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_overview_names_the_machine_at_the_relay() {
+    let harness = harness();
+    let router = router(&harness);
+    let (_, body) = call(&router, Method::GET, "/api/push", None).await;
+    assert_eq!(body.get("machine_id"), Some(&Value::Null));
+
+    let relay = relay(PushGateway::new(None, None, "dev.mahcode.app")).await;
+    relay.connect(&harness.state, harness.dir.path());
+    let (_, body) = call(&router, Method::GET, "/api/push", None).await;
+    assert_eq!(body["machine_id"], json!(relay.machine_id));
 }

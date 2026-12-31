@@ -154,6 +154,9 @@ tokens, the kind of the event, an opaque session id and a title (`mahcode`, or t
 title when the device asked for it); the relay writes the fixed English sentence itself.
 A relay without keys answers that it cannot send, and daemons then send nothing.
 
+A session that is open only in the terminal UI does not count as being looked at, so it can
+still give a push.
+
 With the Helm chart, put the key files into a Secret of your own (never into values or git)
 and name it:
 

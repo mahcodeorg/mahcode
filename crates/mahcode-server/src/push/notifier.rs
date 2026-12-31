@@ -16,7 +16,9 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use super::db::DeviceKind;
+use super::notice_rules::{Ask, Prompt, ask_kind, outcome, top_session, turn_kind};
 use crate::AppState;
+use crate::bot_compactor::is_compacting;
 use crate::permissions::PermissionPrompt;
 use crate::push_types::PushKind;
 
@@ -32,8 +34,10 @@ const FRESH: chrono::Duration = chrono::Duration::seconds(10);
 pub(crate) struct Timing {
     /// How long an event waits before it is checked and sent.
     pub grace: Duration,
-    /// One push per session in this window, unless a question follows.
+    /// One push per session in this window; a further prompt waits it out.
     pub burst: Duration,
+    /// How long a turn end waits for the compaction that followed it.
+    pub compaction: Duration,
 }
 
 impl Default for Timing {
@@ -41,29 +45,182 @@ impl Default for Timing {
         Self {
             grace: Duration::from_secs(3),
             burst: Duration::from_secs(10),
+            compaction: Duration::from_secs(10 * 60),
         }
     }
 }
 
+/// A turn end that is waiting.
 #[derive(Clone, Copy)]
-enum Cause {
-    TurnEnd,
-    Question,
-    Permission,
-}
-
-#[derive(Clone, Copy)]
-struct Waiting {
-    /// The session the event happened in.
-    origin: SessionId,
-    cause: Cause,
-    observed: DateTime<Utc>,
+struct TurnEnd {
+    /// The session's `status_changed_at`: which turn this is.
+    at: DateTime<Utc>,
+    /// `None` when compaction had begun before it could be read.
+    kind: Option<PushKind>,
+    observed: Instant,
     due: Instant,
 }
 
-/// `(session to open, needs the person)`: a finished turn and a question of
-/// one session wait separately.
-type Key = (SessionId, bool);
+/// The prompts waiting for one session to open.
+struct Asks {
+    list: Vec<Ask>,
+    due: Instant,
+}
+
+enum Observed {
+    TurnEnd(SessionId),
+    Prompt(SessionId, Prompt),
+}
+
+#[derive(Default)]
+struct Notifier {
+    turns: HashMap<SessionId, TurnEnd>,
+    asks: HashMap<SessionId, Asks>,
+    /// Turns already dealt with: compaction announces them a second time.
+    handled: HashMap<SessionId, DateTime<Utc>>,
+    /// When a session got its last push, and whether that one needed the person.
+    recent: HashMap<SessionId, (Instant, bool)>,
+}
+
+impl Notifier {
+    fn next_due(&self) -> Option<Instant> {
+        let turns = self.turns.values().map(|turn| turn.due);
+        turns.chain(self.asks.values().map(|asks| asks.due)).min()
+    }
+
+    fn observe(&mut self, state: &AppState, event: Observed, timing: Timing) {
+        // Without a device there is nothing to find out about a session.
+        if !state.db.has_push_devices().unwrap_or(false) {
+            return;
+        }
+        match event {
+            Observed::TurnEnd(id) => self.turn_ended(state, id, timing),
+            Observed::Prompt(origin, prompt) => self.asked(state, origin, prompt, timing),
+        }
+    }
+
+    fn turn_ended(&mut self, state: &AppState, id: SessionId, timing: Timing) {
+        let Ok(Some(record)) = state.db.get_session(&id) else {
+            return;
+        };
+        let Some(at) = record.status_changed_at else {
+            return;
+        };
+        self.handled.retain(|_, at| Utc::now() - *at <= FRESH);
+        if Utc::now() - at > FRESH || self.handled.get(&id) == Some(&at) {
+            return;
+        }
+        let kind = if is_compacting(&id) {
+            None
+        } else if let Some(kind) = outcome(&record) {
+            Some(kind)
+        } else {
+            self.turns.remove(&id);
+            self.handled.insert(id, at);
+            return;
+        };
+        let now = Instant::now();
+        let entry = TurnEnd {
+            at,
+            kind,
+            observed: now,
+            due: now + timing.grace,
+        };
+        self.turns
+            .entry(id)
+            .and_modify(|old| {
+                if old.at != at {
+                    // The first of a burst sets the time.
+                    *old = TurnEnd {
+                        due: old.due,
+                        ..entry
+                    };
+                }
+            })
+            .or_insert(entry);
+    }
+
+    fn asked(&mut self, state: &AppState, origin: SessionId, prompt: Prompt, timing: Timing) {
+        let target = top_session(state, origin);
+        self.turns.remove(&target);
+        let asks = self.asks.entry(target).or_insert_with(|| Asks {
+            list: Vec::new(),
+            due: Instant::now() + timing.grace,
+        });
+        asks.list
+            .retain(|ask| (ask.origin, ask.prompt) != (origin, prompt));
+        asks.list.push(Ask {
+            origin,
+            prompt,
+            observed: Utc::now(),
+        });
+    }
+
+    /// The pushes that are due now.
+    fn take_due(&mut self, state: &AppState, timing: Timing) -> Vec<(PushKind, SessionId)> {
+        let now = Instant::now();
+        let mut out = Vec::new();
+        self.recent
+            .retain(|_, (at, _)| now.duration_since(*at) < timing.burst);
+        // Prompts first, so a finished turn never takes their place.
+        let due: Vec<SessionId> = self
+            .asks
+            .iter()
+            .filter(|(_, asks)| asks.due <= now)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in due {
+            if let Some((sent, true)) = self.recent.get(&id) {
+                // Not lost: looked at again when the burst is over.
+                if let Some(asks) = self.asks.get_mut(&id) {
+                    asks.due = *sent + timing.burst;
+                }
+                continue;
+            }
+            let Some(asks) = self.asks.remove(&id) else {
+                continue;
+            };
+            let kind = asks
+                .list
+                .iter()
+                .rev()
+                .find_map(|ask| ask_kind(state, id, ask));
+            if let Some(kind) = kind {
+                self.recent.insert(id, (now, true));
+                out.push((kind, id));
+            }
+        }
+        let due: Vec<SessionId> = self
+            .turns
+            .iter()
+            .filter(|(_, turn)| turn.due <= now)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in due {
+            let Some(turn) = self.turns.remove(&id) else {
+                continue;
+            };
+            if is_compacting(&id) {
+                if now.duration_since(turn.observed) < timing.compaction {
+                    let due = now + timing.grace;
+                    self.turns.insert(id, TurnEnd { due, ..turn });
+                } else {
+                    self.handled.insert(id, turn.at);
+                }
+                continue;
+            }
+            self.handled.insert(id, turn.at);
+            if self.recent.contains_key(&id) {
+                continue;
+            }
+            if let Some(kind) = turn_kind(state, id, turn.kind) {
+                self.recent.insert(id, (now, false));
+                out.push((kind, id));
+            }
+        }
+        out
+    }
+}
 
 pub(crate) fn spawn_push_notifier(state: AppState) -> JoinHandle<()> {
     spawn_with(state, Timing::default())
@@ -75,66 +232,6 @@ pub(crate) fn spawn_with(state: AppState, timing: Timing) -> JoinHandle<()> {
     tokio::spawn(run(state, events, permissions, timing))
 }
 
-/// The session the person has to open: the top of the subagent chain.
-fn top_session(state: &AppState, id: SessionId) -> SessionId {
-    let mut top = id;
-    for _ in 0..16 {
-        match state.db.get_session(&top) {
-            Ok(Some(record)) => match record.parent_session_id {
-                Some(parent) => top = parent,
-                None => break,
-            },
-            _ => break,
-        }
-    }
-    top
-}
-
-fn turn_kind(state: &AppState, id: SessionId, waiting: &Waiting) -> Option<PushKind> {
-    let record = state.db.get_session(&id).ok().flatten()?;
-    let other_than_chat = record.parent_session_id.is_some()
-        || record.owner_session_id.is_some()
-        || record.hidden
-        || record.archived_at.is_some();
-    // `unread` is false while running and once somebody has read it.
-    let stale = record
-        .status_changed_at
-        .is_none_or(|at| waiting.observed - at > FRESH);
-    if other_than_chat || !record.unread || stale {
-        return None;
-    }
-    if crate::session_attention::session_attention_for(state, id).is_some() {
-        return None;
-    }
-    match (record.status, record.last_outcome.as_deref()) {
-        (_, Some("cancelled" | "input_required")) => None,
-        (SessionStatus::Faulted, _) => Some(PushKind::TurnFailed),
-        (SessionStatus::Completed, _) | (SessionStatus::Idle, Some("completed")) => {
-            Some(PushKind::TurnFinished)
-        }
-        (SessionStatus::Idle, Some(_)) => Some(PushKind::TurnFailed),
-        _ => None,
-    }
-}
-
-fn attention_kind(state: &AppState, id: SessionId, waiting: &Waiting) -> Option<PushKind> {
-    let kind = match waiting.cause {
-        Cause::Permission => (!state
-            .permission_service
-            .pending_for_session(waiting.origin)
-            .is_empty())
-        .then_some(PushKind::Permission)?,
-        Cause::Question => matches!(state.db.pending_question_call(&waiting.origin), Ok(Some(_)))
-            .then_some(PushKind::NeedsInput)?,
-        Cause::TurnEnd => return None,
-    };
-    let record = state.db.get_session(&id).ok().flatten()?;
-    let read_since = record
-        .last_read_at
-        .is_some_and(|read| read >= waiting.observed);
-    (!read_since).then_some(kind)
-}
-
 async fn run(
     state: AppState,
     mut events: broadcast::Receiver<SystemEvent>,
@@ -143,22 +240,20 @@ async fn run(
 ) {
     let (jobs, queue) = mpsc::channel(MAX_WAITING);
     tokio::spawn(send_queued(state.clone(), queue));
-    let mut waiting: HashMap<Key, Waiting> = HashMap::new();
-    // When a session got its last push, and whether that one needed the person.
-    let mut recent: HashMap<SessionId, (Instant, bool)> = HashMap::new();
+    let mut notifier = Notifier::default();
     let mut permissions_open = true;
 
     loop {
-        let next_due = waiting.values().map(|w| w.due).min();
+        let next_due = notifier.next_due();
         let observed = tokio::select! {
             event = events.recv() => match event {
                 Ok(SystemEvent::SessionStatusChanged { session_id, status })
                     if status != SessionStatus::Running =>
                 {
-                    Some((session_id, Cause::TurnEnd))
+                    Some(Observed::TurnEnd(session_id))
                 }
                 Ok(SystemEvent::QuestionRequested { session_id, .. }) => {
-                    Some((session_id, Cause::Question))
+                    Some(Observed::Prompt(session_id, Prompt::Question))
                 }
                 Ok(_) => None,
                 Err(RecvError::Lagged(skipped)) => {
@@ -168,7 +263,7 @@ async fn run(
                 Err(RecvError::Closed) => break,
             },
             prompt = permissions.recv(), if permissions_open => match prompt {
-                Ok(prompt) => Some((prompt.session_id, Cause::Permission)),
+                Ok(prompt) => Some(Observed::Prompt(prompt.session_id, Prompt::Permission)),
                 Err(RecvError::Lagged(_)) => None,
                 Err(RecvError::Closed) => {
                     permissions_open = false;
@@ -178,62 +273,11 @@ async fn run(
             () = tokio::time::sleep_until(next_due.unwrap_or_else(Instant::now)),
                 if next_due.is_some() => None,
         };
-
-        let now = Instant::now();
-        if let Some((origin, cause)) = observed {
-            let attention = !matches!(cause, Cause::TurnEnd);
-            let target = if attention {
-                top_session(&state, origin)
-            } else {
-                origin
-            };
-            if attention {
-                waiting.remove(&(target, false));
-            }
-            let entry = Waiting {
-                origin,
-                cause,
-                observed: Utc::now(),
-                due: now + timing.grace,
-            };
-            waiting
-                .entry((target, attention))
-                .and_modify(|old| {
-                    // The first of a burst sets the time.
-                    *old = Waiting {
-                        due: old.due,
-                        ..entry
-                    };
-                })
-                .or_insert(entry);
+        if let Some(event) = observed {
+            notifier.observe(&state, event, timing);
         }
-
-        let mut due: Vec<Key> = waiting
-            .iter()
-            .filter(|(_, w)| w.due <= now)
-            .map(|(key, _)| *key)
-            .collect();
-        // Questions first, so a finished turn never takes their place.
-        due.sort_by_key(|(_, attention)| !attention);
-        for key @ (session_id, attention) in due {
-            let Some(entry) = waiting.remove(&key) else {
-                continue;
-            };
-            recent.retain(|_, (at, _)| now.duration_since(*at) < timing.burst);
-            if recent
-                .get(&session_id)
-                .is_some_and(|(_, needed)| *needed || !attention)
-            {
-                continue;
-            }
-            let kind = if attention {
-                attention_kind(&state, session_id, &entry)
-            } else {
-                turn_kind(&state, session_id, &entry)
-            };
-            let Some(kind) = kind else { continue };
-            recent.insert(session_id, (now, attention));
-            if jobs.try_send((kind, session_id)).is_err() {
+        for job in notifier.take_due(&state, timing) {
+            if jobs.try_send(job).is_err() {
                 tracing::debug!("push: too many pushes are waiting, one dropped");
             }
         }
@@ -267,7 +311,9 @@ async fn send(state: &AppState, kind: PushKind, session_id: SessionId) {
     if devices.is_empty() {
         return;
     }
-    if let Err((_, reason)) = super::delivery::deliver(state, kind, session_id, &devices).await {
+    if let Err((_, reason)) =
+        super::delivery::deliver(state, kind, Some(session_id), &devices).await
+    {
         tracing::debug!(reason, "push: not sent");
     }
 }

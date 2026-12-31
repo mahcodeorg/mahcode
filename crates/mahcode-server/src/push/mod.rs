@@ -3,6 +3,7 @@
 
 pub(crate) mod db;
 pub(crate) mod delivery;
+mod notice_rules;
 pub(crate) mod notifier;
 pub(crate) mod routes;
 
@@ -12,6 +13,8 @@ mod db_tests;
 mod delivery_tests;
 #[cfg(test)]
 mod notifier_tests;
+#[cfg(test)]
+mod notifier_waiting_tests;
 #[cfg(test)]
 mod routes_tests;
 #[cfg(test)]

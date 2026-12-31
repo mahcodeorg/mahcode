@@ -15,6 +15,11 @@ const DEFAULT_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 const DEFAULT_BASE_URL: &str = "https://fcm.googleapis.com";
 const SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a failed token request answers for the ones that follow.
+const FAILURE_TTL: Duration = Duration::from_secs(5);
+
+/// The last answer of the token endpoint, and until when it holds.
+type Access = Option<(Result<String, &'static str>, Instant)>;
 
 /// The service account file (`MAHCODE_FCM_SERVICE_ACCOUNT_FILE`).
 #[derive(Clone, Deserialize)]
@@ -76,15 +81,19 @@ pub struct FcmClient {
     config: FcmConfig,
     key: EncodingKey,
     http: reqwest::Client,
-    access: Mutex<Option<(String, Instant)>>,
+    access: Mutex<Access>,
 }
 
 impl FcmClient {
     pub fn new(config: FcmConfig) -> Result<Self, String> {
+        Self::with_timeout(config, REQUEST_TIMEOUT)
+    }
+
+    pub(crate) fn with_timeout(config: FcmConfig, timeout: Duration) -> Result<Self, String> {
         let key = EncodingKey::from_rsa_pem(config.private_key.as_bytes())
             .map_err(|_| "the FCM private key is not an RSA key in PEM form".to_string())?;
         let http = reqwest::Client::builder()
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(timeout)
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Self {
@@ -95,13 +104,24 @@ impl FcmClient {
         })
     }
 
+    /// One request at a time; those waiting for it take its answer, a
+    /// failure included, so that a hanging endpoint is waited for once.
     async fn access_token(&self) -> Result<String, &'static str> {
         let mut cached = self.access.lock().await;
-        if let Some((token, until)) = cached.as_ref()
+        if let Some((answer, until)) = cached.as_ref()
             && Instant::now() < *until
         {
-            return Ok(token.clone());
+            return answer.clone();
         }
+        let (answer, lifetime) = match self.request_token().await {
+            Ok((token, lifetime)) => (Ok(token), lifetime),
+            Err(reason) => (Err(reason), FAILURE_TTL),
+        };
+        *cached = Some((answer.clone(), Instant::now() + lifetime));
+        answer
+    }
+
+    async fn request_token(&self) -> Result<(String, Duration), &'static str> {
         let now = unix_now();
         let claims = Claims {
             iss: &self.config.client_email,
@@ -129,11 +149,7 @@ impl FcmClient {
         }
         let body: TokenResponse = response.json().await.map_err(|_| "oauth_bad_response")?;
         let lifetime = body.expires_in.saturating_sub(60).max(10);
-        *cached = Some((
-            body.access_token.clone(),
-            Instant::now() + Duration::from_secs(lifetime),
-        ));
-        Ok(body.access_token)
+        Ok((body.access_token, Duration::from_secs(lifetime)))
     }
 
     pub async fn send(&self, device: &RelayPushDevice, notice: &Notice<'_>) -> RelayPushResult {
@@ -144,7 +160,7 @@ impl FcmClient {
                 return result(&device.id, PushStatus::Failed, Some(reason));
             }
         };
-        let tag = format!("{}-{}", notice.session_id, notice.kind.as_str());
+        let tag = notice.collapse_id();
         let payload = serde_json::json!({
             "message": {
                 "token": device.token,

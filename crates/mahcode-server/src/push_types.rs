@@ -82,6 +82,8 @@ pub enum PushKind {
     TurnFailed,
     NeedsInput,
     Permission,
+    /// The "send a test" button: about no session.
+    Test,
 }
 
 impl PushKind {
@@ -91,6 +93,7 @@ impl PushKind {
             Self::TurnFailed => "turn_failed",
             Self::NeedsInput => "needs_input",
             Self::Permission => "permission",
+            Self::Test => "test",
         }
     }
 
@@ -101,6 +104,7 @@ impl PushKind {
             Self::TurnFailed => "A session stopped with an error.",
             Self::NeedsInput => "A session has a question for you.",
             Self::Permission => "A session asks for permission.",
+            Self::Test => "This is a test notification.",
         }
     }
 }
@@ -175,6 +179,14 @@ pub fn valid_token(platform: PushPlatform, token: &str) -> bool {
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'-' | b'_' | b'.'))
         }
     }
+}
+
+/// A device id goes into the relay's log.
+pub fn valid_device_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 pub fn valid_app_id(app_id: &str) -> bool {

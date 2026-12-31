@@ -17,13 +17,13 @@ use crate::automation_test_support::{Harness, PROJECT, harness};
 use crate::db::ToolCallRecord;
 use crate::push_types::{PushEnvironment, PushPlatform};
 
-const GRACE: Duration = Duration::from_millis(150);
+pub(super) const GRACE: Duration = Duration::from_millis(150);
 /// Long enough for every waiting push to have left.
 const SETTLE: Duration = Duration::from_millis(700);
 
-struct World {
-    harness: Harness,
-    relay: Fake,
+pub(super) struct World {
+    pub harness: Harness,
+    pub relay: Fake,
     notifier: JoinHandle<()>,
 }
 
@@ -33,7 +33,16 @@ impl Drop for World {
     }
 }
 
-async fn world() -> World {
+pub(super) async fn world() -> World {
+    world_with(Timing {
+        grace: GRACE,
+        burst: Duration::from_secs(30),
+        compaction: Duration::from_secs(30),
+    })
+    .await
+}
+
+pub(super) async fn world_with(timing: Timing) -> World {
     let relay = fake(Arc::new(|request| {
         if request.method == "GET" {
             (200, json!({ "apns": true, "fcm": true }))
@@ -58,13 +67,7 @@ async fn world() -> World {
             relay_device_id: None,
         })
         .unwrap();
-    let notifier = spawn_with(
-        harness.state.clone(),
-        Timing {
-            grace: GRACE,
-            burst: Duration::from_secs(30),
-        },
-    );
+    let notifier = spawn_with(harness.state.clone(), timing);
     World {
         harness,
         relay,
@@ -74,7 +77,7 @@ async fn world() -> World {
 
 impl World {
     /// `(kind, session_id)` of every push that left.
-    async fn pushes(&self) -> Vec<(String, String)> {
+    pub(super) async fn pushes(&self) -> Vec<(String, String)> {
         tokio::time::sleep(SETTLE).await;
         self.relay
             .requests()
@@ -90,7 +93,7 @@ impl World {
             .collect()
     }
 
-    fn session(&self, parent: Option<SessionId>) -> SessionId {
+    pub(super) fn session(&self, parent: Option<SessionId>) -> SessionId {
         let id = SessionId::new();
         let now = Utc::now();
         self.harness
@@ -111,7 +114,7 @@ impl World {
         id
     }
 
-    fn end_turn(&self, id: SessionId, status: SessionStatus, outcome: &str) {
+    pub(super) fn end_turn(&self, id: SessionId, status: SessionStatus, outcome: &str) {
         let state = &self.harness.state;
         state.db.finish_session_run(&id, status, outcome).unwrap();
         let _ = state.event_bus.publish(SystemEvent::SessionStatusChanged {
@@ -120,11 +123,11 @@ impl World {
         });
     }
 
-    fn finish(&self, id: SessionId) {
+    pub(super) fn finish(&self, id: SessionId) {
         self.end_turn(id, SessionStatus::Idle, "completed");
     }
 
-    fn ask(&self, id: SessionId) -> MessageId {
+    pub(super) fn ask(&self, id: SessionId) -> MessageId {
         let state = &self.harness.state;
         let message_id = state
             .db
@@ -155,7 +158,7 @@ impl World {
         message_id
     }
 
-    fn need_permission(&self, id: SessionId, prompt: SessionId) -> Arc<AtomicBool> {
+    pub(super) fn need_permission(&self, id: SessionId, prompt: SessionId) -> Arc<AtomicBool> {
         let cancel = Arc::new(AtomicBool::new(false));
         let service = self.harness.state.permission_service.clone();
         let root = self.harness.dir.path().to_path_buf();
@@ -181,7 +184,7 @@ impl World {
     }
 }
 
-fn push(kind: &str, id: SessionId) -> (String, String) {
+pub(super) fn push(kind: &str, id: SessionId) -> (String, String) {
     (kind.to_string(), id.to_string())
 }
 

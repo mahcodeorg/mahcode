@@ -36,6 +36,15 @@ futures-util = { workspace = true }
 rust-embed = { workspace = true }
 reqwest = { workspace = true }
 jsonwebtoken = { workspace = true }
+# APNs speaks HTTP/2 only. Its client is its own, so that `reqwest` keeps
+# offering HTTP/1.1 alone for every other request.
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["client", "http2"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http2", "ring", "tls12"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http2", "tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 toml = { workspace = true }
 sha2 = { workspace = true }
 ignore = { workspace = true }
@@ -83,5 +92,3 @@ rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem
 rsa = { version = "0.9", features = ["getrandom"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 hyper = { version = "1", features = ["server", "http2"] }
-hyper-util = { version = "0.1", features = ["tokio"] }
-http-body-util = "0.1"

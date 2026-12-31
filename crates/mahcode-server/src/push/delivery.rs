@@ -81,6 +81,7 @@ impl CapabilityCache {
 
 struct Target {
     url: String,
+    machine_id: String,
     credential: String,
 }
 
@@ -94,6 +95,7 @@ fn target(relay: &RelayHandle) -> Option<Target> {
     Some(Target {
         url: format!("{}/v1/push", state.relay_url),
         credential: format!("{}.{secret}", state.machine_id),
+        machine_id: state.machine_id,
     })
 }
 
@@ -146,14 +148,26 @@ async fn resolve(relay: &RelayHandle) -> (Availability, Option<Target>) {
     }
 }
 
+/// The id this daemon has at its relay, by which a phone connected directly
+/// finds the server a notification came from.
+pub(crate) fn machine_id(relay: &RelayHandle) -> Option<String> {
+    target(relay).map(|target| target.machine_id)
+}
+
 pub(crate) async fn availability(relay: &RelayHandle) -> Availability {
     resolve(relay).await.0
 }
 
 /// The title a device gets: fixed, or the session's title if the device asked
 /// for it and the chat is not a private one.
-fn title_for(state: &AppState, device: &PushDeviceRow, session_id: SessionId) -> String {
-    if !device.include_title || crate::privacy::Hidden::from_app(&state.db).session(session_id) {
+fn title_for(state: &AppState, device: &PushDeviceRow, session_id: Option<SessionId>) -> String {
+    let Some(session_id) = session_id else {
+        return PLAIN_TITLE.to_string();
+    };
+    // When it cannot be told whether the chat is private, it is.
+    if !device.include_title
+        || crate::privacy::Hidden::check_session(&state.db, session_id).unwrap_or(true)
+    {
         return PLAIN_TITLE.to_string();
     }
     let title = state
@@ -180,7 +194,7 @@ fn title_for(state: &AppState, device: &PushDeviceRow, session_id: SessionId) ->
 pub(crate) async fn deliver(
     state: &AppState,
     kind: PushKind,
-    session_id: SessionId,
+    session_id: Option<SessionId>,
     devices: &[PushDeviceRow],
 ) -> Result<Vec<RelayPushResult>, (PushStatus, &'static str)> {
     let (availability, target) = resolve(&state.relay).await;
@@ -190,11 +204,12 @@ pub(crate) async fn deliver(
     };
     let failed = |reason| (PushStatus::Failed, reason);
     let http = client(PUSH_TIMEOUT).ok_or(failed("client_error"))?;
+    let session = session_id.map_or_else(String::new, |id| id.to_string());
     let mut all = Vec::new();
     for chunk in devices.chunks(MAX_DEVICES_PER_REQUEST) {
         let request = RelayPushRequest {
             kind,
-            session_id: session_id.to_string(),
+            session_id: session.clone(),
             devices: chunk
                 .iter()
                 .map(|device| RelayPushDevice {

@@ -1,6 +1,7 @@
 //! SQLite store of the devices that want pushes.
 
 use chrono::Utc;
+use mahcode_core::SessionId;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -25,7 +26,8 @@ impl DeviceKind {
 
     pub(crate) fn of(kind: PushKind) -> Self {
         match kind {
-            PushKind::TurnFinished | PushKind::TurnFailed => Self::TurnFinished,
+            // A test goes out whatever the switches say.
+            PushKind::TurnFinished | PushKind::TurnFailed | PushKind::Test => Self::TurnFinished,
             PushKind::NeedsInput => Self::NeedsInput,
             PushKind::Permission => Self::Permission,
         }
@@ -198,6 +200,28 @@ impl Database {
         ))?;
         let rows = statement.query_map([], from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub(crate) fn has_push_devices(&self) -> Result<bool, ServerError> {
+        Ok(self
+            .lock()
+            .query_row("SELECT EXISTS(SELECT 1 FROM push_devices)", [], |row| {
+                row.get(0)
+            })?)
+    }
+
+    /// Whether a subagent of `id`, at any depth, is running.
+    pub(crate) fn has_running_subagents(&self, id: &SessionId) -> Result<bool, ServerError> {
+        Ok(self.lock().query_row(
+            "WITH RECURSIVE below(id) AS (
+               SELECT id FROM sessions WHERE parent_session_id = ?1
+               UNION
+               SELECT s.id FROM sessions s JOIN below ON s.parent_session_id = below.id)
+             SELECT EXISTS(SELECT 1 FROM sessions JOIN below USING (id)
+                           WHERE status = 'running')",
+            [id.0],
+            |row| row.get(0),
+        )?)
     }
 
     pub(crate) fn push_device(&self, id: &str) -> Result<Option<PushDeviceRow>, ServerError> {
