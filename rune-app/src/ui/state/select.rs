@@ -281,6 +281,15 @@ impl State {
             self.save_history();
         }
         self.pending_send.remove(session_id);
+        let held: Vec<String> = self
+            .held_files
+            .iter()
+            .filter(|(_, h)| h.session_id == session_id)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in held {
+            self.forget_held(&id);
+        }
         self.outbox.items.retain(|m| m.session_id != session_id);
         if let Some(entry) = self.attachments.remove(session_id) {
             for item in entry.items {

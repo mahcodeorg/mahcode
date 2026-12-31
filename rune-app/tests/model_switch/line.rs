@@ -28,7 +28,7 @@ fn age_ms(state: &State, session: &str) -> i64 {
 }
 
 #[test]
-fn it_says_the_daemons_words_with_a_clock_and_cancel_and_locks_nothing() {
+fn it_says_the_daemons_words_with_a_clock_and_cancel_and_locks_the_model() {
     let mut s = Screen::new((1200.0, 800.0));
     s.update(|state| {
         emit(
@@ -51,9 +51,7 @@ fn it_says_the_daemons_words_with_a_clock_and_cancel_and_locks_nothing() {
         assert!(words.contains(wanted), "{wanted:?} in {words}");
     }
     s.click("model");
-    assert!(s.rt.state.picker.open, "the model can still be changed");
-    s.rt.update(|state, _| state.picker.open = false);
-    s.settle();
+    assert!(!s.rt.state.picker.open, "no other model meanwhile");
     s.click("summary-cancel");
     assert!(
         matches!(s.sent.lock().unwrap().as_slice(), [Command::Cancel { session_id }] if session_id == "s1")

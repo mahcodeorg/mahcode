@@ -152,10 +152,9 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
         None => field,
     };
     let (name, effort) = model_label::label(target.selected_model, &s.models);
-    // Without a catalog, or while compacting, the model picker is disabled. A summary for a
-    // model switch locks nothing.
-    let choose =
-        (!s.choices.is_empty() && !target.private && !compacting).then_some(State::open_picker);
+    // Without a catalog, or while compacting or summarizing, the model picker is disabled.
+    let choose = (!s.choices.is_empty() && !target.private && !compacting && !summarizing)
+        .then_some(State::open_picker);
     let mut leading = vec![
         composer_attachments::attach_button(theme, !target.private),
         kit::model_label(theme, target.selected_model, &name, effort, choose).shrink(),

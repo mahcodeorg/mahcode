@@ -54,6 +54,8 @@ pub struct Chat {
     pub summary_headline: Option<String>,
     /// The session record was asked for, for those words and the clock.
     pub(in crate::ui) summary_asked: bool,
+    /// Not before this: the last read failed.
+    pub(in crate::ui) summary_retry_at: f64,
     /// Live activity phase for the status line at the end of the transcript.
     pub phase: Option<crate::model::activity::StreamPhase>,
     /// Timestamp (epoch ms) of the last stream event in this chat.
@@ -149,6 +151,7 @@ impl Default for Chat {
             summary_started_at_ms: None,
             summary_headline: None,
             summary_asked: false,
+            summary_retry_at: 0.0,
             phase: None,
             last_event_at_ms: None,
             turn_started_at_ms: None,

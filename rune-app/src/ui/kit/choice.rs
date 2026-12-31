@@ -142,26 +142,37 @@ pub fn choice_card<S: 'static>(
                 .items_start()
                 .child(line(hint.text, size::SMALL, 400.0, theme.muted))
                 .child(
-                    link_button(theme, "switch-hint", hint.link, open)
+                    link_button(theme, &format!("{}-hint", spec.key), hint.link, open)
                         .min_h(height)
                         .center(),
                 ),
         );
     }
     if let Some(error) = spec.error {
-        card = card.child(line(error, size::SMALL, 400.0, theme.danger).role("alert"));
+        card = card.child(
+            line(error, size::SMALL, 400.0, theme.danger)
+                .key(format!("{}-error", spec.key))
+                .role("alert"),
+        );
     }
-    let mut dismiss = link_button(theme, "switch-cancel", "Cancel", cancel)
+    let mut dismiss = link_button(theme, &format!("{}-cancel", spec.key), "Cancel", cancel)
         .h(height)
         .px(space::M)
         .center();
-    let mut go = primary(theme, spec.confirm, height, confirm);
+    let mut go = primary(
+        theme,
+        &format!("{}-confirm", spec.key),
+        spec.confirm,
+        height,
+        confirm,
+    );
     if busy {
         dismiss = dismiss.disabled(true).opacity(0.6);
         go = go.disabled(true).opacity(0.6);
     }
     card.child(
         row()
+            .key(format!("{}-buttons", spec.key))
             .w_full()
             .gap(space::M)
             .justify_end()
@@ -173,12 +184,13 @@ pub fn choice_card<S: 'static>(
 
 fn primary<S: 'static>(
     theme: &Theme,
+    key: &str,
     label: &str,
     height: f32,
     confirm: fn(&mut S, &mut Tx),
 ) -> El {
     focusable(row(), theme)
-        .key("switch-confirm")
+        .key(key.to_owned())
         .h(height)
         .px(space::L)
         .radius(radius::M)

@@ -109,6 +109,17 @@ impl State {
                 return true;
             }
         }
+        // A managed session has a clock of its own, not its bot's.
+        if self.transcript_visible(false)
+            && let Some(id) = self.managed_session_id()
+            && self
+                .overview
+                .store
+                .session(id)
+                .is_some_and(|x| x.compacting || x.summarizing || self.running(id))
+        {
+            return true;
+        }
         if self
             .pairing_seconds_left(crate::model::auth::now_ms())
             .is_some()
@@ -768,13 +779,21 @@ impl State {
                 }
                 // Whatever the chat now holds was stored: it needs no confirmation.
                 let stored = &chat.transcript;
-                self.held_files.retain(|_, h| h.session_id != session_id);
+                let taken: Vec<String> = self
+                    .held_files
+                    .keys()
+                    .filter(|id| stored.contains(id))
+                    .cloned()
+                    .collect();
                 let before_len = self.outbox.items.len();
                 self.outbox
                     .items
                     .retain(|m| m.session_id != session_id || !stored.contains(&m.id));
                 if before_len != self.outbox.items.len() {
                     self.save();
+                }
+                for id in taken {
+                    self.forget_held(&id);
                 }
                 self.rebuild(&session_id);
             }

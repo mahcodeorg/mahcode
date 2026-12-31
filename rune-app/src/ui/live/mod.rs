@@ -262,6 +262,7 @@ impl State {
         let Some(out) = self.outbox.take(id) else {
             return;
         };
+        self.forget_held(id);
         // The message starts a turn whose status has not arrived: "Working" waits for it.
         let starts =
             !out.steer && out.state == SendState::Sending && !self.running(&out.session_id);

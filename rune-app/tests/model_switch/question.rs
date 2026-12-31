@@ -129,3 +129,14 @@ fn a_saved_choice_sends_and_gives_the_keyboard_back() {
     assert_eq!(s.focused(), "draft");
     assert_eq!(s.sent.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn only_the_id_is_cut_from_the_models_name() {
+    let mut s = Screen::new((1200.0, 800.0));
+    let mut preview = question();
+    preview.model_label = "GPT (fast) (openai/x)".into();
+    s.ask(preview);
+    let words = s.words();
+    assert!(words.contains("Switch to GPT (fast)"), "{words}");
+    assert!(!words.contains("openai/x"), "{words}");
+}

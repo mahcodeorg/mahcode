@@ -14,6 +14,19 @@ use crate::model::types::SwitchPreview;
 
 /// The daemon's headline, until it has said it itself.
 const HEADLINE: &str = "Summarizing the earlier conversation…";
+const SUMMARY_RETRY_SECS: f64 = 5.0;
+
+/// The model's name without the id the daemon adds in brackets, at the end only.
+fn model_name(label: &str) -> &str {
+    label
+        .rsplit_once(" (")
+        .filter(|(_, rest)| {
+            rest.strip_suffix(')').is_some_and(|id| {
+                id.contains('/') && !id.contains(|c: char| c.is_whitespace() || "()".contains(c))
+            })
+        })
+        .map_or(label, |(name, _)| name)
+}
 
 /// The question above the composer.
 pub(super) fn switch_card(switch: &Switch, theme: &Theme, narrow: bool) -> El {
@@ -31,12 +44,7 @@ pub(super) fn switch_card(switch: &Switch, theme: &Theme, narrow: bool) -> El {
             p.carried, p.messages
         )
     };
-    // Without the id the daemon adds in brackets.
-    let name = p
-        .model_label
-        .split_once(" (")
-        .filter(|(_, rest)| rest.contains('/'))
-        .map_or(p.model_label.as_str(), |(name, _)| name);
+    let name = model_name(&p.model_label);
     kit::choice_card(
         theme,
         kit::Choices {
@@ -147,13 +155,13 @@ pub(super) fn summary_line(
         .child(cancel)
 }
 
-fn joined(before: &str, text: String) -> String {
-    if before.trim().is_empty() {
-        text
-    } else if text.is_empty() {
-        before.to_owned()
+fn joined(first: &str, then: String) -> String {
+    if first.trim().is_empty() {
+        then
+    } else if then.trim().is_empty() {
+        first.to_owned()
     } else {
-        format!("{before}\n{text}")
+        format!("{first}\n{then}")
     }
 }
 
@@ -168,6 +176,31 @@ impl State {
                 .store
                 .session(session_id)
                 .is_some_and(|s| s.summarizing)
+    }
+
+    /// Whether a message of the session is still being checked with the daemon. Nothing else is
+    /// sent meanwhile, as the web's composer waits for the send before it.
+    pub(super) fn checking(&self, session_id: &str) -> bool {
+        self.outbox
+            .of(session_id)
+            .any(|m| m.state == SendState::Sending && self.previewing.contains_key(&m.id))
+    }
+
+    /// Whether the choice of the session's open question is on its way.
+    pub(super) fn submitting(&self, session_id: &str) -> bool {
+        self.chats
+            .get(session_id)
+            .and_then(|c| c.switch.as_ref())
+            .is_some_and(|s| s.submitting)
+    }
+
+    /// Lets go of the files held for a message that is not coming back to the box.
+    pub(super) fn forget_held(&mut self, message_id: &str) {
+        if let Some(held) = self.held_files.remove(message_id) {
+            for item in held.items {
+                self.composer_thumbs.evict(&item.id);
+            }
+        }
     }
 
     /// The daemon's word on a message that waited for it. A failed check does not stop it.
@@ -196,6 +229,11 @@ impl State {
         if self.chat_id().as_deref() != Some(session_id) || !self.chats.contains_key(session_id) {
             self.put_back(message_id);
             return;
+        }
+        // One question at a time: what an earlier one held goes back into the box.
+        let earlier = self.chats.get_mut(session_id).and_then(|c| c.switch.take());
+        if let Some(earlier) = earlier {
+            self.put_back(&earlier.message_id);
         }
         let summarize = preview.summary_available;
         if let Some(chat) = self.chats.get_mut(session_id) {
@@ -380,11 +418,11 @@ impl State {
             None => message.text,
         };
         if self.chat_id().as_deref() == Some(session_id.as_str()) {
-            let text = joined(&self.draft.text, text);
+            let text = joined(&text, self.draft.text.clone());
             self.draft = rune::TextEdit::new(text);
         } else {
             let before = self.drafts.remove(&session_id).unwrap_or_default();
-            let text = joined(&before, text);
+            let text = joined(&text, before);
             if !text.is_empty() {
                 self.drafts.insert(session_id.clone(), text);
             }
@@ -403,7 +441,10 @@ impl State {
             return;
         }
         let chat = self.chats.entry(id.clone()).or_default();
-        if chat.summary_asked || chat.summary_headline.is_some() {
+        if chat.summary_asked
+            || chat.summary_headline.is_some()
+            || self.clock_now < chat.summary_retry_at
+        {
             return;
         }
         chat.summary_asked = true;
@@ -419,7 +460,13 @@ impl State {
         if !self.summarizing(session_id) {
             return;
         }
-        let (Ok(record), Some(chat)) = (record, self.chats.get_mut(session_id)) else {
+        let Some(chat) = self.chats.get_mut(session_id) else {
+            return;
+        };
+        // A failed read is tried again, a little later.
+        let Ok(record) = record else {
+            chat.summary_asked = false;
+            chat.summary_retry_at = self.clock_now + SUMMARY_RETRY_SECS;
             return;
         };
         if chat.summary_headline.is_some() {
