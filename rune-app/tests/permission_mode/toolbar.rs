@@ -53,7 +53,6 @@ fn assert_fits(h: &Harness, keys: &[&str], case: &str) {
         ("model-name", "model"),
         ("model-effort", "model"),
         ("model-chevron", "model"),
-        ("permission-mode-chevron", PERMISSION_BTN),
     ] {
         let ((a, b), (from, to)) = (span(h, inner), span(h, outer));
         assert!(
@@ -74,8 +73,12 @@ fn a_phones_toolbar_stays_inside_the_box() {
                 let h = open(&srv, width, font, branch);
                 assert_fits(
                     &h,
-                    &["attach", "model", PERMISSION_BTN, MORE, "send"],
+                    &["attach", "model", MORE, "send"],
                     &format!("{width} {font:?} {branch}"),
+                );
+                assert!(
+                    h.rt.presented(PERMISSION_BTN).is_none(),
+                    "the permission picker is in Bot Settings, not the composer"
                 );
                 assert!(
                     h.rt.presented("branch").is_none(),
@@ -91,11 +94,7 @@ fn a_wide_toolbar_shows_the_branch_and_the_effort() {
     let srv = server();
     let effort = |branch: &str| {
         let h = open(&srv, 1200.0, FontSizePref::Default, branch);
-        assert_fits(
-            &h,
-            &["attach", "model", PERMISSION_BTN, "branch", "send"],
-            branch,
-        );
+        assert_fits(&h, &["attach", "model", "branch", "send"], branch);
         assert!(h.rt.presented(MORE).is_none());
         let (a, b) = span(&h, "model-effort");
         b - a
