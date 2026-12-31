@@ -482,3 +482,5 @@ mod subagents;
 mod overlays;
 #[path = "session_card/automations_once.rs"]
 mod automations_once;
+#[path = "session_card/diffs.rs"]
+mod diffs;

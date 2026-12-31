@@ -18,6 +18,8 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> Opt
         .find(|x| !x.is_empty())
         .unwrap_or(&file.path)
         .to_owned();
+    let total_added: usize = file.diffs.iter().map(|d| d.stats.added).sum();
+    let total_removed: usize = file.diffs.iter().map(|d| d.stats.removed).sum();
     let mut body = col()
         .key("file-diff-body")
         .w_full()
@@ -25,11 +27,39 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> Opt
         .pb(space::M)
         .gap(space::M)
         .child(
-            text(file.path.clone())
-                .font(theme.mono(size::TINY))
-                .color(theme.muted)
-                .wrap()
-                .w_full(),
+            row()
+                .w_full()
+                .px(space::M)
+                .py(space::S)
+                .gap(space::S)
+                .center_y()
+                .radius(super::super::kit::radius::L)
+                .fill(theme.fg.alpha(0.04))
+                .border(1.0, theme.border.alpha(0.6))
+                .child(
+                    text(file.path.clone())
+                        .font(theme.mono(size::TINY))
+                        .color(theme.muted)
+                        .wrap()
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
+                .child(
+                    row()
+                        .key("file-diff-total")
+                        .shrink_by(0.0)
+                        .gap(space::XS)
+                        .child(
+                            text(format!("+{total_added}"))
+                                .font(theme.mono(size::TINY))
+                                .color(theme.success),
+                        )
+                        .child(
+                            text(format!("−{total_removed}"))
+                                .font(theme.mono(size::TINY))
+                                .color(theme.danger),
+                        ),
+                ),
         );
     for (i, diff) in file.diffs.iter().enumerate() {
         let mut part = col().w_full().gap(space::XS);

@@ -63,8 +63,9 @@ fn counted(call: &ToolCall) -> bool {
 /// The diffs of one call, for the dialog of a file.
 pub fn file_diffs(messages: &[Message], path: &str) -> Vec<FileDiffModel> {
     let mut out = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     for call in messages.iter().flat_map(|m| &m.tool_calls) {
-        if !counted(call) {
+        if !seen.insert(call.id.as_str()) || !counted(call) {
             continue;
         }
         let Some(diff) = diff_of(call) else {
