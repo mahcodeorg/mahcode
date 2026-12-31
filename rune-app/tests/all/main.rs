@@ -199,6 +199,8 @@ mod settings_telegram;
 mod settings_telegram_polling;
 #[path = "../settings_window.rs"]
 mod settings_window;
+#[path = "../shimmer_cost.rs"]
+mod shimmer_cost;
 #[path = "../shimmer_glyphs.rs"]
 mod shimmer_glyphs;
 #[path = "../shimmer_places.rs"]

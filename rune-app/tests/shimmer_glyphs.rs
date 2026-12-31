@@ -9,6 +9,7 @@ struct MeasureState {
     text: String,
     pad_x: f32,
     pad_y: f32,
+    highlight: Option<Color>,
     elapsed_ms: Option<i64>,
     tokens: Option<u64>,
 }
@@ -28,7 +29,7 @@ fn measure_shimmer_view(s: &MeasureState, _: &mut rune::Cx<MeasureState>) -> run
                 key: "m-shimmer".into(),
                 font,
                 color: Some(theme.muted),
-                highlight: Some(theme.fg),
+                highlight: Some(s.highlight.unwrap_or(theme.fg)),
                 active: true,
                 reduced_motion: false,
             },
@@ -81,46 +82,173 @@ fn color_matches(fill: [f32; 4], want: Color, srgb: bool) -> bool {
     (r - wr).abs() < 0.05 && (g - wg).abs() < 0.05 && (b - wb).abs() < 0.05
 }
 
-/// Collects all unique `(x, y, w, h)` glyph rectangles for the highlight copy (`Kind::Image`
-/// from `text_gradient`, or `Kind::Glyph` in `hi_c` if flat-tinted).
-fn hi_glyph_rects(rt: &Runtime<MeasureState>, hi_c: Color) -> Vec<[f32; 4]> {
-    let srgb = rt.srgb_blend();
-    let mut rects = Vec::new();
-    for inst in rt.instances() {
-        let kind = inst.kind();
-        if (kind == Some(Kind::Image) && inst.fill[3] > 0.05)
-            || (kind == Some(Kind::Glyph) && color_matches(inst.fill, hi_c, srgb))
-        {
-            rects.push(inst.rect);
-        }
+/// Asserts that no edge (x0, y0, x1, y1) of any bright glyph differs from a dim rect by more
+/// than `1.0` device px (when ink colours differ, glyph masks can grow by 1 px).
+fn assert_hi_within_one_px_of_base(
+    hi: &[[f32; 4]],
+    base: &[[f32; 4]],
+    scale: f32,
+    text: &str,
+    frame: usize,
+) -> usize {
+    let mut matched = 0usize;
+    for l in hi {
+        let found = base.iter().any(|d| {
+            let (lx0, ly0, lx1, ly1) = (l[0], l[1], l[0] + l[2], l[1] + l[3]);
+            let (dx0, dy0, dx1, dy1) = (d[0], d[1], d[0] + d[2], d[1] + d[3]);
+            (lx0 - dx0).abs() <= 1.0 + 1e-3
+                && (ly0 - dy0).abs() <= 1.0 + 1e-3
+                && (lx1 - dx1).abs() <= 1.0 + 1e-3
+                && (ly1 - dy1).abs() <= 1.0 + 1e-3
+        });
+        assert!(
+            found,
+            "scale {scale} frame {frame} text {text:?}: bright glyph {l:?} >1px from dim {base:?}"
+        );
+        matched += 1;
     }
-    rects
+    matched
 }
 
-fn max_frame_to_frame_drift(prev: &[[f32; 4]], curr: &[[f32; 4]]) -> (f32, f32) {
+/// Collects the dim base glyph rects and bright highlight glyph rects (`Kind::Glyph`).
+fn split_base_and_hi_rects(
+    rt: &Runtime<MeasureState>,
+    base_c: Color,
+    hi_c: Color,
+) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
+    let srgb = rt.srgb_blend();
+    let mut base = Vec::new();
+    let mut hi = Vec::new();
+    for inst in rt.instances() {
+        if inst.kind() != Some(Kind::Glyph) {
+            continue;
+        }
+        if color_matches(inst.fill, base_c, srgb) {
+            base.push(inst.rect);
+        } else if color_matches(inst.fill, hi_c, srgb) {
+            hi.push(inst.rect);
+        }
+    }
+    (base, hi)
+}
+
+/// Checks that every bright glyph rect has an exact-matching dim glyph rect (x, y, w, h within 1e-3).
+fn assert_hi_matches_base_exact(
+    hi: &[[f32; 4]],
+    base: &[[f32; 4]],
+    scale: f32,
+    text: &str,
+    frame: usize,
+) -> usize {
+    let mut matched = 0usize;
+    for l in hi {
+        let found = base.iter().any(|d| {
+            (d[0] - l[0]).abs() <= 1e-3
+                && (d[1] - l[1]).abs() <= 1e-3
+                && (d[2] - l[2]).abs() <= 1e-3
+                && (d[3] - l[3]).abs() <= 1e-3
+        });
+        if !found {
+            panic!(
+                "scale {scale} frame {frame} text {text:?}: bright glyph {l:?} has no exact dim match in {base:?}"
+            );
+        }
+        matched += 1;
+    }
+    matched
+}
+/// Records each bright glyph's rect the first time it appears and returns the max `(dx, dy)`
+/// change if any bright glyph at that position later shifts its rect.
+fn check_bright_glyph_stability(seen: &mut Vec<[f32; 4]>, curr: &[[f32; 4]]) -> (f32, f32) {
     let mut worst_x = 0.0f32;
     let mut worst_y = 0.0f32;
-    for l in curr {
-        if let Some(d) = prev
-            .iter()
-            .filter(|d| (d[2] - l[2]).abs() < 3.0 && (d[3] - l[3]).abs() < 3.0)
-            .min_by(|a, b| {
-                let da = (l[0] - a[0]).hypot(l[1] - a[1]);
-                let db = (l[0] - b[0]).hypot(l[1] - b[1]);
-                da.total_cmp(&db)
-            })
-        {
-            let dx = l[0] - d[0];
-            let dy = l[1] - d[1];
+    for &l in curr {
+        if let Some(prev) = seen.iter().find(|p| {
+            (p[0] - l[0]).abs() < 2.0
+                && (p[1] - l[1]).abs() < 2.0
+                && (p[2] - l[2]).abs() < 2.0
+                && (p[3] - l[3]).abs() < 2.0
+        }) {
+            let dx = l[0] - prev[0];
+            let dy = l[1] - prev[1];
             if dx.abs() > worst_x.abs() {
                 worst_x = dx;
             }
             if dy.abs() > worst_y.abs() {
                 worst_y = dy;
             }
+        } else {
+            seen.push(l);
         }
     }
     (worst_x, worst_y)
+}
+
+#[test]
+fn same_ink_colour_spans_match_dim_rects_exactly() {
+    let theme = Theme::new(true);
+    let scales = [1.0f32, 1.25, 1.5, 2.0];
+    let texts = [
+        ("Working…", 360.0f32),
+        ("Thinking", 360.0),
+        (
+            "Investigating layout shift across sidebar sessions and overview rows",
+            360.0,
+        ),
+        (
+            "Investigating layout shift across sidebar sessions and overview rows",
+            140.0,
+        ),
+    ];
+    let offsets = [(24.0f32, 16.0f32), (10.37f32, 10.25f32)];
+    for &scale in &scales {
+        for &(text, width) in &texts {
+            for &(pad_x, pad_y) in &offsets {
+                let state = MeasureState {
+                    text: text.to_owned(),
+                    pad_x,
+                    pad_y,
+                    highlight: Some(theme.muted),
+                    elapsed_ms: None,
+                    tokens: None,
+                };
+                let spec = AppSpec::without_init("same_ink", (width, 80.0), measure_shimmer_view);
+                let mut rt = App::new(spec)
+                    .init(move || state.clone())
+                    .headless_runtime((width, 80.0), Env::new(true, scale));
+                rt.frame(1.0 / 60.0);
+                let mut total_matched = 0usize;
+                for frame in 0..135 {
+                    rt.frame(1.0 / 60.0);
+                    // With highlight == base_color, split by first `base` run vs remaining `hi`.
+                    let srgb = rt.srgb_blend();
+                    let all: Vec<[f32; 4]> = rt
+                        .instances()
+                        .iter()
+                        .filter(|i| {
+                            i.kind() == Some(Kind::Glyph)
+                                && color_matches(i.fill, theme.muted, srgb)
+                                && i.fill[3] > 0.05
+                        })
+                        .map(|i| i.rect)
+                        .collect();
+                    assert!(!all.is_empty(), "scale {scale} text {text:?}: no glyphs");
+                    let first_x = all[0][0];
+                    let split_at = all[1..]
+                        .iter()
+                        .position(|r| r[0] <= first_x + 1e-3)
+                        .map(|p| p + 1)
+                        .unwrap_or(all.len());
+                    let (base, hi) = all.split_at(split_at);
+                    total_matched += assert_hi_matches_base_exact(hi, base, scale, text, frame);
+                }
+                assert!(
+                    total_matched > 0,
+                    "scale {scale} text {text:?}: no same-ink highlight glyphs matched"
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -128,50 +256,56 @@ fn measure_shimmer_glyph_offsets_across_scales() {
     let theme = Theme::new(true);
     let scales = [1.0f32, 1.25, 1.5, 2.0];
     let texts = [
-        "Working…",
-        "Thinking",
-        "Investigating layout shift across sidebar sessions and overview rows",
+        ("Working…", 360.0f32),
+        ("Thinking", 360.0),
+        (
+            "Investigating layout shift across sidebar sessions and overview rows",
+            360.0,
+        ),
+        (
+            "Investigating layout shift across sidebar sessions and overview rows",
+            140.0,
+        ),
     ];
-    let offsets = [(10.37f32, 10.25f32), (24.0, 16.0)];
+    let offsets = [(24.0f32, 16.0f32), (10.37f32, 10.25f32)];
 
     let mut report = Vec::new();
     for &scale in &scales {
         let mut scale_worst_x = 0.0f32;
         let mut scale_worst_y = 0.0f32;
-        for &text in &texts {
+        for &(text, width) in &texts {
             for &(pad_x, pad_y) in &offsets {
                 let state = MeasureState {
                     text: text.to_owned(),
                     pad_x,
                     pad_y,
+                    highlight: None,
                     elapsed_ms: None,
                     tokens: None,
                 };
                 let spec =
-                    AppSpec::without_init("shimmer_glyphs", (360.0, 80.0), measure_shimmer_view);
+                    AppSpec::without_init("shimmer_glyphs", (width, 80.0), measure_shimmer_view);
                 let mut rt = App::new(spec)
                     .init(move || state.clone())
-                    .headless_runtime((360.0, 80.0), Env::new(true, scale));
+                    .headless_runtime((width, 80.0), Env::new(true, scale));
                 rt.frame(1.0 / 60.0);
                 // Sample every frame of a full 2.2 s loop at 60 fps.
-                let mut baseline_hi: Vec<[f32; 4]> = Vec::new();
+                let mut seen_hi: Vec<[f32; 4]> = Vec::new();
                 let mut total_hi = 0usize;
-                for _ in 0..135 {
+                for frame in 0..135 {
                     rt.frame(1.0 / 60.0);
-                    let hi = hi_glyph_rects(&rt, theme.fg);
-                    total_hi += hi.len();
-                    if !hi.is_empty() {
-                        if baseline_hi.is_empty() {
-                            baseline_hi = hi;
-                        } else {
-                            let (dx, dy) = max_frame_to_frame_drift(&baseline_hi, &hi);
-                            if dx.abs() > scale_worst_x.abs() {
-                                scale_worst_x = dx;
-                            }
-                            if dy.abs() > scale_worst_y.abs() {
-                                scale_worst_y = dy;
-                            }
-                        }
+                    let (base, hi) = split_base_and_hi_rects(&rt, theme.muted, theme.fg);
+                    assert!(
+                        !base.is_empty(),
+                        "scale {scale} text {text:?}: no dim glyphs"
+                    );
+                    total_hi += assert_hi_within_one_px_of_base(&hi, &base, scale, text, frame);
+                    let (dx, dy) = check_bright_glyph_stability(&mut seen_hi, &hi);
+                    if dx.abs() > scale_worst_x.abs() {
+                        scale_worst_x = dx;
+                    }
+                    if dy.abs() > scale_worst_y.abs() {
+                        scale_worst_y = dy;
                     }
                 }
                 assert!(
@@ -202,6 +336,7 @@ fn activity_line_words_stay_still_when_elapsed_and_tokens_tick() {
         text: "Working…".into(),
         pad_x: 16.37,
         pad_y: 12.25,
+        highlight: None,
         elapsed_ms: Some(0),
         tokens: Some(0),
     };
@@ -213,11 +348,31 @@ fn activity_line_words_stay_still_when_elapsed_and_tokens_tick() {
 
     let base_positions = |rt: &Runtime<MeasureState>| -> Vec<[f32; 4]> {
         let srgb = rt.srgb_blend();
-        rt.instances()
+        let glyphs: Vec<[f32; 4]> = rt
+            .instances()
             .iter()
             .filter(|i| i.kind() == Some(Kind::Glyph) && color_matches(i.fill, theme.muted, srgb))
             .map(|i| i.rect)
-            .collect()
+            .collect();
+        if !glyphs.is_empty() {
+            return glyphs;
+        }
+        // When `base` uses `text_gradient`, take its first opaque Kind::Image run.
+        let mut base = Vec::new();
+        let mut first_x = None;
+        for inst in rt.instances() {
+            if inst.kind() == Some(Kind::Image) && inst.fill[3] > 0.999 {
+                if let Some(fx) = first_x {
+                    if inst.rect[0] <= fx + 1e-3 {
+                        break;
+                    }
+                } else {
+                    first_x = Some(inst.rect[0]);
+                }
+                base.push(inst.rect);
+            }
+        }
+        base
     };
 
     let initial = base_positions(&rt);
@@ -244,5 +399,123 @@ fn activity_line_words_stay_still_when_elapsed_and_tokens_tick() {
                 "frame {frame} glyph {idx} moved when elapsed/tokens ticked: {a:?} -> {b:?}"
             );
         }
+    }
+}
+
+#[test]
+fn shimmer_sweep_center_moves_monotonically_left_to_right() {
+    use rune::render::cpu_boot::{self, Scene, Target};
+
+    let theme = Theme::new(true);
+    let cases = [
+        ("Working…", 160u32),
+        (
+            "Investigating layout shift across sidebar sessions and overview rows",
+            240u32,
+        ),
+    ];
+    for (text, w) in cases {
+        let h = 40u32;
+        let state = MeasureState {
+            text: text.to_owned(),
+            pad_x: 8.0,
+            pad_y: 8.0,
+            highlight: None,
+            elapsed_ms: None,
+            tokens: None,
+        };
+        let spec =
+            AppSpec::without_init("shimmer_sweep", (w as f32, h as f32), measure_shimmer_view);
+        let mut rt = App::new(spec)
+            .init(move || state.clone())
+            .headless_runtime((w as f32, h as f32), Env::new(true, 2.0));
+        rt.frame(0.0);
+
+        let pw = w * 2;
+        let ph = h * 2;
+        let sample_center = |rt: &Runtime<MeasureState>| -> (f64, f64) {
+            let mut px = vec![0u8; (pw * ph * 4) as usize];
+            let scene = Scene::new(
+                rt.instances(),
+                &rt.text.atlas,
+                &rt.images,
+                (pw, ph),
+                [0.0, 0.0, 0.0, 1.0],
+            )
+            .srgb_blend(rt.srgb_blend())
+            .spatial_nodes(rt.spatial_nodes());
+            cpu_boot::paint(&scene, &mut Target::new(&mut px, pw, ph), 1).unwrap();
+            let mut num = 0.0f64;
+            let mut den = 0.0f64;
+            for y in 0..ph {
+                for x in 0..pw {
+                    let i = ((y * pw + x) * 4) as usize;
+                    let lum = (0.2126 * f64::from(px[i + 2])
+                        + 0.7152 * f64::from(px[i + 1])
+                        + 0.0722 * f64::from(px[i]))
+                        / 255.0;
+                    let excess = (lum - 0.74).max(0.0);
+                    if excess > 0.0 {
+                        num += f64::from(x) * excess;
+                        den += excess;
+                    }
+                }
+            }
+            let cx = if den > 1e-6 { num / den } else { f64::NAN };
+            (cx, den)
+        };
+
+        // 12-frame summary over 2.2 s.
+        let mut centers = Vec::new();
+        let dt12 = 2.2 / 12.0;
+        for f in 0..12 {
+            if f > 0 {
+                rt.frame(dt12);
+            }
+            let (cx, den) = sample_center(&rt);
+            centers.push((f, cx, den));
+        }
+        eprintln!("SWEEP_CENTERS text={text:?}: {centers:?}");
+
+        // 60 fps smoothness check across the active sweep window on the 240pt title (many glyphs,
+        // so discrete glyph widths average out).
+        if text != "Working…" {
+            let mut rt60 = App::new(AppSpec::without_init(
+                "shimmer_sweep_60",
+                (w as f32, h as f32),
+                measure_shimmer_view,
+            ))
+            .init(move || MeasureState {
+                text: text.to_owned(),
+                pad_x: 8.0,
+                pad_y: 8.0,
+                highlight: None,
+                elapsed_ms: None,
+                tokens: None,
+            })
+            .headless_runtime((w as f32, h as f32), Env::new(true, 2.0));
+            rt60.frame(0.0);
+            for _ in 0..13 {
+                rt60.frame(1.0 / 60.0);
+            }
+            let mut xs = Vec::new();
+            for _ in 0..10 {
+                rt60.frame(1.0 / 60.0);
+                let (cx, den) = sample_center(&rt60);
+                if den > 30.0 {
+                    xs.push(cx);
+                }
+            }
+            let steps: Vec<f64> = xs.windows(2).map(|w| w[1] - w[0]).collect();
+            let avg = steps.iter().sum::<f64>() / steps.len() as f64;
+            assert!(avg > 1.0, "expected left-to-right sweep, avg={avg}");
+            for (idx, &step) in steps.iter().enumerate() {
+                assert!(
+                    step >= avg * 0.5 && step <= avg * 2.0,
+                    "60fps step {idx} out of [0.5*avg, 2.0*avg]: step={step:.3} avg={avg:.3} steps={steps:?}"
+                );
+            }
+        }
+        let _ = theme;
     }
 }
