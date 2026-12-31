@@ -18,27 +18,27 @@ pub(super) fn view(
 ) -> El {
     let job = o.jobs.get(&engine);
     let connecting = job.is_some_and(|j| j.view.phase.running());
-    let key = format!("setup-connect-{}", engine.as_str());
-    let control = if connecting {
-        row().h(30.0).center_y().child(kit::loading_line(
-            theme,
-            &key,
-            "Connecting…",
-            reduced_motion,
-        ))
+    let lead = if connecting {
+        kit::spinner_ring(theme, 14.0, theme.accent_fg, reduced_motion)
     } else {
-        parts::sized(
-            theme,
-            &key,
-            "Connect",
-            Kind::Primary,
-            false,
-            30.0,
-            Some(icons::view(&icons::PLUG, 14.0, theme.accent_fg)),
-            move |s: &mut State| s.setup_connect(engine),
-        )
+        icons::view(&icons::PLUG, 14.0, theme.accent_fg)
     };
-    let mut body = col().w_full().gap(6.0).child(row().child(control));
+    let label = if connecting {
+        "Connecting…"
+    } else {
+        "Connect"
+    };
+    let button = parts::sized(
+        theme,
+        &format!("setup-connect-{}", engine.as_str()),
+        label,
+        Kind::Primary,
+        connecting,
+        30.0,
+        Some(lead),
+        move |s: &mut State| s.setup_connect(engine),
+    );
+    let mut body = col().w_full().gap(6.0).child(row().child(button));
     let Some(job) = job else {
         return body;
     };
