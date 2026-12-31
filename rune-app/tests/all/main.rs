@@ -43,6 +43,8 @@ mod context_bar;
 mod copy_message;
 #[path = "../copy_tools.rs"]
 mod copy_tools;
+#[path = "../diff_card_faults.rs"]
+mod diff_card_faults;
 #[path = "../diff_gallery.rs"]
 mod diff_gallery;
 #[path = "../diff_perf.rs"]

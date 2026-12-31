@@ -14,7 +14,7 @@ use crate::model::diff::DiffKind;
 
 use super::super::theme::{size, space};
 use super::super::{Theme, focusable};
-use super::palette::DiffPalette;
+use super::palette::{DIMMED_ALPHA, DiffInk, DiffPalette, dim_color};
 use super::prepare::{PreparedFileDiff, PreparedRow};
 
 /// Rows shown before the "Show N more lines" button.
@@ -263,13 +263,21 @@ type SharedCacheEntry = (Weak<PreparedFileDiff>, SharedRowSpans);
 
 thread_local! {
     /// Converts `Arc<[Span]>` / `String` rows to window-thread `Rc<[Span]>` / `Rc<str>` once per
-    /// prepared file and theme polarity so `build_code_row` never copies spans on redraw.
-    static SHARED_ROWS: RefCell<HashMap<(usize, bool), SharedCacheEntry>> =
+    /// prepared file, theme polarity and dimming so `build_code_row` never copies spans on redraw.
+    static SHARED_ROWS: RefCell<HashMap<(usize, bool, bool), SharedCacheEntry>> =
         RefCell::new(HashMap::new());
 }
 
-fn shared_rows_for(file: &Arc<PreparedFileDiff>, dark: bool) -> SharedRowSpans {
-    let key = (Arc::as_ptr(file) as usize, dark);
+/// A span of a failed diff: its colour and its word mark are dimmed like the rest.
+fn dimmed_span(span: &Span) -> Span {
+    let mut span = span.clone();
+    span.color = span.color.map(|c| dim_color(c, DIMMED_ALPHA));
+    span.bg = span.bg.map(|c| dim_color(c, DIMMED_ALPHA));
+    span
+}
+
+fn shared_rows_for(file: &Arc<PreparedFileDiff>, dark: bool, dimmed: bool) -> SharedRowSpans {
+    let key = (Arc::as_ptr(file) as usize, dark, dimmed);
     SHARED_ROWS.with(|cache| {
         let mut map = cache.borrow_mut();
         if let Some((weak, rows)) = map.get(&key)
@@ -294,7 +302,11 @@ fn shared_rows_for(file: &Arc<PreparedFileDiff>, dark: bool) -> SharedRowSpans {
                     } => {
                         let spans = if dark { spans_dark } else { spans_light };
                         let rc_text: Rc<str> = Rc::from(display_text.as_str());
-                        let rc_spans: Rc<[Span]> = spans.iter().cloned().collect();
+                        let rc_spans: Rc<[Span]> = if dimmed {
+                            spans.iter().map(dimmed_span).collect()
+                        } else {
+                            spans.iter().cloned().collect()
+                        };
                         Some((rc_text, rc_spans))
                     }
                 })
@@ -390,42 +402,21 @@ where
     };
     let gutter_w = (old_chars + new_chars + 3) as f32 * CHAR_W;
 
-    let dim = if props.dimmed { 0.55 } else { 1.0 };
+    let ink = DiffInk::new(theme, props.dimmed);
     let metrics = RowMetrics {
         gutter_w,
-        panel: theme.panel.alpha(dim),
+        panel: ink.panel,
         canvas: theme.canvas,
-        fg: theme.fg.alpha(dim),
-        faint: theme.faint.alpha(dim),
-        muted: theme.muted.alpha(dim),
-        palette: if props.dimmed {
-            let p = DiffPalette::for_theme(theme);
-            DiffPalette {
-                add_bg: p.add_bg.alpha(0.55),
-                add_gutter: p.add_gutter.alpha(0.55),
-                add_word: p.add_word.alpha(0.55),
-                add_fg: p.add_fg.alpha(0.55),
-                del_bg: p.del_bg.alpha(0.55),
-                del_gutter: p.del_gutter.alpha(0.55),
-                del_word: p.del_word.alpha(0.55),
-                del_fg: p.del_fg.alpha(0.55),
-                hljs_keyword: p.hljs_keyword.alpha(0.55),
-                hljs_string: p.hljs_string.alpha(0.55),
-                hljs_number: p.hljs_number.alpha(0.55),
-                hljs_title: p.hljs_title.alpha(0.55),
-                hljs_attr: p.hljs_attr.alpha(0.55),
-                hljs_meta: p.hljs_meta.alpha(0.55),
-                hljs_comment: p.hljs_comment.alpha(0.55),
-            }
-        } else {
-            DiffPalette::for_theme(theme)
-        },
+        fg: ink.fg,
+        faint: ink.faint,
+        muted: ink.muted,
+        palette: ink.palette,
         selection: theme.selection,
     };
     let mono = code_style();
     let sep_font = sep_style();
     let virtualize = win.start == 0 && win.skipped_above == 0 && visual_len > 120;
-    let shared_rows = shared_rows_for(file, theme.dark);
+    let shared_rows = shared_rows_for(file, theme.dark, props.dimmed);
 
     // Background layer fills the full width at any viewport size without inflating scroll width.
     let mut bg_col = col().w_full().py(2.0);
@@ -600,10 +591,10 @@ where
                 .pin(Some(0.0), Some(top), Some(0.0), None)
                 .h(ROW_HEIGHT)
                 .px(space::M)
-                .fill(theme.panel)
+                .fill(metrics.panel)
                 .center_y()
                 .inert()
-                .child(text(label).font(sep_font).color(theme.muted).truncate()),
+                .child(text(label).font(sep_font).color(metrics.muted).truncate()),
         );
     }
 
