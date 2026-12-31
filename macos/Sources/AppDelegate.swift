@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller?.window?.deminiaturize(nil)
         controller?.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
+        // An already key window reports nothing new.
+        controller?.focusPage()
     }
 
     func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

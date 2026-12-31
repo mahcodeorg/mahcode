@@ -93,6 +93,7 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
         "$MACOS_DIR/Sources/BridgeRequest.swift" \
         "$MACOS_DIR/Sources/DeepLinkQueue.swift" \
         "$MACOS_DIR/Sources/PushSupport.swift" \
+        "$MACOS_DIR/Sources/WindowFocus.swift" \
         "$MACOS_DIR/Sources/Keychain.swift"
     codesign --force -s - "$OUT_DIR/mahcode-macos-tests" 2>/dev/null
     "$OUT_DIR/mahcode-macos-tests"

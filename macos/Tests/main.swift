@@ -1,8 +1,9 @@
-import Foundation
+import AppKit
 
 // Plain-executable test harness (Command Line Tools ship no XCTest runner).
 // Built and run by `scripts/macos-app.sh --test` together with the pure
-// sources: WebAssets, BridgeRequest, DeepLinkQueue, PushSupport, Keychain.
+// sources: WebAssets, BridgeRequest, DeepLinkQueue, PushSupport, WindowFocus,
+// Keychain.
 
 var failures = 0
 var passed = 0
@@ -165,6 +166,26 @@ pushQueue.pageWillLoad()
 for index in 0..<20 { pushQueue.receive(.tap(["session_id": "\(index)"])) }
 let kept = pushQueue.drain()["taps"] as? [[String: String]] ?? []
 check(kept.count == PushQueue.capacity && kept.last == ["session_id": "19"], "taps are bounded, newest kept")
+
+// MARK: WindowFocus (a window that is never shown)
+
+final class FocusableView: NSView {
+    override var acceptsFirstResponder: Bool { true }
+}
+
+_ = NSApplication.shared
+let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+window.isReleasedWhenClosed = false
+let page = FocusableView(frame: window.contentLayoutRect)
+window.contentView = page
+check(window.firstResponder === window, "a window starts as its own first responder")
+WindowFocus.give(to: page, in: window)
+check(window.firstResponder === page, "the page gets the keyboard")
+let field = FocusableView(frame: .zero)
+page.addSubview(field)
+window.makeFirstResponder(field)
+WindowFocus.give(to: page, in: window)
+check(window.firstResponder === field, "what already has the keyboard keeps it")
 
 // MARK: Keychain (real login keychain, isolated test service)
 

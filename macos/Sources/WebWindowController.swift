@@ -2,7 +2,7 @@ import AppKit
 import WebKit
 
 /// The single app window hosting the frontend in a WKWebView.
-final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class WebWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private static let maxCrashReloads = 3
     private static let crashWindow: TimeInterval = 60
 
@@ -38,6 +38,8 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
         window.center()
         window.setFrameAutosaveName("MainWindow")
         super.init(window: window)
+        window.initialFirstResponder = webView
+        window.delegate = self
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -79,6 +81,16 @@ final class WebWindowController: NSWindowController, WKNavigationDelegate, WKUID
         links.pageWillLoad()
         pushService.queue.pageWillLoad()
         pushService.openSession = nil
+    }
+
+    /// Also after a tapped notification brought the window forward.
+    func focusPage() {
+        guard let window else { return }
+        WindowFocus.give(to: webView, in: window)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        focusPage()
     }
 
     // MARK: Menu actions
