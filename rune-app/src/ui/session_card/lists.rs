@@ -242,15 +242,28 @@ pub(super) fn subagents(
                 .clone()
                 .filter(|id| s.overview.store.session(id).is_some())
             {
-                Some(id) => pressable(
-                    theme,
-                    line,
-                    format!("{} subagent, {words}, open transcript", agent.agent),
-                    move |s: &mut State| {
-                        s.overview.sheet.close_now();
-                        s.open_managed(&id);
-                    },
-                ),
+                Some(id) => {
+                    let agent_name = agent.agent.clone();
+                    let opener = format!("session-card-agent-{}", agent.call_id);
+                    pressable(
+                        theme,
+                        line,
+                        format!("{} subagent, {words}, open transcript", agent.agent),
+                        move |s: &mut State, tx: &mut rune::Tx| {
+                            s.overview.sheet.close_now();
+                            s.open_child_from_main(
+                                crate::ui::ChildRef {
+                                    session_id: id.clone(),
+                                    agent: Some(agent_name.clone()),
+                                    status: Some(state),
+                                    kind: crate::ui::ChildKind::Subagent,
+                                    opener_key: Some(opener.clone()),
+                                },
+                                tx,
+                            );
+                        },
+                    )
+                }
                 None => line,
             }
         })
@@ -327,11 +340,14 @@ pub(super) fn sessions(
                     .max_w(90.0)
             });
             let id = x.id.clone();
+            let attached_title = title.clone();
+            let attached_state = crate::model::subagent::child_status_for_session(Some(&x.status));
+            let opener = format!("session-card-session-{}", x.id);
             pressable(
                 theme,
                 entry(
                     theme,
-                    format!("session-card-session-{}", x.id),
+                    opener.clone(),
                     mark,
                     &title,
                     color,
@@ -339,9 +355,18 @@ pub(super) fn sessions(
                     sheet,
                 ),
                 format!("{title}, {words}, open session"),
-                move |s: &mut State| {
+                move |s: &mut State, tx: &mut rune::Tx| {
                     s.overview.sheet.close_now();
-                    s.open_managed(&id);
+                    s.open_child_from_main(
+                        crate::ui::ChildRef {
+                            session_id: id.clone(),
+                            agent: Some(attached_title.clone()),
+                            status: attached_state,
+                            kind: crate::ui::ChildKind::Attached,
+                            opener_key: Some(opener.clone()),
+                        },
+                        tx,
+                    );
                 },
             )
         })

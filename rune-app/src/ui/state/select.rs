@@ -92,7 +92,8 @@ impl State {
             self.picker.open = false;
             self.permission_picker.open = false;
             self.composer_more = None;
-            self.session_card.close_overlays();
+            self.close_overlays();
+            self.child_log.reset_for(&session_id);
             self.diff_ui.clear();
             self.rail.reset();
             self.composer_dragging = false;
@@ -101,7 +102,8 @@ impl State {
             self.picker.open = false;
             self.permission_picker.open = false;
             self.composer_more = None;
-            self.session_card.close_overlays();
+            self.close_overlays();
+            self.child_log.reset_for(&session_id);
             self.rail.reset();
             self.composer_dragging = false;
             if self.focused_session_id() != Some(session_id.as_str()) {
@@ -229,8 +231,8 @@ impl State {
         self.picker.open = false;
         self.permission_picker.open = false;
         self.composer_more = None;
-        self.session_card.close_overlays();
-        self.composer_dragging = false;
+        self.close_overlays();
+        self.child_log.reset_for(session_id);
         // A private chat is never asked for.
         if !private {
             if switching {
@@ -310,8 +312,10 @@ impl State {
         self.picker.open = false;
         self.permission_picker.open = false;
         self.composer_more = None;
-        self.session_card.close_overlays();
-        self.composer_dragging = false;
+        self.close_overlays();
+        if let Some(id) = &next_sid {
+            self.child_log.reset_for(id);
+        }
         self.rail.reset();
         self.after_tab_focus_change(prev_sid, next_sid);
         self.sync_layout_workspace();
@@ -368,7 +372,10 @@ impl State {
         self.picker.open = false;
         self.permission_picker.open = false;
         self.composer_more = None;
-        self.session_card.close_overlays();
+        self.close_overlays();
+        if let Some(id) = self.chat_id() {
+            self.child_log.reset_for(&id);
+        }
         let prev_sid = self.chat_id();
         if let Some(layout) = self.layout.take() {
             let next = crate::model::layout::ops::close_focused_op(layout);

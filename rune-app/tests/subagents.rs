@@ -2,5 +2,9 @@
 
 #[path = "subagents/model.rs"]
 mod model;
+#[path = "subagents/overlay.rs"]
+mod overlay;
+#[path = "subagents/perf.rs"]
+mod perf;
 #[path = "subagents/rows.rs"]
 mod rows;

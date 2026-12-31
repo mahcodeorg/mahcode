@@ -335,7 +335,10 @@ impl State {
                     }
                 }
             }
-            ServerMessage::Event(event) => self.event(event, after),
+            ServerMessage::Event(event) => {
+                self.handle_child_socket_event(&event);
+                self.event(event, after);
+            }
             ServerMessage::Pong | ServerMessage::Other => {}
         }
     }

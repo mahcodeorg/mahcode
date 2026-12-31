@@ -571,6 +571,17 @@ impl Client {
         Err("revision_conflict".to_owned())
     }
 
+    /// Fetches one session record via `GET /api/sessions/{session_id}`.
+    pub fn session(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<super::overview::types::Session>, String> {
+        let (body, _) = self.get(&format!("/api/sessions/{session_id}"))?;
+        serde_json::from_str(&body)
+            .map(Some)
+            .map_err(|e| format!("bad session JSON: {e}"))
+    }
+
     /// The branch a chat's folder is on; `None` outside a repository.
     pub fn branch(&self, session_id: &str) -> Result<Option<String>, String> {
         parse_branch(&self.get(&format!("/api/sessions/{session_id}/git"))?.0)

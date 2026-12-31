@@ -31,6 +31,7 @@ fn tone(state: ChildStatus) -> TimelineTone {
 #[allow(clippy::too_many_arguments)]
 pub fn view_subagent(
     s: &State,
+    overlay_depth: Option<usize>,
     theme: &Theme,
     key: &str,
     call: &ToolCall,
@@ -94,8 +95,12 @@ pub fn view_subagent(
             s.toggle(&row_key);
         }
     });
-    let on_open = child_ref
-        .map(|cref| move |s: &mut State, tx: &mut Tx| s.open_child_from_main(cref.clone(), tx));
+    let on_open = child_ref.map(|cref| {
+        move |s: &mut State, tx: &mut Tx| match overlay_depth {
+            Some(depth) => s.open_child_at(depth, cref.clone(), tx),
+            None => s.open_child_from_main(cref.clone(), tx),
+        }
+    });
 
     let a11y_label = format!(
         "{} subagent, {}{}",
@@ -127,6 +132,7 @@ pub fn view_subagent(
 #[allow(clippy::too_many_arguments)]
 pub fn view_attached(
     s: &State,
+    overlay_depth: Option<usize>,
     theme: &Theme,
     key: &str,
     call: &ToolCall,
@@ -174,8 +180,12 @@ pub fn view_attached(
             s.toggle(&row_key);
         }
     });
-    let on_open = child_ref
-        .map(|cref| move |s: &mut State, tx: &mut Tx| s.open_child_from_main(cref.clone(), tx));
+    let on_open = child_ref.map(|cref| {
+        move |s: &mut State, tx: &mut Tx| match overlay_depth {
+            Some(depth) => s.open_child_at(depth, cref.clone(), tx),
+            None => s.open_child_from_main(cref.clone(), tx),
+        }
+    });
 
     let a11y_label = format!(
         "{} session, {}{}",

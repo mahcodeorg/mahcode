@@ -48,6 +48,24 @@ impl Source {
         }
     }
 
+    pub fn session(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<super::overview::types::Session>, String> {
+        match self {
+            Source::Fixtures(dir) => {
+                let raw = match std::fs::read_to_string(dir.join("sessions.json")) {
+                    Ok(s) => s,
+                    Err(_) => return Ok(None),
+                };
+                let list: Vec<super::overview::types::Session> =
+                    serde_json::from_str(&raw).unwrap_or_default();
+                Ok(list.into_iter().find(|s| s.id == session_id))
+            }
+            Source::Daemon(client) => client.session(session_id),
+        }
+    }
+
     pub fn health(&self) -> Result<Option<HealthInfo>, String> {
         match self {
             Source::Daemon(client) => client.health().map(Some),

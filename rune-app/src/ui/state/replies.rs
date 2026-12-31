@@ -120,6 +120,11 @@ impl State {
             || self
                 .chat()
                 .is_some_and(has_visible_running_subagent)
+            || self.child_overlay.as_ref().is_some_and(|o| {
+                let fallback = self.child_stack.last().and_then(|c| c.status);
+                o.status(fallback) == crate::model::subagent::ChildStatus::Running
+                    || has_visible_running_subagent(&o.chat)
+            })
     }
 
     /// Merges compaction/migration elapsed start time, stage, and words from `GET /api/bots`:
@@ -653,6 +658,19 @@ impl State {
                     crate::model::layout::sync::PutOutcome::Failed => {}
                 }
             }
+            Reply::ChildSession {
+                session_id,
+                generation,
+                seq,
+                replace_only_when_persisted,
+                result,
+            } => self.apply_child_reply(
+                session_id,
+                generation,
+                seq,
+                replace_only_when_persisted,
+                result,
+            ),
         }
     }
 

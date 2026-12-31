@@ -20,6 +20,7 @@ pub mod auth;
 pub mod attached_session;
 pub mod automations;
 pub mod cards;
+pub mod child_event_log;
 pub mod commands;
 #[cfg(test)]
 mod commands_tests;

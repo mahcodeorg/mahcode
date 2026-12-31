@@ -74,6 +74,16 @@ impl State {
 
     /// Opens or folds a turn's steps.
     pub fn toggle_turn(&mut self, fold: &str) {
+        if let Some(overlay) = self.child_overlay.as_mut() {
+            if !overlay.chat.open_turns.remove(fold) {
+                overlay.chat.open_turns.insert(fold.to_owned());
+            }
+            let sid = overlay.session_id.clone();
+            overlay
+                .chat
+                .rebuild(&sid, &self.bots, &self.outbox, &self.overview.store);
+            return;
+        }
         let Some(session_id) = self.chat_id() else {
             return;
         };

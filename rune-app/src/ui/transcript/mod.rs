@@ -7,7 +7,7 @@ pub mod entrance;
 pub mod pictures;
 mod process_chip;
 pub mod rail;
-mod subagent_row;
+pub mod subagent_row;
 mod thinking;
 mod tool;
 mod tool_group;
@@ -29,6 +29,21 @@ fn above(gap: Gap) -> f32 {
 
 pub fn view(
     s: &State,
+    r: &Row,
+    theme: &Theme,
+    narrow: bool,
+    today: NaiveDate,
+    reduced_motion: bool,
+) -> El {
+    let session_id = s.chat_id().unwrap_or_default();
+    view_in(s, &session_id, None, r, theme, narrow, today, reduced_motion)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn view_in(
+    s: &State,
+    session_id: &str,
+    overlay_depth: Option<usize>,
     r: &Row,
     theme: &Theme,
     narrow: bool,
@@ -138,9 +153,18 @@ pub fn view(
             narrow,
             reduced_motion,
         ),
-        RowKind::Tool { call, running } => {
-            tool::view(s, theme, key, call, *running, open, narrow, reduced_motion)
-        }
+        RowKind::Tool { call, running } => tool::view_in(
+            s,
+            session_id,
+            overlay_depth,
+            theme,
+            key,
+            call,
+            *running,
+            open,
+            narrow,
+            reduced_motion,
+        ),
         RowKind::ToolGroup { calls } => {
             tool_group::view(s, theme, key, calls, open, narrow, reduced_motion)
         }
@@ -160,7 +184,8 @@ pub fn view(
     let entering = s.app_prefs.message_animations
         && !reduced_motion
         && entrance::row_eligible(&r.kind)
-        && s.chat().is_some_and(|c| c.is_entering(key));
+        && s.transcript_chat(session_id, overlay_depth.is_some())
+            .is_some_and(|c| c.is_entering(key));
     let body = if entering {
         entrance::wrap(key, body)
     } else {

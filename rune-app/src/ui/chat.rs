@@ -299,7 +299,52 @@ pub(super) fn body(
     let Some(chat) = s.chats.get(target.session_id) else {
         return kit::centered_note(theme, "Loading…", "");
     };
-    if !chat.loaded {
+    transcript_list(s, chat, target.session_id, target.name, None, theme, narrow, reduced_motion)
+}
+
+/// Read-only transcript body for the child-session / attached-session overlay.
+pub fn overlay_body(
+    s: &State,
+    session_id: &str,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    reduced_motion: bool,
+) -> El {
+    let Some(overlay) = s.child_overlay.as_ref().filter(|o| o.session_id == session_id) else {
+        return kit::centered_note(theme, "Loading…", "");
+    };
+    if !overlay.chat.loaded && overlay.chat.transcript.messages.is_empty() {
+        if overlay.load_error.is_some() {
+            return col().w_full().grow(1.0);
+        }
+        return kit::centered_note(theme, "Loading…", "");
+    }
+    let depth = s.child_stack.len().saturating_sub(1);
+    transcript_list(
+        s,
+        &overlay.chat,
+        session_id,
+        "child",
+        Some(depth),
+        theme,
+        narrow,
+        reduced_motion,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn transcript_list(
+    s: &State,
+    chat: &super::Chat,
+    target_session_id: &str,
+    target_name: &str,
+    overlay_depth: Option<usize>,
+    theme: &Rc<Theme>,
+    narrow: bool,
+    reduced_motion: bool,
+) -> El {
+    let in_overlay = overlay_depth.is_some();
+    if !chat.loaded && !in_overlay {
         return match &chat.error {
             Some(error) => col()
                 .w_full()
@@ -331,28 +376,38 @@ pub(super) fn body(
         };
     }
     if chat.rows.is_empty() {
-        return kit::centered_note(
-            theme,
-            "No messages yet",
-            &format!("Whatever you and {} say shows up here.", target.name),
-        );
+        return if in_overlay {
+            kit::centered_note(theme, "No activity yet.", "")
+        } else {
+            kit::centered_note(
+                theme,
+                "No messages yet",
+                &format!("Whatever you and {} say shows up here.", target_name),
+            )
+        };
     }
 
-    let session = target.session_id.to_owned();
+    let session = target_session_id.to_owned();
     let (key_session, row_session) = (session.clone(), session.clone());
-    let (older_session, end_session) = (session.clone(), session.clone());
-    let (scroll_session, settle_session) = (session.clone(), session.clone());
+    let older_session = session.clone();
+    let (end_session, scroll_session, settle_session) =
+        (session.clone(), session.clone(), session.clone());
     let row_theme = theme.clone();
     let today = time::today();
+    let rows_key = if in_overlay {
+        format!("overlay-rows-{session}")
+    } else {
+        "rows".to_owned()
+    };
     let rows = col()
-        .key("rows")
+        .key(rows_key)
         .w_full()
         .selection_group(true)
         .virtual_rows(
             chat.rows.len(),
             64.0,
             move |s: &State, i| {
-                let Some(chat) = s.chats.get(&key_session) else {
+                let Some(chat) = s.transcript_chat(&key_session, in_overlay) else {
                     return Cow::Borrowed("");
                 };
                 let Some(row) = chat.rows.get(i) else {
@@ -368,13 +423,31 @@ pub(super) fn body(
                 }
                 Cow::Borrowed(row.key.as_str())
             },
-            move |s: &State, i| match s.chats.get(&row_session).and_then(|c| c.rows.get(i)) {
-                Some(r) => transcript::view(s, r, &row_theme, narrow, today, reduced_motion),
+            move |s: &State, i| match s
+                .transcript_chat(&row_session, in_overlay)
+                .and_then(|c| c.rows.get(i))
+            {
+                Some(r) => transcript::view_in(
+                    s,
+                    &row_session,
+                    overlay_depth,
+                    r,
+                    &row_theme,
+                    narrow,
+                    today,
+                    reduced_motion,
+                ),
                 None => col(),
             },
         )
         .virtual_rows_version(chat.revision)
         .on_visible_rows(move |s: &mut State, range| {
+            if in_overlay {
+                if let Some(o) = s.child_overlay.as_mut().filter(|o| o.session_id == older_session) {
+                    o.chat.visible_rows = Some(range.clone());
+                }
+                return false;
+            }
             if let Some(chat) = s.chats.get_mut(&older_session) {
                 chat.visible_rows = Some(range.clone());
             }
@@ -382,7 +455,9 @@ pub(super) fn body(
             range.start < PREFETCH_ROWS && s.load_older_of(&older_session)
         });
 
-    let older = if chat.error.is_some() {
+    let older = if in_overlay {
+        None
+    } else if chat.error.is_some() {
         Some(kit::button(
             theme,
             "retry-older",
@@ -402,11 +477,30 @@ pub(super) fn body(
     if let Some(older) = older {
         content = content.child(row().w_full().pb(8.0).justify_center().child(older));
     }
-    let bot = s.bots.iter().find(|b| b.session_id == target.session_id);
-    let activity = super::activity::view(s, chat, bot, &session, theme, narrow, reduced_motion);
+    let bot = (!in_overlay)
+        .then(|| s.bots.iter().find(|b| b.session_id == target_session_id))
+        .flatten();
+    let activity = (!in_overlay)
+        .then(|| super::activity::view(s, chat, bot, &session, theme, narrow, reduced_motion))
+        .flatten();
+    let chat_key = if in_overlay {
+        format!("overlay-chat-{session}")
+    } else {
+        format!("chat-{session}")
+    };
+    let tail_key = if in_overlay {
+        format!("overlay-tail-{session}")
+    } else {
+        "tail".to_owned()
+    };
+    let wrap_key = if in_overlay {
+        format!("overlay-chat-scroll-wrap-{session}")
+    } else {
+        "chat-scroll-wrap".to_owned()
+    };
     let viewport = col()
         // Keyed by chat: switching bots mounts a new viewport, which opens at its bottom.
-        .key(format!("chat-{session}"))
+        .key(chat_key)
         .w_full()
         .h_full()
         .min_h(0.0)
@@ -414,33 +508,44 @@ pub(super) fn body(
         .maintain_visible_content_position(MaintainVisibleContentPosition::follow_bottom(
             FOLLOW_ZONE,
         ))
-        .on_at_bottom(move |s: &mut State, at_bottom| s.at_bottom(&end_session, at_bottom))
+        .on_at_bottom(move |s: &mut State, at_bottom| {
+            if !in_overlay {
+                s.at_bottom(&end_session, at_bottom);
+            }
+        })
         .on_scroll_offset_state(move |s: &mut State, pos, tx| {
-            s.reader_scrolled(&scroll_session, pos, tx);
-            transcript::rail::on_scroll_offset(s, &scroll_session, pos, tx);
+            if !in_overlay {
+                s.reader_scrolled(&scroll_session, pos, tx);
+                transcript::rail::on_scroll_offset(s, &scroll_session, pos, tx);
+            }
         })
         .on_scroll_end_state(move |s: &mut State, pos, tx| {
-            transcript::rail::on_scroll_end(s, &settle_session, pos, tx);
+            if !in_overlay {
+                transcript::rail::on_scroll_end(s, &settle_session, pos, tx);
+            }
         })
         // The tail also keeps the last message clear of the composer.
         .child(
             content
                 .child(rows)
                 // Keyed: the "Beginning of the chat" line before it comes and goes.
-                .child(col().key("tail").w_full().min_h(TAIL).children(activity)),
+                .child(col().key(tail_key).w_full().min_h(TAIL).children(activity)),
         );
     let scrolled = theme.kit.scroll_bar(viewport);
-    col()
-        .key("chat-scroll-wrap")
+    let mut wrap = col()
+        .key(wrap_key)
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(scrolled)
-        .children(transcript::rail::view(
+        .child(scrolled);
+    if !in_overlay {
+        wrap = wrap.children(transcript::rail::view(
             s,
             &session,
             theme,
             narrow,
             reduced_motion,
-        ))
+        ));
+    }
+    wrap
 }

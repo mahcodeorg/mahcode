@@ -84,8 +84,10 @@ fn block(theme: &Theme, label: &str, body: &str, color: rune::Color, action: Opt
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn view(
+pub fn view_in(
     s: &State,
+    session_id: &str,
+    overlay_depth: Option<usize>,
     theme: &Theme,
     key: &str,
     call: &ToolCall,
@@ -99,9 +101,12 @@ pub fn view(
         return card;
     }
     if crate::model::tool_label::is_subagent_tool_name(&call.tool_name) {
-        let resolved = s.chat().and_then(|c| c.resolved_subagents.get(&call.id));
+        let resolved = s
+            .transcript_chat(session_id, overlay_depth.is_some())
+            .and_then(|c| c.resolved_subagents.get(&call.id));
         return super::subagent_row::view_subagent(
             s,
+            overlay_depth,
             theme,
             key,
             call,
@@ -115,6 +120,7 @@ pub fn view(
     if crate::model::tool_label::is_create_session_tool(&call.tool_name) {
         return super::subagent_row::view_attached(
             s,
+            overlay_depth,
             theme,
             key,
             call,
