@@ -11,12 +11,24 @@ export interface PushServerPrefs {
   includeTitle: boolean;
   /** Device row on that daemon, once registered. */
   deviceId?: string;
+  /** A registration was sent and its answer never came: the row may exist. */
+  unanswered?: PushRowMatch;
+  /** What the daemon calls itself on the relay: how a tap finds a server added by address. */
+  machineId?: string;
+}
+
+/** How this phone's row is told apart from others when its id is not known. */
+export interface PushRowMatch {
+  appId: string;
+  tokenSuffix: string;
 }
 
 /** A device row still to be deleted on a server. */
 export interface PushRemoval {
   server: ServerConfig;
-  deviceId: string;
+  /** Absent when the registration's answer was lost: found by `match`. */
+  deviceId?: string;
+  match?: PushRowMatch;
   /** The server was removed from the app: its credentials are a copy in the vault. */
   forgotten: boolean;
   since: number;
@@ -25,6 +37,8 @@ export interface PushRemoval {
 export interface PushState {
   servers: Record<string, PushServerPrefs>;
   removals: PushRemoval[];
+  /** The phone was asked for a token, and it has not been dropped since. */
+  tokenRequested?: boolean;
 }
 
 export const PUSH_KEY = 'mahcode.push.v1';
@@ -37,6 +51,7 @@ export function loadPushState(store: KeyValueStore | null): PushState {
     return {
       servers: parsed?.servers && typeof parsed.servers === 'object' ? parsed.servers : {},
       removals: Array.isArray(parsed?.removals) ? parsed.removals : [],
+      tokenRequested: parsed?.tokenRequested === true,
     };
   } catch {
     return { servers: {}, removals: [] };

@@ -23,8 +23,8 @@ import { platformVault } from './store/platformVault';
 import { clearTokenRejected, getAuthState } from './store/authState';
 import { usePairingDeepLinks } from './lib/deepLinks';
 import { pushController, usePush } from './push';
-import { requestOpenSession, serverForMachine, type PushTarget } from './push/tap';
-import { rememberSession } from './store/lastSession';
+import { dropOpenSession, requestOpenSession, serverForMachine, type PushTarget } from './push/tap';
+import { sessionIsGone } from './push/sessionCheck';
 import type { PairingResult } from './relay/pairing';
 import { useLocalDaemon } from './hooks/useLocalDaemon';
 import { deviceKind, localServerName } from './lib/localDaemon';
@@ -52,6 +52,8 @@ export function App() {
   usePairingDeepLinks(setPairing);
   /** Last daemon version seen per server, so a tab switch needs no health round trip. */
   const versions = useRef(new Map<string, string>());
+  /** Counts taps and server choices: a tap still being checked gives way to a later one. */
+  const latestTap = useRef(0);
 
   const persist = useCallback(
     (next: ServerConfig[], changed?: ServerConfig) => {
@@ -140,6 +142,12 @@ export function App() {
     clearHash();
   };
 
+  // The person picking a server ends the wait of an earlier tapped notification.
+  const leaveTap = () => {
+    latestTap.current += 1;
+    dropOpenSession();
+  };
+
   // Tab switch: swap the workspace at once (it shows cached lists and restores
   // the server's last session) and learn the daemon version in the background.
   // A server that cannot be used without input (token not remembered, pairing
@@ -181,6 +189,7 @@ export function App() {
   };
 
   const addAndSwitch = (draft: ServerDraft) => {
+    leaveTap();
     const next = addServer(servers, draft);
     const added = next[next.length - 1]!;
     save(next, added.id);
@@ -203,17 +212,25 @@ export function App() {
   };
 
   // A tapped notification: show that session on the server it came from. An
-  // unknown machine just leaves the app as it is.
-  const openFromPush = useRef<(target: PushTarget) => void>(() => undefined);
-  openFromPush.current = ({ sessionId, machineId }) => {
-    const target = serverForMachine(servers, machineId);
+  // unknown machine or session leaves the app as it is. The workspace remembers
+  // the session only once it has found it.
+  const latestSwitch = useRef(switchServer);
+  latestSwitch.current = switchServer;
+  const connectedId = useRef<string | undefined>(undefined);
+  connectedId.current = connection?.server.id;
+  const openFromPush = useRef<(target: PushTarget) => Promise<void>>(async () => undefined);
+  openFromPush.current = async ({ sessionId, machineId }) => {
+    const target = serverForMachine(servers, machineId, pushController()?.machineIds());
     if (!target) return;
+    const tap = ++latestTap.current;
+    const elsewhere = connectedId.current !== target.id;
+    if (elsewhere && !needsToken(target) && (await sessionIsGone(target, sessionId))) return;
+    if (tap !== latestTap.current) return;
     setPairing(null);
-    rememberSession(store, target.id, sessionId);
-    if (connection?.server.id === target.id) requestOpenSession(sessionId);
-    else switchServer(target);
+    requestOpenSession(target.id, sessionId);
+    if (connectedId.current !== target.id) latestSwitch.current(target);
   };
-  const onPushTap = useCallback((target: PushTarget) => openFromPush.current(target), []);
+  const onPushTap = useCallback((target: PushTarget) => void openFromPush.current(target), []);
   usePush(servers, loaded && !restoring, onPushTap);
 
   const pairScreen =
@@ -238,7 +255,10 @@ export function App() {
           key={connection.server.id}
           server={connection.server}
           version={connection.version}
-          onSwitchServer={disconnect}
+          onSwitchServer={() => {
+            leaveTap();
+            disconnect();
+          }}
           onUpdateServer={(draft) => {
             const updated = update(connection.server.id, draft);
             if (updated) setConnection({ server: updated, version: connection.version });
@@ -247,7 +267,9 @@ export function App() {
           servers={servers}
           onSelectServer={(id) => {
             const target = servers.find((s) => s.id === id);
-            if (target) switchServer(target);
+            if (!target) return;
+            leaveTap();
+            switchServer(target);
           }}
           onAddServer={addAndSwitch}
           onRemoveServer={removeHost}

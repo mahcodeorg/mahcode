@@ -20,15 +20,30 @@ describe('tapped notification', () => {
     expect(serverForMachine(servers, 'machine-b')?.id).toBe('b');
     expect(serverForMachine(servers, 'unknown')).toBeUndefined();
   });
+
+  it('ignores a test push and the nil session', () => {
+    expect(parsePushData({ session_id: '', machine_id: 'm', kind: 'test' })).toBeNull();
+    expect(parsePushData({ session_id: ID, machine_id: 'm', kind: 'test' })).toBeNull();
+    expect(parsePushData({ session_id: '00000000-0000-0000-0000-000000000000', machine_id: 'm' })).toBeNull();
+  });
+
+  it('finds a server added by address by the machine id it told, a usable relay entry first', () => {
+    const lan = { id: 'lan', name: 'lan', baseUrl: 'http://10.0.0.2' };
+    const known = { lan: 'machine-a' };
+    expect(serverForMachine([lan], 'machine-a', known)?.id).toBe('lan');
+    expect(serverForMachine([lan, relayServer('a')], 'machine-a', known)?.id).toBe('a');
+    const dead = { ...relayServer('a'), relaySecrets: undefined };
+    expect(serverForMachine([dead, lan], 'machine-a', known)?.id).toBe('lan');
+  });
 });
 
 describe('system permission', () => {
-  it('counts a refusal Android may still ask about as denied', () => {
+  it('tells a refusal Android still asks about from a final one', () => {
     expect(['granted', 'prompt', 'denied', 'prompt-with-rationale'].map(toPermission)).toEqual([
       'granted',
       'prompt',
       'denied',
-      'denied',
+      'ask_again',
     ]);
   });
 });

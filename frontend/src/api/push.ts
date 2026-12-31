@@ -19,11 +19,20 @@ export interface PushRegistration {
 
 export interface PushDevice {
   id: string;
+  platform?: 'apns' | 'fcm';
+  token_suffix?: string;
+  app_id?: string;
 }
+
+/** How many trailing characters of a token the daemon shows. */
+export const TOKEN_SUFFIX_LENGTH = 6;
 
 export interface PushServerStatus {
   available: boolean;
   reason: 'no_relay' | 'relay_not_configured' | null;
+  /** Absent on an older daemon. */
+  machine_id?: string | null;
+  devices?: PushDevice[];
 }
 
 export interface PushTestResult {

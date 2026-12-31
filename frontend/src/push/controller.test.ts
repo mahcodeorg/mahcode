@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/errors';
+import type { ApiClient } from '../api/http';
 import { resetAuthStates } from '../store/authState';
-import { OLD_SERVER_MESSAGE, type PushController } from './controller';
+import type { ServerConfig } from '../store/servers';
+import { OLD_SERVER_MESSAGE, PushController, type PushDeps } from './controller';
 import { pushWorld } from './fake.testutil';
 
 beforeEach(() => {
@@ -154,5 +157,141 @@ describe('PushController', () => {
     await settle();
     expect(world.daemons.a!.rows.size).toBe(0);
     expect(await world.vault.getRelaySecrets('push.a')).toBeNull();
+  });
+
+  it('does nothing before the server list is there, so no deletion is lost', async () => {
+    const world = pushWorld();
+    const first = await start(world);
+    await first.enable('a');
+    world.daemons.a!.online = false;
+    await first.disable('a');
+    first.dispose();
+    world.daemons.a!.online = true;
+
+    const next = world.make();
+    await next.refresh();
+    await next.sync();
+    expect(world.daemons.a!.rows.size).toBe(1);
+    next.setServers([world.a]);
+    await settle();
+    expect(world.daemons.a!.rows.size).toBe(0);
+  });
+
+  it('calls no server before the list is there', async () => {
+    const world = pushWorld();
+    // No token to miss: only the missing list can hold this deletion back.
+    const lan: ServerConfig = { id: 'a', name: 'lan', baseUrl: 'http://10.0.0.2' };
+    world.store.setItem(
+      'mahcode.push.v1',
+      JSON.stringify({ servers: {}, removals: [{ server: lan, deviceId: 'd', forgotten: false, since: Date.now() }] }),
+    );
+    const client = vi.fn<PushDeps['client']>();
+    const push = new PushController({ native: world.phone, store: world.store, vault: world.vault, client });
+    await push.refresh();
+    await push.sync();
+    expect(client).not.toHaveBeenCalled();
+  });
+
+  it('does not take an answer to a call without the token as the deletion', async () => {
+    const world = pushWorld();
+    const calls: string[] = [];
+    const lan: ServerConfig = { id: 'a', name: 'lan', baseUrl: 'http://10.0.0.2', hasToken: true, token: 't' };
+    const client: PushDeps['client'] = (server) => ({
+      api: {
+        workspaceClient: () => ({
+          request: (method: string, path: string, body?: unknown) => {
+            calls.push(method);
+            if (!server.token) return Promise.reject(new ApiError('401', 401));
+            return world.daemons.a!.request(method, path, body);
+          },
+        }),
+      } as unknown as ApiClient,
+      release: () => undefined,
+    });
+    const push = new PushController({ native: world.phone, store: world.store, vault: world.vault, client });
+    push.setServers([lan]);
+    await settle();
+    await push.enable('a');
+    expect(world.daemons.a!.rows.size).toBe(1);
+
+    push.setServers([{ ...lan, token: undefined }]);
+    await settle();
+    calls.length = 0;
+    await push.disable('a');
+    expect(calls).toEqual([]);
+    expect(world.daemons.a!.rows.size).toBe(1);
+
+    push.setServers([lan]);
+    await settle();
+    expect(world.daemons.a!.rows.size).toBe(0);
+  });
+
+  it('keeps the machine id a server tells, and copes with one that tells none', async () => {
+    const world = pushWorld();
+    world.daemons.a!.machineId = 'abc';
+    const push = await start(world);
+    await push.enable('a');
+    await push.enable('b');
+    expect(push.machineIds()).toEqual({ a: 'abc', b: undefined });
+  });
+
+  it('finds and deletes the row of a registration whose answer was lost', async () => {
+    const world = pushWorld();
+    const push = await start(world);
+    world.daemons.a!.loseAnswer = true;
+    await push.enable('a');
+    expect(world.daemons.a!.rows.size).toBe(1);
+    expect(push.snapshot('a').prefs.deviceId).toBeUndefined();
+    const posts = world.daemons.a!.posts;
+    await push.disable('a');
+    expect(world.daemons.a!.rows.size).toBe(0);
+    expect(world.daemons.a!.posts).toBe(posts);
+  });
+
+  it('registers again to learn the id when the row cannot be told apart', async () => {
+    const world = pushWorld();
+    const push = await start(world);
+    world.daemons.a!.rows.set('other', {
+      platform: 'apns',
+      token: 'another-device',
+      app_id: 'dev.mahcode.app',
+      environment: 'sandbox',
+      include_title: false,
+      kinds: [],
+    });
+    world.daemons.a!.loseAnswer = true;
+    await push.enable('a');
+    // A second row ending like this phone's: neither can be taken for it.
+    world.daemons.a!.rows.set('twin', { ...world.daemons.a!.rows.get('other')!, token: 'x-token-1' });
+    world.daemons.a!.loseAnswer = false;
+    const posts = world.daemons.a!.posts;
+    await push.disable('a');
+    expect(world.daemons.a!.tokens()).toEqual(['another-device', 'x-token-1']);
+    expect(world.daemons.a!.posts).toBe(posts + 1);
+  });
+
+  it('drops the token once off everywhere, and asks for a new one when turned on again', async () => {
+    const world = pushWorld();
+    const push = await start(world);
+    await push.enable('a');
+    await push.enable('b');
+    await push.disable('a');
+    expect(world.phone.unregistered).toBe(0);
+    await push.disable('b');
+    expect(world.phone.unregistered).toBe(1);
+    await push.sync();
+    expect(world.phone.unregistered).toBe(1);
+    const asked = world.phone.registered;
+    await push.enable('a');
+    expect(world.phone.registered).toBe(asked + 1);
+    await push.forget(world.a);
+    expect(world.phone.unregistered).toBe(2);
+  });
+
+  it('never drops a token it did not ask for', async () => {
+    const world = pushWorld();
+    const push = await start(world);
+    await push.disable('a');
+    expect(world.phone.unregistered).toBe(0);
   });
 });

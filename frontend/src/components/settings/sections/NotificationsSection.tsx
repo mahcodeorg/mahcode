@@ -43,6 +43,14 @@ export function unavailableReason(snapshot: PushSnapshot, server: ServerAnswer):
   return server.available ? null : 'This server cannot send notifications.';
 }
 
+/** Refused once, and the system would still ask: a hint, the switch stays usable. */
+export function askAgainHint({ permission, prefs }: PushSnapshot): string | null {
+  if (permission !== 'ask_again') return null;
+  return prefs.enabled
+    ? 'Notifications are not allowed right now. Turn the switch off and on to be asked again.'
+    : 'Notifications were not allowed. Turn the switch on and the system asks once more.';
+}
+
 export function testMessage({ status, reason }: PushTestResult): { text: string; failed: boolean } {
   switch (status) {
     case 'sent':
@@ -59,6 +67,7 @@ export function testMessage({ status, reason }: PushTestResult): { text: string;
 export function NotificationsView(p: NotificationsViewProps) {
   const { prefs, info, error } = p.snapshot;
   const reason = unavailableReason(p.snapshot, p.server);
+  const hint = askAgainHint(p.snapshot);
   const loading = info === null || p.server === 'loading';
   // Turning off always works; turning on needs everything in place.
   const locked = p.busy || (!prefs.enabled && (loading || reason !== null));
@@ -66,6 +75,7 @@ export function NotificationsView(p: NotificationsViewProps) {
     <div className="space-y-6">
       <SectionHeader title="Notifications" description={`Alerts on this phone when a session on ${p.serverName} finishes or needs you.`} />
       {reason && <Notice>{reason}</Notice>}
+      {!reason && hint && <Notice>{hint}</Notice>}
       {!reason && prefs.enabled && error && <Notice tone="danger">{`Not registered yet: ${error}`}</Notice>}
       {p.notice && <Notice tone={p.notice.failed ? 'danger' : 'muted'}>{p.notice.text}</Notice>}
 

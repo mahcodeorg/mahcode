@@ -5,7 +5,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../settings/SettingsDialog'; // lazy in the app: loaded up front here
-import { requestOpenSession } from '../../push/tap';
+import { pendingOpenSession, requestOpenSession } from '../../push/tap';
+import { memoryStore } from '../../store/servers';
 import { fakeHistory, settled } from '../../testutil/history';
 import { swipe, touch } from '../../testutil/touch';
 import { Workspace } from './Workspace';
@@ -84,11 +85,40 @@ describe('opening Settings', () => {
     await click(q('button[aria-label="Settings"]'));
     expect(section()).toBe('general');
     await act(async () => {
-      requestOpenSession(id);
+      requestOpenSession('s', id);
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(section()).toBeUndefined();
     expect(window.location.hash).toBe(`#/s/${id}`);
+  });
+
+  it('opens a session tapped before the workspace was there, and remembers only a found one', async () => {
+    const found = '1b2f6a1e-9c4d-4f7a-8a11-1d2e3f4a5b6c';
+    const gone = '2b2f6a1e-9c4d-4f7a-8a11-1d2e3f4a5b6c';
+    const storage = memoryStore();
+    vi.stubGlobal('localStorage', storage);
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
+    vi.stubGlobal('fetch', (url: string) => {
+      if (url.endsWith(`/api/sessions/${found}`)) {
+        return Promise.resolve(new Response(JSON.stringify({ id: found, project_id: 'p', status: 'idle' })));
+      }
+      if (url.endsWith(`/api/sessions/${gone}`)) return Promise.resolve(new Response('{}', { status: 404 }));
+      return new Promise<never>(() => undefined);
+    });
+    const remembered = () => storage.getItem('mahcode.lastSession.v1.s');
+    const wait = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+
+    requestOpenSession('s', found);
+    mount();
+    await wait();
+    expect(window.location.hash).toBe(`#/s/${found}`);
+    expect(remembered()).toBe(found);
+
+    await act(async () => requestOpenSession('s', gone));
+    await wait();
+    expect(window.location.hash).toBe(`#/s/${found}`);
+    expect(remembered()).toBe(found);
+    expect(pendingOpenSession('s')).toBeNull();
   });
 
   it('shows General from the phone sidebar', async () => {
