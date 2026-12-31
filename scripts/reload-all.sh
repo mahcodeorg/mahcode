@@ -75,7 +75,9 @@ if [[ $DO_APP == 1 ]]; then
     case "$HOST_OS" in
         Darwin)
             step "macOS app (Rune): build, install, relaunch"
-            ./scripts/rune-app-build.sh macos --final --release --out "$ROOT/target/rune-app"
+            # The stable identity of local.env keeps Keychain grants across rebuilds.
+            APPLE_SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:-${MAHCODE_CODESIGN_IDENTITY:-}}" \
+                ./scripts/rune-app-build.sh macos --final --release --out "$ROOT/target/rune-app"
             osascript -e 'tell application "mahcode" to quit' >/dev/null 2>&1 || true
             sleep 2
             rm -rf /Applications/mahcode.app
