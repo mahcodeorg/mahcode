@@ -208,6 +208,14 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
         running,
         bot.compacting || bot.summarizing || bot.handing_off,
     );
+    // A hand off shows as a summary does, under its own name.
+    if let Some(status) = &mut status
+        && bot.handing_off
+        && !bot.compacting
+        && !bot.summarizing
+    {
+        status.label = "Handing off".to_owned();
+    }
     if let Some(status) = &mut status
         && status.tone == BotStatusTone::Warn
         && let Some(label) = bot.details.quota_blocked.as_ref().and_then(quota_label)

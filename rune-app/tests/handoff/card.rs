@@ -194,3 +194,12 @@ fn a_missing_utility_model_links_to_its_setting() {
     screen.click("handoff-card-settings");
     assert!(screen.rt.state.app_settings.open);
 }
+
+#[test]
+fn the_bots_row_names_the_hand_off() {
+    let mut screen = Screen::new((1200.0, 800.0));
+    screen.update(|s| emit(s, elsewhere("s1", false)));
+    let words = screen.words();
+    assert!(words.contains("Handing off"), "{words}");
+    assert!(!words.contains("Compacting"), "{words}");
+}
