@@ -45,13 +45,22 @@ export interface PushSnapshot {
   error: string | null;
 }
 
-/** What has to be deleted on `server`, when its switch may have left a row there. */
-function removalOf(server: ServerConfig, prefs: PushServerPrefs, forgotten: boolean): PushRemoval | null {
+/**
+ * What has to be deleted on `server`, when its switch may have left rows there:
+ * the known one, and one a later registration may have made before its answer
+ * was lost (a new token makes a new row).
+ */
+function removalsOf(server: ServerConfig, prefs: PushServerPrefs, forgotten: boolean): PushRemoval[] {
   const { deviceId, unanswered } = prefs;
-  if (!deviceId && !unanswered) return null;
   const base = { server: stripToken(server), forgotten, since: Date.now() };
-  return deviceId ? { ...base, deviceId } : { ...base, match: unanswered };
+  return [...(deviceId ? [{ ...base, deviceId }] : []), ...(unanswered ? [{ ...base, match: unanswered }] : [])];
 }
+
+const sameRemoval = (a: PushRemoval, b: PushRemoval) =>
+  a.server.id === b.server.id &&
+  a.deviceId === b.deviceId &&
+  a.match?.appId === b.match?.appId &&
+  a.match?.tokenSuffix === b.match?.tokenSuffix;
 
 export class PushController {
   private servers: ServerConfig[] = [];
@@ -193,8 +202,7 @@ export class PushController {
     this.update((s) => {
       const prefs = s.servers[serverId];
       if (!prefs) return;
-      const removal = server && removalOf(server, prefs, false);
-      if (removal) s.removals.push(removal);
+      if (server) s.removals.push(...removalsOf(server, prefs, false));
       s.servers[serverId] = { ...prefs, enabled: false, deviceId: undefined, unanswered: undefined };
     });
     await this.sync();
@@ -213,12 +221,12 @@ export class PushController {
     this.sent.delete(server.id);
     this.errors.delete(server.id);
     const prefs = this.state().servers[server.id];
-    const removal = prefs && removalOf(server, prefs, true);
+    const removals = prefs ? removalsOf(server, prefs, true) : [];
     const pending = this.state().removals.some((r) => r.server.id === server.id);
-    if (removal || pending) await this.keepSecrets(server);
+    if (removals.length || pending) await this.keepSecrets(server);
     this.update((s) => {
       for (const other of s.removals) if (other.server.id === server.id) other.forgotten = true;
-      if (removal) s.removals.push(removal);
+      s.removals.push(...removals);
       delete s.servers[server.id];
     });
     await this.sync();
@@ -308,18 +316,31 @@ export class PushController {
     return { ...server, token: (await this.deps.vault.get(id)) ?? undefined };
   }
 
+  /**
+   * A daemon in the app twice (by address and through the relay) has one row for
+   * both entries. While one of them is on, the row stays and is registered
+   * again, so that it carries that entry's choices.
+   */
+  private leftToAnother(deviceId: string): boolean {
+    const holders = Object.entries(this.state().servers).filter(([, p]) => p.enabled && p.deviceId === deviceId);
+    for (const [serverId] of holders) this.sent.delete(serverId);
+    return holders.length > 0;
+  }
+
   /** True when there is nothing left to retry for this row. */
   private async delete(removal: PushRemoval): Promise<boolean> {
     const { server: stored, forgotten } = removal;
     let done = Date.now() - removal.since > REMOVAL_TTL_MS;
+    // Asked first: leaving a shared row needs no call, so no reachable server.
+    if (!done && removal.deviceId) done = this.leftToAnother(removal.deviceId);
     if (!done) {
       try {
         const server = await this.withSecrets(stored, forgotten);
         // Without its credentials nothing the server says would be about this row.
         if (needsToken(server)) return false;
         const deviceId = removal.deviceId ?? (await this.findRow(server, removal.match));
-        if (!deviceId) return false;
-        await this.call(server, (api) => api.remove(deviceId));
+        if (deviceId === null) return false;
+        if (deviceId && !this.leftToAnother(deviceId)) await this.call(server, (api) => api.remove(deviceId));
         done = true;
       } catch (error) {
         // Gone already, or the daemon no longer lets this phone in.
@@ -328,7 +349,7 @@ export class PushController {
     }
     if (!done) return false;
     this.update((s) => {
-      s.removals = s.removals.filter((r) => !(r.server.id === stored.id && r.deviceId === removal.deviceId));
+      s.removals = s.removals.filter((r) => !sameRemoval(r, removal));
     });
     if (forgotten && !this.state().removals.some((r) => r.server.id === stored.id)) {
       await this.deps.vault.remove(vaultId(stored.id)).catch(() => undefined);
@@ -339,15 +360,17 @@ export class PushController {
   /**
    * The id of this phone's row when the registration's answer was lost: the one
    * the daemon lists, if only one can be it, else registered again to learn it.
-   * Null while there is no token to do that with.
+   * Undefined when it lists none (there is nothing to delete), null while there
+   * is no token to register with.
    */
-  private async findRow(server: ServerConfig, match: PushRowMatch | undefined): Promise<string | null> {
+  private async findRow(server: ServerConfig, match: PushRowMatch | undefined): Promise<string | null | undefined> {
     const platform = this.deps.native.platform;
-    const { devices = [] } = await this.call(server, (api) => api.status());
-    const mine = devices.filter(
+    const { devices } = await this.call(server, (api) => api.status());
+    const mine = (devices ?? []).filter(
       (d) => d.platform === platform && d.app_id === match?.appId && d.token_suffix === match?.tokenSuffix,
     );
     if (mine.length === 1) return mine[0]!.id;
+    if (devices && mine.length === 0) return undefined;
     const { info, token } = this;
     if (!info?.configured || !token) return null;
     const device = await this.call(server, (api) =>
