@@ -9,6 +9,11 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
   },
+  plugins: {
+    // iOS shows the banner of a notification that arrives while the app is open;
+    // `PushSupport` keeps it back for the session on screen.
+    PushNotifications: { presentationOptions: ['alert', 'sound'] },
+  },
   android: {
     // Never load http:// subresources into the https://localhost WebView.
     allowMixedContent: false,

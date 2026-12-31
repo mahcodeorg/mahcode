@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon of notifications: the launcher's chevron and cursor, white only (Android tints it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="420"
+    android:viewportHeight="420">
+    <group
+        android:translateX="-302"
+        android:translateY="-302">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M366,342 L536,512 L366,682 L316,632 L436,512 L316,392 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M612,352 H692 A16,16 0 0,1 708,368 V656 A16,16 0 0,1 692,672 H612 A16,16 0 0,1 596,656 V368 A16,16 0 0,1 612,352 Z" />
+    </group>
+</vector>
