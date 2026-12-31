@@ -216,7 +216,7 @@ pub(in crate::ui) fn view(s: &State, theme: &Theme, narrow: bool) -> Option<El> 
         .child(if ready {
             confirm
         } else {
-            confirm.disabled(true)
+            confirm.disabled(true).opacity(0.5)
         });
     Some(kit::sheet_dialog_tx(
         theme,
