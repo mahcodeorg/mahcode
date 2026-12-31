@@ -514,8 +514,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     });
                 }
             }
-            if target.is_some() {
-            }
+            if target.is_some() {}
         }
         let (title, subtitle) = window_title(s);
         let wide_top = safe_top;

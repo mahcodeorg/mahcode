@@ -474,15 +474,15 @@ fn medium_popover_refresh_is_not_covered_by_the_opener() {
     assert!(bot_refreshed, "overview-refresh should trigger MCP refresh");
 }
 
-#[path = "session_card/reconnect.rs"]
-mod reconnect;
-#[path = "session_card/subagents.rs"]
-mod subagents;
-#[path = "session_card/overlays.rs"]
-mod overlays;
 #[path = "session_card/automations_once.rs"]
 mod automations_once;
 #[path = "session_card/diffs.rs"]
 mod diffs;
+#[path = "session_card/overlays.rs"]
+mod overlays;
+#[path = "session_card/reconnect.rs"]
+mod reconnect;
 #[path = "session_card/rows.rs"]
 mod rows;
+#[path = "session_card/subagents.rs"]
+mod subagents;

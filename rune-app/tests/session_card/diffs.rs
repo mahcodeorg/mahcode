@@ -5,12 +5,26 @@ use mahcode_app::model::types::Message;
 #[test]
 fn file_diffs_skips_duplicate_call_ids_and_dialog_shows_total_stats() {
     let dup_msgs: Vec<Message> = serde_json::from_value(json!([
-        reply("a1", json!([
-            call("c1", "write", json!({"path": "garden/beds.md", "content": "one\ntwo\n"}), "ok", None),
-        ])),
-        reply("a2", json!([
-            call("c1", "write", json!({"path": "garden/beds.md", "content": "one\ntwo\n"}), "ok", None),
-        ])),
+        reply(
+            "a1",
+            json!([call(
+                "c1",
+                "write",
+                json!({"path": "garden/beds.md", "content": "one\ntwo\n"}),
+                "ok",
+                None
+            ),])
+        ),
+        reply(
+            "a2",
+            json!([call(
+                "c1",
+                "write",
+                json!({"path": "garden/beds.md", "content": "one\ntwo\n"}),
+                "ok",
+                None
+            ),])
+        ),
     ]))
     .unwrap();
     let diffs = file_diffs(&dup_msgs, "garden/beds.md");

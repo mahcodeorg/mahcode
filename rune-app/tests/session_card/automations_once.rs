@@ -15,7 +15,12 @@ fn missing_automation_asks_at_most_once_per_connection() {
     h.open("other");
     let first: Vec<_> = rx
         .try_iter()
-        .filter(|c| matches!(c.command, PrefCommand::LoadAutomations | PrefCommand::LoadProjects))
+        .filter(|c| {
+            matches!(
+                c.command,
+                PrefCommand::LoadAutomations | PrefCommand::LoadProjects
+            )
+        })
         .collect();
     assert_eq!(
         first.len(),
@@ -29,7 +34,12 @@ fn missing_automation_asks_at_most_once_per_connection() {
     h.open("other");
     let second: Vec<_> = rx
         .try_iter()
-        .filter(|c| matches!(c.command, PrefCommand::LoadAutomations | PrefCommand::LoadProjects))
+        .filter(|c| {
+            matches!(
+                c.command,
+                PrefCommand::LoadAutomations | PrefCommand::LoadProjects
+            )
+        })
         .collect();
     assert!(
         second.is_empty(),
@@ -47,7 +57,12 @@ fn missing_automation_asks_at_most_once_per_connection() {
     h.open("other");
     let after_reconnect: Vec<_> = rx
         .try_iter()
-        .filter(|c| matches!(c.command, PrefCommand::LoadAutomations | PrefCommand::LoadProjects))
+        .filter(|c| {
+            matches!(
+                c.command,
+                PrefCommand::LoadAutomations | PrefCommand::LoadProjects
+            )
+        })
         .collect();
     assert_eq!(
         after_reconnect.len(),

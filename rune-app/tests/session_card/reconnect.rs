@@ -60,9 +60,7 @@ fn reconnect_refreshes_open_session_card_and_never_treats_session_as_bot() {
         "reconnect should re-read MCP for the open session: {fetched:?}"
     );
     assert!(
-        fetched
-            .iter()
-            .any(|w| matches!(w, Want::Quota { .. })),
+        fetched.iter().any(|w| matches!(w, Want::Quota { .. })),
         "reconnect should re-read quota for the open session's model: {fetched:?}"
     );
 }

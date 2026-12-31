@@ -100,30 +100,34 @@ fn options_menu_not_clipped_in_low_card_dismisses_and_deletes_private_session() 
     h.click("session-card-options");
     assert!(h.shows("session-card-menu"));
     let menu = h.rect("session-card-menu").expect("menu rect");
-    let refresh = h.rect("session-card-menu-refresh").expect("refresh item rect");
+    let refresh = h
+        .rect("session-card-menu-refresh")
+        .expect("refresh item rect");
     assert!(
         refresh[1] + refresh[3] <= menu[1] + menu[3] + 1.0,
         "menu item must not be clipped by the card: menu={menu:?} refresh={refresh:?}"
     );
     // The menu must not be ancestor-clipped inside the card either: check the card's bottom vs menu's bottom.
-    let card_el = h
-        .rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with("session-card-plain-")))
-        .expect("card element");
+    let card_el =
+        h.rt.elements()
+            .into_iter()
+            .find(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("session-card-plain-"))
+            })
+            .expect("card element");
     let card = h.rect(card_el.key.as_deref().unwrap()).expect("card rect");
     assert!(
         menu[1] + menu[3] <= 200.0 && menu[3] >= 60.0,
         "menu should keep its full height outside the low card ({card:?}): menu={menu:?}"
     );
     // Verify the menu is NOT a descendant of the clipped card element.
-    let menu_el = h
-        .rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("session-card-menu"))
-        .expect("menu element");
+    let menu_el =
+        h.rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("session-card-menu"))
+            .expect("menu element");
     assert!(
         !menu_el.path.starts_with(&format!("{}/", card_el.path)),
         "menu must be mounted outside the clipped card: menu_path={} card_path={}",
