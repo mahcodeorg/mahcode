@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/errors';
 import type { SessionRecord } from '../api/types';
 import { createDraftSession, DraftPermissionModeError } from './createDraftSession';
 
@@ -31,6 +32,13 @@ describe('createDraftSession', () => {
     const failure = await createDraftSession(api, { workspaceId: 'w1', projectId: 'p1' }, { model: null, permissionMode: 'ask' }).catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(DraftPermissionModeError);
     expect(failure).toMatchObject({ record: { id: 's1' }, mode: 'ask', message: 'boom' });
+  });
+  it('words an unsupported permission mode like the app does', async () => {
+    const refusal = new ApiError('daemon text', 422, 'unsupported_permission_mode');
+    const { api } = fakeApi({ updateSession: vi.fn().mockRejectedValue(refusal) });
+    const failure = await createDraftSession(api, { workspaceId: 'w1', projectId: 'p1' }, { model: null, permissionMode: 'ask' }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(DraftPermissionModeError);
+    expect(failure).toMatchObject({ message: 'this model does not support it. Pick another mode or model.', cause: refusal });
   });
   it('does not touch permissions when inheriting the default', async () => {
     const { api } = fakeApi({ getSession: vi.fn().mockResolvedValue(record({ selected_model: 'm1' })) });

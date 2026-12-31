@@ -3,6 +3,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/errors';
 import type { ApiClient } from '../../api/http';
 import type { MahcodeSocket } from '../../api/ws';
 import { toast } from '../ui/Toast';
@@ -121,6 +122,35 @@ describe('a new session whose permission mode cannot be set', () => {
     expect(pane.createSession).toHaveBeenCalledTimes(1);
     expect(updateSession).toHaveBeenLastCalledWith('s1', { permission_mode: null });
     expect(pane.send).toHaveBeenCalledTimes(1);
+    pane.unmount();
+  });
+
+  it('creates a new session when the kept one is gone', async () => {
+    const updateSession = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockRejectedValueOnce(new ApiError('session not found', 404))
+      .mockResolvedValue({ ...record, id: 's2' });
+    const pane = await open(updateSession);
+    pane.createSession.mockResolvedValueOnce(record).mockResolvedValue({ ...record, id: 's2' });
+    await pane.pick('Ask for approval');
+    await pane.type('hello');
+
+    await pane.submit();
+    await pane.submit();
+    expect(pane.createSession).toHaveBeenCalledTimes(1);
+    expect(pane.send).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenLastCalledWith(
+      'Could not set the permission mode to "Ask for approval", so the message was not sent: session not found',
+      'error',
+      8000,
+    );
+
+    await pane.submit();
+    expect(pane.createSession).toHaveBeenCalledTimes(2);
+    expect(updateSession).toHaveBeenLastCalledWith('s2', { permission_mode: 'ask' });
+    expect(pane.send).toHaveBeenCalledTimes(1);
+    expect(pane.send).toHaveBeenCalledWith(expect.objectContaining({ session_id: 's2' }));
     pane.unmount();
   });
 

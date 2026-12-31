@@ -1,5 +1,6 @@
 // Turns a draft into a real session on the daemon (first message time).
 
+import { ApiError } from '../api/errors';
 import type { ApiClient } from '../api/http';
 import type { PermissionMode } from '../api/permissions';
 import { updateSessionPermission } from '../api/permissionsHttp';
@@ -22,7 +23,8 @@ export class DraftPermissionModeError extends Error {
     readonly mode: PermissionMode | null,
     cause: unknown,
   ) {
-    super((cause as Error).message, { cause });
+    const unsupported = cause instanceof ApiError && cause.code === 'unsupported_permission_mode';
+    super(unsupported ? 'this model does not support it. Pick another mode or model.' : (cause as Error).message, { cause });
     this.name = 'DraftPermissionModeError';
   }
 }
