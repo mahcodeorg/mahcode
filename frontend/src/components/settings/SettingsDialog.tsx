@@ -3,6 +3,7 @@ import { useMemo, useState, type KeyboardEvent } from 'react';
 import type { ApiClient } from '../../api/http';
 import type { ModelInfo, ProjectRecord } from '../../api/types';
 import type { ConnectionState, MahcodeSocket } from '../../api/ws';
+import { isCapacitorNative } from '../../lib/platform';
 import type { ServerConfig } from '../../store/servers';
 import { QuotaTab } from './quota/QuotaTab';
 import { AboutSection } from './sections/AboutSection';
@@ -13,13 +14,14 @@ import { GeneralSection } from './sections/GeneralSection';
 import { KeyboardSection } from './sections/KeyboardSection';
 import { McpSection } from './sections/McpSection';
 import { ModelsSection } from './sections/ModelsSection';
+import { NotificationsSection } from './sections/NotificationsSection';
 import { UtilityModelsSection } from './sections/UtilityModelsSection';
 import { PermissionsSection } from './sections/PermissionsSection';
 import { ServerSection } from './sections/ServerSection';
 import { SpeechRecognitionSection } from './sections/SpeechRecognitionSection';
 import { TelegramSection } from './sections/TelegramSection';
 import { SettingsShell, type SettingsNavGroup } from './SettingsShell';
-import { filterNav, stepSection, type SettingsSectionId } from './settingsNav';
+import { filterNav, platformNav, stepSection, type SettingsSectionId } from './settingsNav';
 import type { UiPrefsAccess } from './settingsTypes';
 import { useSettingsSection } from './useSettingsSection';
 
@@ -46,7 +48,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const { server, version, connection, onClose, onManageServers, api, models, ui } = props;
   const [section, setSection] = useSettingsSection(props.initialSection);
   const [query, setQuery] = useState('');
-  const filteredGroups = useMemo(() => filterNav(query), [query]);
+  const filteredGroups = useMemo(() => filterNav(query, platformNav(isCapacitorNative())), [query]);
   const shellGroups = useMemo<SettingsNavGroup<SettingsSectionId>[]>(
     () => filteredGroups.map((group) => ({ heading: group.heading, items: group.sections })),
     [filteredGroups],
@@ -66,6 +68,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
         return <GeneralSection ui={ui} />;
       case 'appearance':
         return <AppearanceSection ui={ui} />;
+      case 'notifications':
+        return <NotificationsSection server={server} />;
       case 'keyboard':
         return <KeyboardSection />;
       case 'models':
