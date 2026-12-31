@@ -2,7 +2,7 @@
 # Add a notarized disk image to an existing release by hand, with its line in
 # SHA256SUMS. Run it wherever the DMG was built:
 #
-#   ./scripts/release-add-dmg.sh target/macos/mahcode-<version>-arm64.dmg
+#   ./scripts/release-add-dmg.sh target/rune-app/macos/mahcode-<version>-arm64.dmg
 #
 # GH_REPO selects another repository than this checkout's.
 set -euo pipefail

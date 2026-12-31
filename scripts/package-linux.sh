@@ -7,8 +7,7 @@ set -euo pipefail
 #   ./scripts/package-linux.sh build --input DIR [--out DIR] [--arch LIST]
 #   ./scripts/package-linux.sh aur   --input DIR [--out DIR]
 #
-#   --input DIR  holds mahcode-<version>-<target>.tar.gz and
-#                mahcode-gui-<version>-<target>.tar.gz (for `aur` also
+#   --input DIR  holds mahcode-<version>-<target>.tar.gz (for `aur` also
 #                SHA256SUMS; only that file is needed)
 #   --out DIR    default: target/linux-packages
 #   --arch LIST  "x86_64 aarch64" (default: both)
@@ -35,7 +34,7 @@ die() {
     exit 1
 }
 
-usage() { sed -n '4,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 find_nfpm() {
     if [[ -n "${NFPM:-}" ]]; then
@@ -70,7 +69,7 @@ check_glibc() {
 
 # nfpm configuration for one architecture; paths are relative to $WORK/<target>.
 write_config() {
-    local arch="$1" daemon="$2" app="$3"
+    local arch="$1" daemon="$2"
     cat <<YAML
 name: mahcode
 arch: $arch
@@ -79,7 +78,7 @@ version: $VERSION
 section: devel
 priority: optional
 maintainer: mahcodeorg <mahcodeorg@users.noreply.github.com>
-description: Coding agent daemon, CLI and desktop app.
+description: Coding agent daemon and CLI.
 homepage: https://github.com/mahcodeorg/mahcode
 license: MIT OR Apache-2.0
 contents:
@@ -88,14 +87,10 @@ contents:
   - {dst: /usr/share/doc/mahcode, type: dir}
   - {dst: /usr/share/licenses/mahcode, type: dir}
   - {src: $daemon/mahcode, dst: /usr/bin/mahcode, file_info: {mode: 0755}}
-  - {src: $app/mahcode-gui, dst: /usr/bin/mahcode-gui, file_info: {mode: 0755}}
-  - {src: $SRC/open-app, dst: /usr/lib/mahcode/open-app, file_info: {mode: 0755}}
   - {src: marker-deb, dst: /usr/lib/mahcode/package, packager: deb, file_info: {mode: 0644}}
   - {src: marker-rpm, dst: /usr/lib/mahcode/package, packager: rpm, file_info: {mode: 0644}}
   - {src: marker-arch, dst: /usr/lib/mahcode/package, packager: archlinux, file_info: {mode: 0644}}
   - {src: $SRC/mahcode.service, dst: /usr/lib/systemd/user/mahcode.service, file_info: {mode: 0644}}
-  - {src: $SRC/Mahcode.desktop, dst: /usr/share/applications/Mahcode.desktop, file_info: {mode: 0644}}
-  - {src: $app/mahcode.png, dst: /usr/share/icons/hicolor/256x256/apps/mahcode.png, file_info: {mode: 0644}}
   - {src: $daemon/README.md, dst: /usr/share/doc/mahcode/README.md, file_info: {mode: 0644}}
   - {src: $daemon/LICENSE-MIT, dst: /usr/share/licenses/mahcode/LICENSE-MIT, file_info: {mode: 0644}}
   - {src: $daemon/LICENSE-APACHE, dst: /usr/share/licenses/mahcode/LICENSE-APACHE, file_info: {mode: 0644}}
@@ -103,18 +98,15 @@ scripts:
   postinstall: $SRC/postinstall.sh
   postremove: $SRC/postremove.sh
 overrides:
-  # WebKitGTK is only recommended: apt and dnf install it by default, and a
-  # server leaves it out with --no-install-recommends / weak_deps=False.
+  # git and the desktop helpers are only recommended.
   deb:
     depends: ["libc6 (>= $GLIBC_MIN)", "libstdc++6 (>= $GCC_MIN)", "libgcc-s1"]
-    recommends: ["libwebkit2gtk-4.1-0", "libgtk-3-0", "git", "xdg-utils", "libnotify-bin"]
+    recommends: ["git", "xdg-utils", "libnotify-bin"]
   rpm:
     depends: ["glibc >= $GLIBC_MIN", "libstdc++ >= $GCC_MIN", "libgcc"]
-    recommends: ["webkit2gtk4.1", "gtk3", "git", "xdg-utils", "libnotify"]
-  # pacman installs no optional dependencies by itself, so the app's libraries
-  # are required here.
+    recommends: ["git", "xdg-utils", "libnotify"]
   archlinux:
-    depends: ["glibc>=$GLIBC_MIN", "gcc-libs", "gtk3", "webkit2gtk-4.1"]
+    depends: ["glibc>=$GLIBC_MIN", "gcc-libs"]
 archlinux:
   scripts:
     postupgrade: $SRC/postinstall.sh
@@ -122,7 +114,7 @@ YAML
 }
 
 build() {
-    local arch target deb_arch daemon app stage
+    local arch target deb_arch daemon stage
     find_nfpm
     for arch in $ARCHS; do
         case "$arch" in
@@ -132,17 +124,14 @@ build() {
         esac
         target="$arch-unknown-linux-gnu"
         daemon="mahcode-$VERSION-$target"
-        app="mahcode-gui-$VERSION-$target"
         stage="$WORK/$target"
         mkdir "$stage"
         tar -xzf "$INPUT/$daemon.tar.gz" -C "$stage"
-        tar -xzf "$INPUT/$app.tar.gz" -C "$stage"
         check_glibc "$stage/$daemon/mahcode"
-        check_glibc "$stage/$app/mahcode-gui"
         echo deb >"$stage/marker-deb"
         echo rpm >"$stage/marker-rpm"
         echo arch >"$stage/marker-arch"
-        write_config "$deb_arch" "$daemon" "$app" >"$stage/nfpm.yaml"
+        write_config "$deb_arch" "$daemon" >"$stage/nfpm.yaml"
         (
             cd "$stage"
             "$NFPM" package -f nfpm.yaml -p deb -t "$OUT/mahcode_${VERSION}_${deb_arch}.deb"
@@ -157,13 +146,11 @@ build() {
 aur() {
     local sums="$INPUT/SHA256SUMS" asset sha list=""
     [[ -f "$sums" ]] || die "$sums not found"
-    for asset in "mahcode-$VERSION-x86_64-unknown-linux-gnu.tar.gz" \
-        "mahcode-gui-$VERSION-x86_64-unknown-linux-gnu.tar.gz"; do
-        sha="$(awk -v f="$asset" '$2 == f { print $1; exit }' "$sums")"
-        [[ -n "$sha" ]] || die "no checksum for $asset in $sums"
-        list+="'$sha' "
-    done
-    for asset in mahcode.service Mahcode.desktop open-app; do
+    asset="mahcode-$VERSION-x86_64-unknown-linux-gnu.tar.gz"
+    sha="$(awk -v f="$asset" '$2 == f { print $1; exit }' "$sums")"
+    [[ -n "$sha" ]] || die "no checksum for $asset in $sums"
+    list="'$sha' "
+    for asset in mahcode.service; do
         cp "$SRC/$asset" "$OUT/$asset"
         list+="'$(sha256sum "$OUT/$asset" | awk '{ print $1 }')' "
     done
