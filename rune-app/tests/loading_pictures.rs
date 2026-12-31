@@ -30,7 +30,7 @@ fn pixels<S: 'static>(rt: &Runtime<S>, (w, h): (u32, u32)) -> Vec<u8> {
     .srgb_blend(rt.srgb_blend())
     .spatial_nodes(rt.spatial_nodes());
     cpu_boot::paint(&scene, &mut Target::new(&mut px, w, h), 1).unwrap();
-    for bgra in px.chunks_exact_mut(4) {
+    for bgra in px.as_chunks_mut::<4>().0 {
         bgra.swap(0, 2);
     }
     px
@@ -90,7 +90,12 @@ fn frame_strip(dir: &Path) {
     let mut strip = vec![0; (strip_width * HEIGHT * 4) as usize];
     for frame in 0..FRAMES {
         let image = pixels(&rt, (WIDTH, HEIGHT));
-        for (y, line) in image.chunks_exact((WIDTH * 4) as usize).enumerate() {
+        for (y, line) in image
+            .as_chunks::<{ (WIDTH * 4) as usize }>()
+            .0
+            .iter()
+            .enumerate()
+        {
             let at = (y * strip_width as usize + (frame * WIDTH) as usize) * 4;
             strip[at..at + line.len()].copy_from_slice(line);
         }
