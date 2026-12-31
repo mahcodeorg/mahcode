@@ -63,10 +63,12 @@ fn main() {
         }
     }
     if let Commands::RelayServer { .. } = &command {
-        // Read the (root-only) enrollment token before an optional
+        // Read the (root-only) enrollment token and push keys before an optional
         // `MAHCODE_RUN_AS` drop, then harden like `serve`.
-        let prepared = mahcode_server::relay::config::preload_enroll_token()
-            .and_then(|()| privilege::prepare_daemon(None));
+        let prepared = mahcode_server::relay::config::preload_enroll_token().and_then(|()| {
+            mahcode_server::relay::push::preload_keys();
+            privilege::prepare_daemon(None)
+        });
         if let Err(e) = prepared {
             eprintln!("mahcode: {e}");
             process::exit(1);

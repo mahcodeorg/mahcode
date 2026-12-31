@@ -501,6 +501,7 @@ impl Database {
         db_migrations::migrate_engine_bindings(&conn)?;
         db_migrations::migrate_reaction_markers(&conn)?;
         db_migrations::migrate_relay_devices(&conn)?;
+        crate::push::db::migrate_push_devices(&conn)?;
         db_migrations::migrate_provider_charges(&conn)?;
         automations::migrate_automations(&conn)?;
         crate::db_migrations_bots::migrate_bots(&conn)?;

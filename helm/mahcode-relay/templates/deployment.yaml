@@ -48,6 +48,24 @@ spec:
             - name: MAHCODE_TRUSTED_PROXIES
               value: {{ . | quote }}
             {{- end }}
+            {{- if .Values.push.existingSecret }}
+            {{- if and .Values.push.apns.keyId .Values.push.apns.teamId }}
+            - name: MAHCODE_APNS_KEY_FILE
+              value: "{{ .Values.push.mountPath }}/apns-key.p8"
+            - name: MAHCODE_APNS_KEY_ID
+              value: {{ .Values.push.apns.keyId | quote }}
+            - name: MAHCODE_APNS_TEAM_ID
+              value: {{ .Values.push.apns.teamId | quote }}
+            {{- end }}
+            {{- if .Values.push.fcm.enabled }}
+            - name: MAHCODE_FCM_SERVICE_ACCOUNT_FILE
+              value: "{{ .Values.push.mountPath }}/fcm-service-account.json"
+            {{- end }}
+            {{- with .Values.push.appIds }}
+            - name: MAHCODE_PUSH_APP_IDS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
           # Start as root only to read the 0400 token file; the relay then
           # drops to MAHCODE_RUN_AS before serving. No other capabilities.
           securityContext:
@@ -84,6 +102,11 @@ spec:
             - name: secrets
               mountPath: {{ .Values.secretsMountPath }}
               readOnly: true
+            {{- if .Values.push.existingSecret }}
+            - name: push-keys
+              mountPath: {{ .Values.push.mountPath }}
+              readOnly: true
+            {{- end }}
             - name: data
               mountPath: {{ .Values.persistence.mountPath }}
             - name: tmp
@@ -96,6 +119,21 @@ spec:
               - key: enroll-token
                 path: enroll-token
             defaultMode: 256 # 0400; root-owned (no fsGroup), unreadable after the drop
+        {{- if .Values.push.existingSecret }}
+        - name: push-keys
+          secret:
+            secretName: {{ .Values.push.existingSecret | quote }}
+            items:
+              {{- if and .Values.push.apns.keyId .Values.push.apns.teamId }}
+              - key: {{ .Values.push.apns.secretKey | quote }}
+                path: apns-key.p8
+              {{- end }}
+              {{- if .Values.push.fcm.enabled }}
+              - key: {{ .Values.push.fcm.secretKey | quote }}
+                path: fcm-service-account.json
+              {{- end }}
+            defaultMode: 256 # 0400, read before the privilege drop
+        {{- end }}
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "mahcode-relay.fullname" . }}-data

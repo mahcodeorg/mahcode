@@ -51,6 +51,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 [profile.dev]
 debug = "line-tables-only"
 
+# Unoptimised, a test RSA key takes many seconds to generate.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+
 # Release builds: line tables only, so release artifacts stay small too.
 [profile.release]
 debug = "line-tables-only"

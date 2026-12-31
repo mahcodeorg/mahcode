@@ -4,6 +4,7 @@ use std::str::FromStr;
 
 use mahcode_core::SessionId;
 
+use crate::ServerError;
 use crate::db::Database;
 
 use super::store::PrivateBot;
@@ -51,27 +52,43 @@ impl<'a> Hidden<'a> {
     /// The private bot `session_id` belongs to: its own chat, a session in its
     /// project, one it started, or a subagent of any of those.
     pub(crate) fn owner(&self, session_id: SessionId) -> Option<&PrivateBot> {
+        self.try_owner(session_id).ok().flatten()
+    }
+
+    /// Whether `session_id` is private, for a caller that must not take an
+    /// error for "no": [`Self::from_app`] does.
+    pub(crate) fn check_session(
+        db: &'a Database,
+        session_id: SessionId,
+    ) -> Result<bool, ServerError> {
+        let bots = db.private_bots()?;
+        Ok(Self { db, bots }.try_owner(session_id)?.is_some())
+    }
+
+    fn try_owner(&self, session_id: SessionId) -> Result<Option<&PrivateBot>, ServerError> {
         if self.is_empty() {
-            return None;
+            return Ok(None);
         }
         let mut next = Some(session_id);
         for _ in 0..MAX_DEPTH {
-            let current = next?;
+            let Some(current) = next else { break };
             let text = current.to_string();
             if let Some(bot) = self.bots.iter().find(|bot| bot.session_id == text) {
-                return Some(bot);
+                return Ok(Some(bot));
             }
-            let lineage = self.db.session_lineage(&current).ok().flatten()?;
+            let Some(lineage) = self.db.session_lineage(&current)? else {
+                break;
+            };
             let found = self.bots.iter().find(|bot| {
                 lineage.restricted_by.as_deref() == Some(bot.bot_id.as_str())
                     || bot.project_id == lineage.project
             });
             if found.is_some() {
-                return found;
+                return Ok(found);
             }
             next = lineage.parent;
         }
-        None
+        Ok(None)
     }
 
     pub(crate) fn session(&self, session_id: SessionId) -> bool {

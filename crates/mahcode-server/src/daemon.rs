@@ -458,6 +458,7 @@ pub async fn start_server(
     let mailbox_checker = crate::mailbox_check::spawn_mailbox_checker(state.clone());
     let bot_auto_compact = crate::bot_compactor::spawn_bot_auto_compact(state.clone());
     let bot_idle_compact = crate::bot_compactor::spawn_bot_idle_compact(state.clone());
+    let push_notifier = crate::push::notifier::spawn_push_notifier(state.clone());
     let relay = state.relay.clone();
     let router =
         build_router_with_cors(state, config.api_token, remote_api, config.allowed_origins)
@@ -492,6 +493,7 @@ pub async fn start_server(
     process_wake.abort();
     session_wake.abort();
     mailbox_checker.abort();
+    push_notifier.abort();
     bot_auto_compact.abort();
     bot_idle_compact.abort();
     relay.stop();
