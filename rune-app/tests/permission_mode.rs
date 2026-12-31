@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 
 #[path = "permission_mode/support.rs"]
 mod support;
+#[path = "permission_mode/toolbar.rs"]
+mod toolbar;
 use support::*;
 
 #[test]

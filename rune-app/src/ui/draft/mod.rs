@@ -168,6 +168,7 @@ impl State {
         self.close_status_bar_overlays();
         self.picker.open = false;
         self.permission_picker.open = false;
+        self.composer_more = None;
         self.composer_dragging = false;
         self.sidebar.menu = None;
         self.sidebar.session_menu = None;
@@ -190,6 +191,7 @@ impl State {
             self.active_page = ActivePage::Chat;
             self.picker.open = false;
             self.permission_picker.open = false;
+            self.composer_more = None;
             self.mark_read_if_unread();
         }
     }
