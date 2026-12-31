@@ -221,6 +221,7 @@ pub fn start_with_updater(
 
     let mut socket_arc = None;
     state.link = None;
+    state.permission_picker.preview = opts.headless && matches!(source, Source::Fixtures(_));
     if let Some((url, token, gate, relay_channel, is_relay)) = &daemon {
         let auth_updater = updater.clone();
         gate.set_on_change(move |new_auth| {

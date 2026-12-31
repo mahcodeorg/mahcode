@@ -90,12 +90,14 @@ impl State {
             self.close_compaction_live();
             self.close_process_log();
             self.picker.open = false;
+            self.permission_picker.open = false;
             self.diff_ui.clear();
             self.rail.reset();
             self.composer_dragging = false;
             self.set_preview_session(&session_id);
         } else if was_managed {
             self.picker.open = false;
+            self.permission_picker.open = false;
             self.rail.reset();
             self.composer_dragging = false;
             if self.focused_session_id() != Some(session_id.as_str()) {
@@ -117,6 +119,7 @@ impl State {
             self.ask(Request::Branch {
                 session_id: session_id.clone(),
             });
+            self.fetch_session_permission(&session_id);
         }
         let chat = self.chats.entry(session_id.clone()).or_default();
         if opened {
@@ -217,6 +220,7 @@ impl State {
         }
         self.rail.reset();
         self.picker.open = false;
+        self.permission_picker.open = false;
         self.composer_dragging = false;
         // A private chat is never asked for.
         if !private {
@@ -227,6 +231,7 @@ impl State {
                 self.ask(Request::Branch {
                     session_id: session_id.to_owned(),
                 });
+                self.fetch_session_permission(session_id);
             }
             self.read_chat(session_id);
             self.load_processes(session_id);
@@ -293,6 +298,7 @@ impl State {
         };
         self.reopen_managed = None;
         self.picker.open = false;
+        self.permission_picker.open = false;
         self.composer_dragging = false;
         self.rail.reset();
         self.after_tab_focus_change(prev_sid, next_sid);
@@ -348,6 +354,7 @@ impl State {
         self.close_compaction_live();
         self.close_process_log();
         self.picker.open = false;
+        self.permission_picker.open = false;
         let prev_sid = self.chat_id();
         if let Some(layout) = self.layout.take() {
             let next = crate::model::layout::ops::close_focused_op(layout);

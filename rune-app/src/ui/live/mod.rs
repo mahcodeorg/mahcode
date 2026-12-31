@@ -154,6 +154,7 @@ impl State {
             self.rebuild(&session_id);
             self.reload(&session_id);
             self.load_processes(&session_id);
+            self.fetch_session_permission(&session_id);
         }
         if self.overview.compaction_live.is_some() {
             self.refresh_compaction_live();
@@ -663,8 +664,9 @@ impl State {
                     session.summarizing = false;
                 }
                 if self.chats.contains_key(&session_id) {
-                    after.reload.insert(session_id);
+                    after.reload.insert(session_id.clone());
                 }
+                self.refresh_open_session_permission(&session_id);
             }
             Event::BotContextUpdateStarted { bot_id, .. } => {
                 let clock = self.overview.update_card.hide_at.unwrap_or(0.0);
@@ -779,6 +781,7 @@ impl State {
                 if let Some(session) = self.overview.store.session_mut(&session_id) {
                     session.selected_model = selected_model;
                 }
+                self.refresh_open_session_permission(&session_id);
             }
             Event::SessionDeleted { session_id } => {
                 self.on_session_deleted(&session_id, true);
@@ -798,7 +801,10 @@ impl State {
                 // It may be the first of a new project; there is no event for those.
                 self.read_sidebar(sidebar_api::Want::Projects);
             }
-            Event::SessionMetadataChanged { .. } => after.sessions = true,
+            Event::SessionMetadataChanged { session_id, .. } => {
+                after.sessions = true;
+                self.refresh_open_session_permission(&session_id);
+            }
             Event::WorkspaceCreated { workspace } | Event::WorkspaceUpdated { workspace } => {
                 self.read_sidebar(sidebar_api::Want::Workspaces(workspace.project_id));
             }

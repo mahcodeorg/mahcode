@@ -148,8 +148,9 @@ impl State {
                     session.compacting = false;
                 }
                 if self.chats.contains_key(&session_id) {
-                    after.reload.insert(session_id);
+                    after.reload.insert(session_id.clone());
                 }
+                self.refresh_open_session_permission(&session_id);
             }
             _ => {}
         }

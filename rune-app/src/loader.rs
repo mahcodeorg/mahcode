@@ -135,17 +135,37 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             token,
             target,
             model,
+            permission_mode,
             existing,
         } => Reply::SessionCreated {
             result: crate::model::create::api::create_session(
                 source,
                 &target,
                 model.as_deref(),
+                permission_mode,
                 existing.as_deref(),
             )
             .map(Box::new),
             key,
             token,
+        },
+        Request::SessionPermission { session_id } => Reply::SessionPermission {
+            result: crate::model::permissions::fetch_session_permission(source, &session_id),
+            session_id,
+        },
+        Request::SetSessionPermission {
+            session_id,
+            permission_mode,
+            seq,
+        } => Reply::SessionPermissionSet {
+            result: crate::model::permissions::patch_session_permission(
+                source,
+                &session_id,
+                permission_mode,
+            ),
+            session_id,
+            permission_mode,
+            seq,
         },
         Request::Favorites => Reply::Favorites(source.favorites()),
         Request::Engines => Reply::Engines(source.engines()),
