@@ -249,6 +249,7 @@ impl State {
             self.load_processes(session_id);
         }
         self.watch();
+        self.mark_read_if_open(session_id);
         self.count_session_in_front();
         self.sync_layout_workspace();
     }

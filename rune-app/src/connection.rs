@@ -102,6 +102,15 @@ pub struct Connection {
 }
 
 impl Connection {
+    /// A second client on the connected relay channel.
+    pub(crate) fn relay_client(&self, base: &str) -> Option<crate::model::api::Client> {
+        Some(crate::model::api::Client::through_relay(
+            base,
+            Arc::clone(self.relay_channel.as_ref()?),
+            Arc::clone(self.gate.as_ref()?),
+        ))
+    }
+
     /// No token can be had: nothing is sent, and the app says so.
     pub fn reject_token(&self) {
         if let Some(gate) = &self.gate {

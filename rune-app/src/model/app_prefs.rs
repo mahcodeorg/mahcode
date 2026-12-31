@@ -174,6 +174,8 @@ pub enum SettingsSection {
     #[default]
     General,
     Appearance,
+    /// Listed only where push can work.
+    Notifications,
     Keyboard,
     Models,
     Utility,
@@ -211,6 +213,11 @@ const APP_SECTIONS: &[SectionMeta] = &[
         id: SettingsSection::Appearance,
         label: "Appearance",
         keywords: "theme dark light text size font sidebar panel layout animation slide bubble style chat",
+    },
+    SectionMeta {
+        id: SettingsSection::Notifications,
+        label: "Notifications",
+        keywords: "push alerts finished questions permission banner test",
     },
     SectionMeta {
         id: SettingsSection::Keyboard,
@@ -303,6 +310,11 @@ pub fn section_meta(id: SettingsSection) -> SectionMeta {
 /// Filters navigation groups by `query` (matching label or keywords, case-insensitive) and
 /// drops empty groups, matching `filterNav` in `settingsNav.ts`.
 pub fn filter_groups(query: &str) -> Vec<NavGroupMeta> {
+    filter_nav(query, false)
+}
+
+/// [`filter_groups`] with the Notifications page where the platform has push.
+pub fn filter_nav(query: &str, has_push: bool) -> Vec<NavGroupMeta> {
     let needle = query.trim().to_lowercase();
     ALL_GROUPS
         .iter()
@@ -310,6 +322,7 @@ pub fn filter_groups(query: &str) -> Vec<NavGroupMeta> {
             let matched: Vec<SectionMeta> = sections
                 .iter()
                 .copied()
+                .filter(|s| has_push || s.id != SettingsSection::Notifications)
                 .filter(|s| {
                     needle.is_empty()
                         || s.label.to_lowercase().contains(&needle)

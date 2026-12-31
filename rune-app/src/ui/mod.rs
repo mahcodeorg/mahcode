@@ -25,6 +25,8 @@ pub mod permission_picker;
 pub mod preferences;
 pub mod process_log;
 mod prompts;
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+pub mod push_apple;
 mod send;
 pub mod servers;
 pub mod session_card;
@@ -69,6 +71,7 @@ pub const PINNED_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x7069_6e73_796e_
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut dirty = s.sync_server_error();
+    dirty |= s.poll_push();
     dirty |= s.expire_toast(clock, tx);
     dirty |= s.poll_copy(clock, tx);
     dirty |= s.diff_ui.poll(clock);

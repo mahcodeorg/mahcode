@@ -8,6 +8,7 @@ mod general;
 mod keyboard;
 mod mcp;
 mod models;
+mod notifications;
 pub mod panels;
 mod permissions;
 pub(in crate::ui) mod quota;
@@ -479,6 +480,7 @@ impl State {
             SettingsSection::Telegram => self.load_telegram_settings(),
             SettingsSection::Speech => self.load_speech_settings(),
             SettingsSection::Devices => self.load_devices_settings(),
+            SettingsSection::Notifications => self.push_read_status(),
             _ => {}
         }
     }
@@ -501,6 +503,7 @@ fn nav_visual(id: SettingsSection) -> (&'static rune::Icon, Tone) {
     match id {
         SettingsSection::General => (&icons::SLIDERS_HORIZONTAL, Tone::Accent),
         SettingsSection::Appearance => (&icons::PALETTE, Tone::Accent),
+        SettingsSection::Notifications => (&icons::BELL, Tone::Warn),
         SettingsSection::Keyboard => (&icons::KEYBOARD, Tone::Warn),
         SettingsSection::Models => (&icons::SPARK, Tone::Accent),
         SettingsSection::Utility => (&icons::WRENCH, Tone::Success),
@@ -521,7 +524,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
         return Vec::new();
     }
     let phone = width < kit::SETTINGS_PHONE_BREAK;
-    let filtered = app_prefs::filter_groups(&s.app_settings.filter.text);
+    let filtered = app_prefs::filter_nav(&s.app_settings.filter.text, s.push.is_some());
 
     let item_lists: Vec<Vec<NavItem<'_, SettingsSection>>> = filtered
         .iter()
@@ -588,6 +591,7 @@ pub fn view(s: &State, theme: &Theme, width: f32, height: f32) -> Vec<El> {
     let page = match active {
         SettingsSection::General => general::view(s, theme, phone),
         SettingsSection::Appearance => appearance::view(s, theme, phone),
+        SettingsSection::Notifications => notifications::view(s, theme, phone),
         SettingsSection::Keyboard => keyboard::view(s, theme, phone),
         SettingsSection::Models => models::view(s, theme, phone),
         SettingsSection::Utility => utility::view(s, theme, phone),

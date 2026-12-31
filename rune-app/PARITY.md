@@ -72,7 +72,7 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [x] Shared loading indicators and animated skeletons with reduced-motion support (mailbox #424).
 - [ ] Model stats from Artificial Analysis (Алёна, changes asked in mailbox #253).
 - [ ] Preview builds for macOS, iOS and Android (Алёна, mailbox #246).
-- Push notifications: on hold, not approved.
+- [x] Push notifications for iPhone and Mac, as in the web app. Android has none: Rune cannot yet bundle the library it would need.
 
 ## Rules for every item
 

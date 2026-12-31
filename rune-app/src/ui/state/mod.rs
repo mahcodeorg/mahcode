@@ -13,6 +13,7 @@ mod layout_workspace;
 mod order;
 mod page;
 mod pairing;
+pub mod push;
 mod rebuild;
 mod replies;
 pub(in crate::ui) use replies::has_visible_running_subagent;
@@ -687,6 +688,8 @@ pub struct State {
     /// Session-only tokens for servers with `remember_token: false`.
     pub session_tokens: HashMap<String, Token>,
     /// Last background health-probe result for each non-active server.
+    /// Notifications, where the platform has them. App-wide: a server switch keeps it.
+    pub push: Option<push::PushUi>,
     pub probes: HashMap<String, Probe>,
     /// Optional background probe coordinator (never started automatically in headless mode).
     pub probe_worker: Option<ProbeWorker>,
@@ -856,6 +859,7 @@ impl State {
             headless: true,
             token_vault: Arc::new(MemoryVault::new()),
             session_tokens: HashMap::new(),
+            push: None,
             probes: HashMap::new(),
             probe_worker: None,
             server_error: None,

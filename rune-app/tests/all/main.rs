@@ -163,6 +163,8 @@ mod project_list;
 mod prompts;
 #[path = "../prompts_review.rs"]
 mod prompts_review;
+#[path = "../push.rs"]
+mod push;
 #[path = "../rail_model.rs"]
 mod rail_model;
 #[path = "../rail_ui.rs"]
