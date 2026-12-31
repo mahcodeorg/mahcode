@@ -378,21 +378,50 @@ impl Chat {
                 }
             }
         }
-        if resolved == self.resolved_subagents && order == self.subagent_order {
-            return false;
-        }
+        let changed = resolved != self.resolved_subagents || order != self.subagent_order;
         self.resolved_subagents = resolved;
         self.subagent_order = order;
-        self.background_subagents = self
+        let background = self.running_children();
+        let changed = changed || background != self.background_subagents;
+        self.background_subagents = background;
+        changed
+    }
+
+    /// Running children for the activity line: those of the calls in the transcript, then
+    /// those the daemon has announced whose call is not in it (yet).
+    fn running_children(&self) -> Vec<crate::model::activity::BackgroundSubagent> {
+        use crate::model::activity::BackgroundSubagent;
+        use crate::model::subagent::ChildStatus;
+        let mut running: Vec<_> = self
             .ordered_subagents()
-            .filter(|s| s.status == crate::model::subagent::ChildStatus::Running)
-            .map(|s| crate::model::activity::BackgroundSubagent {
+            .filter(|s| s.status == ChildStatus::Running)
+            .map(|s| BackgroundSubagent {
                 child_session_id: s.session_id.clone().unwrap_or_else(|| s.call_id.clone()),
                 agent: s.agent.clone(),
                 started_at_ms: s.started_at_ms,
             })
             .collect();
-        true
+        let mut unattached: Vec<_> = self
+            .subagents
+            .values()
+            .filter(|link| link.status == ChildStatus::Running)
+            .filter(|link| {
+                !self
+                    .resolved_subagents
+                    .values()
+                    .any(|call| call.session_id.as_deref() == Some(link.session_id.as_str()))
+            })
+            .map(|link| BackgroundSubagent {
+                child_session_id: link.session_id.clone(),
+                agent: link.agent.clone().unwrap_or_default(),
+                started_at_ms: link.started_at_ms,
+            })
+            .collect();
+        unattached.sort_by(|a, b| {
+            (a.started_at_ms, &a.child_session_id).cmp(&(b.started_at_ms, &b.child_session_id))
+        });
+        running.extend(unattached);
+        running
     }
 
     pub(in crate::ui) fn ordered_subagents(
