@@ -14,7 +14,7 @@ pub use card::{
     DIFF_PREVIEW_FILES, DiffCardData, DiffCardStatus, DiffCardView, FOOTER_OUTPUT_MAX_CHARS,
     diff_card, diff_card_with, diff_stats_badge, first_line_preview, preview_placeholder_height,
 };
-pub use palette::DiffPalette;
+pub use palette::{DIMMED_ALPHA, DiffInk, DiffPalette, dim_color};
 pub use prepare::{MAX_HIGHLIGHT_CHARS, PreparedFileDiff, PreparedRow, TAB_WIDTH, TokenRun};
 pub use view::{
     DIFF_PREVIEW_LEAD_CONTEXT, DIFF_PREVIEW_ROWS, DIFF_PREVIEW_SKIP_THRESHOLD, DIFF_WHOLE_MAX_ROWS,
