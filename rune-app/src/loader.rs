@@ -325,6 +325,32 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             workspace_id,
             seq,
         },
+        Request::ChildSession {
+            session_id,
+            generation,
+            seq,
+            replace_only_when_persisted,
+        } => Reply::ChildSession {
+            result: source.messages(&session_id, None).map(|page| {
+                let session = source.session(&session_id).ok().flatten().map(Box::new);
+                (page, session)
+            }),
+            session_id,
+            generation,
+            seq,
+            replace_only_when_persisted,
+        },
+        Request::ChildOlder {
+            session_id,
+            generation,
+            seq,
+            before,
+        } => Reply::ChildOlder {
+            result: source.messages(&session_id, Some(&before)),
+            session_id,
+            generation,
+            seq,
+        },
         Request::Save(_) | Request::SaveHistory(_) => return None,
     })
 }

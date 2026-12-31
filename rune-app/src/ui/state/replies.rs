@@ -84,7 +84,9 @@ impl State {
         {
             return true;
         }
-        if let Some(bot) = self.bot() {
+        if self.transcript_visible(false)
+            && let Some(bot) = self.bot()
+        {
             if bot.compacting || bot.summarizing || bot.running() {
                 return true;
             }
@@ -117,6 +119,22 @@ impl State {
             .compaction_live
             .as_ref()
             .is_some_and(|ses| ses.live.as_ref().is_some_and(|l| l.active))
+            || (self.transcript_visible(false)
+                && self.chat().is_some_and(has_visible_running_subagent))
+            || (self.transcript_visible(true)
+                && self.child_overlay.as_ref().is_some_and(|o| {
+                    let fallback = self.child_stack.last().and_then(|c| c.status);
+                    o.status(fallback) == crate::model::subagent::ChildStatus::Running
+                        || has_visible_running_subagent(&o.chat)
+                }))
+    }
+
+    pub(in crate::ui) fn transcript_visible(&self, in_overlay: bool) -> bool {
+        self.active_page == super::ActivePage::Chat
+            && !self.app_settings.open
+            && (in_overlay
+                || self.child_overlay.is_none()
+                || self.drawer.window_width() >= crate::ui::NARROW)
     }
 
     /// Merges compaction/migration elapsed start time, stage, and words from `GET /api/bots`:
@@ -212,10 +230,13 @@ impl State {
                     // The reconnect's own pick of the chat does not cancel its reopening of
                     // the session that was open over it.
                     let reopen_managed = self.reopen_managed.clone();
+                    let reopen_child = self.reopen_child.take();
                     self.select(&id);
                     self.reopen_managed = reopen_managed;
+                    self.reopen_child = reopen_child;
                 }
                 self.reopen_managed_session(true);
+                self.reopen_child_when_ready();
                 self.settle_running();
                 self.send_queued();
                 self.sync_layout_workspace();
@@ -527,6 +548,24 @@ impl State {
                 processes,
             } => {
                 if let Ok(list) = &processes {
+                    if let Some(overlay) = self
+                        .child_overlay
+                        .as_mut()
+                        .filter(|o| o.session_id == session_id)
+                    {
+                        for process in list {
+                            overlay.chat.record_process(
+                                process.tool_call_id.as_deref(),
+                                &process.status,
+                                process.exit_code,
+                            );
+                        }
+                        crate::model::processes::merge_snapshot(
+                            &mut overlay.chat.processes,
+                            list.clone(),
+                            None,
+                        );
+                    }
                     self.note_process_snapshot(
                         &session_id,
                         list.iter()
@@ -650,6 +689,27 @@ impl State {
                     crate::model::layout::sync::PutOutcome::Failed => {}
                 }
             }
+            Reply::ChildOlder {
+                session_id,
+                generation,
+                seq,
+                result,
+            } => {
+                self.apply_child_older(&session_id, generation, seq, result);
+            }
+            Reply::ChildSession {
+                session_id,
+                generation,
+                seq,
+                replace_only_when_persisted,
+                result,
+            } => self.apply_child_reply(
+                session_id,
+                generation,
+                seq,
+                replace_only_when_persisted,
+                result,
+            ),
         }
     }
 
@@ -675,6 +735,7 @@ impl State {
             }
             Err(error) => chat.error = Some(error),
             Ok(page) => {
+                chat.subagents_dirty = true;
                 if before.is_some() {
                     chat.transcript.prepend_older(page);
                 } else {
@@ -728,4 +789,25 @@ impl State {
             self.reload(&session_id);
         }
     }
+}
+
+pub(in crate::ui) fn has_visible_running_subagent(chat: &super::Chat) -> bool {
+    if chat.resolved_subagents.is_empty() {
+        return false;
+    }
+    let Some(range) = &chat.visible_rows else {
+        return false;
+    };
+    let end = range.end.min(chat.rows.len());
+    let start = range.start.min(end);
+    chat.rows[start..end].iter().any(|r| {
+        matches!(
+            &r.kind,
+            crate::model::rows::RowKind::Tool { call, .. }
+                if chat.resolved_subagents.get(&call.id).is_some_and(|sub| {
+                    sub.status == crate::model::subagent::ChildStatus::Running
+                        && sub.started_at_ms.is_some()
+                })
+        )
+    })
 }

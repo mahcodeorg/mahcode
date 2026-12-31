@@ -12,6 +12,7 @@ fn call(name: &str, args: serde_json::Value, result: Option<&str>, is_error: boo
         is_error,
         duration_ms: None,
         child_session_id: None,
+        child_status: None,
     }
 }
 

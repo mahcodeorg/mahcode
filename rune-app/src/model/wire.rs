@@ -337,12 +337,16 @@ pub enum Event {
         call_id: Option<String>,
         #[serde(default)]
         agent: String,
+        #[serde(default)]
+        model_id: Option<String>,
     },
     SubagentCompleted {
         parent_session_id: String,
         child_session_id: String,
         #[serde(default)]
         success: bool,
+        #[serde(default)]
+        summary: Option<String>,
     },
     ProcessStarted {
         session_id: String,

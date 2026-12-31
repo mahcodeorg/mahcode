@@ -15,6 +15,7 @@ mod page;
 mod pairing;
 mod rebuild;
 mod replies;
+pub(in crate::ui) use replies::has_visible_running_subagent;
 mod saved;
 mod select;
 mod servers;
@@ -236,6 +237,18 @@ pub enum Request {
         seq: u64,
         request: crate::model::layout::PutLayoutRequest,
     },
+    ChildSession {
+        session_id: String,
+        generation: u64,
+        seq: u64,
+        replace_only_when_persisted: bool,
+    },
+    ChildOlder {
+        session_id: String,
+        generation: u64,
+        seq: u64,
+        before: String,
+    },
     Save(Saved),
     SaveHistory(crate::model::prompt_history::HistoryStore),
 }
@@ -413,6 +426,19 @@ pub enum Reply {
             String,
         >,
     },
+    ChildSession {
+        session_id: String,
+        generation: u64,
+        seq: u64,
+        replace_only_when_persisted: bool,
+        result: Result<(Page, Option<Box<crate::model::overview::types::Session>>), String>,
+    },
+    ChildOlder {
+        session_id: String,
+        generation: u64,
+        seq: u64,
+        result: Result<Page, String>,
+    },
 }
 
 /// A question the bot is waiting for the person to answer.
@@ -575,6 +601,14 @@ pub struct State {
     pub clock_tick: u64,
     /// Next `clock` value when the shared 1-second timer should fire (`None` when idle).
     pub next_clock_at: Option<f64>,
+    /// Stack of open read-only child/attached-session overlays.
+    pub child_stack: Vec<ChildRef>,
+    /// Recorded descendant events for the chat in front.
+    pub child_log: crate::model::child_event_log::ChildEventLog,
+    /// Live state of the currently open child overlay.
+    pub(in crate::ui) reopen_child: Option<crate::ui::subagent_overlay::Reconnect>,
+    pub child_request_seq: u64,
+    pub child_overlay: Option<crate::ui::subagent_overlay::ChildOverlayState>,
     pub focused: bool,
     /// Drafts and unconfirmed messages are written to disk.
     pub persists: bool,
@@ -612,7 +646,7 @@ pub struct State {
     /// The bot to open again once the bots are back after a reconnect.
     pub(super) reopen: Option<String>,
     /// The managed session that was open over it, to open again once its list is back.
-    pub(super) reopen_managed: Option<String>,
+    pub(in crate::ui) reopen_managed: Option<String>,
     /// Server id whose remembered token is currently being loaded off the UI thread.
     pub connecting_to: Option<String>,
     /// Active relay pairing flow (survives `reset_for_server` so `Success` stays visible).
@@ -624,7 +658,47 @@ pub struct State {
     requests: Sender<Request>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildKind {
+    Subagent,
+    Attached,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChildRef {
+    pub session_id: String,
+    pub agent: Option<String>,
+    pub status: Option<crate::model::subagent::ChildStatus>,
+    pub kind: ChildKind,
+    pub opener_key: Option<String>,
+}
+
 impl State {
+    pub fn close_overlays(&mut self) {
+        self.session_card.close_overlays();
+        self.close_all_child_overlays(None);
+    }
+
+    pub fn transcript_chat(&self, session_id: &str, overlay: bool) -> Option<&Chat> {
+        if overlay {
+            self.child_overlay
+                .as_ref()
+                .filter(|o| o.session_id == session_id)
+                .map(|o| &o.chat)
+        } else {
+            self.chats.get(session_id)
+        }
+    }
+
+    pub fn active_chat_title(&self) -> Option<String> {
+        if let Some(bot) = self.bot() {
+            return Some(bot.name.clone());
+        }
+        self.managed_session_id()
+            .and_then(|id| self.overview.store.session(id))
+            .map(|s| s.label())
+    }
+
     pub fn new(source_name: String, requests: Sender<Request>) -> State {
         State {
             bots: Vec::new(),
@@ -703,6 +777,11 @@ impl State {
             marks_read: false,
             clock_tick: 0,
             next_clock_at: None,
+            child_stack: Vec::new(),
+            child_log: crate::model::child_event_log::ChildEventLog::default(),
+            reopen_child: None,
+            child_request_seq: 0,
+            child_overlay: None,
             focused: false,
             persists: false,
             source_name,

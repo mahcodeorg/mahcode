@@ -303,6 +303,14 @@ fn a_subagent_row_opens_its_view_only_session() {
     h.open("work");
     h.click("session-card-subagents");
     h.click("session-card-agent-c2");
+    assert_eq!(
+        h.rt.state.child_stack.last().map(|c| c.session_id.as_str()),
+        Some("kid")
+    );
+    assert!(h.shows("subagent-overlay-panel"));
+    assert!(h.shows("subagent-overlay-footer"));
+    // Reaching a child directly from a tab/menu still shows the view-only page.
+    h.open("kid");
     assert_eq!(h.front().as_deref(), Some("kid"));
     assert!(h.shows("session-child-view-only"));
 }
@@ -312,6 +320,11 @@ fn an_owned_session_is_listed_and_leads_back() {
     let mut h = Harness::new("card-owned", WIDE);
     h.open("plain");
     h.click("session-card-session-owned");
+    assert_eq!(
+        h.rt.state.child_stack.last().map(|c| c.session_id.as_str()),
+        Some("owned")
+    );
+    h.click("subagent-overlay-open-session");
     assert_eq!(h.front().as_deref(), Some("owned"));
     h.click("session-card-back");
     assert_eq!(h.front().as_deref(), Some("plain"));

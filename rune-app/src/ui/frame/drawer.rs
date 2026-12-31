@@ -219,6 +219,7 @@ impl State {
             || self.overview.deleting.is_some()
             || self.session_card.file.is_some()
             || self.session_card.menu_open
+            || !self.child_stack.is_empty()
     }
 
     /// A finger on the chat or on the open drawer.

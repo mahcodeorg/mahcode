@@ -25,7 +25,7 @@ impl State {
         self.active_page = ActivePage::Automations;
         self.overview.sheet.close_now();
         self.telemetry.close();
-        self.session_card.close_overlays();
+        self.close_overlays();
         self.memories.open_dropdown = None;
         self.memories.model_picker.open = false;
         self.automations.route = AutomationRoute::List;

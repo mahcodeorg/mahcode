@@ -7,6 +7,7 @@ pub mod entrance;
 pub mod pictures;
 mod process_chip;
 pub mod rail;
+pub mod subagent_row;
 mod thinking;
 mod tool;
 mod tool_group;
@@ -34,6 +35,30 @@ pub fn view(
     today: NaiveDate,
     reduced_motion: bool,
 ) -> El {
+    let session_id = s.chat_id().unwrap_or_default();
+    view_in(
+        s,
+        &session_id,
+        None,
+        r,
+        theme,
+        narrow,
+        today,
+        reduced_motion,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn view_in(
+    s: &State,
+    session_id: &str,
+    overlay_depth: Option<usize>,
+    r: &Row,
+    theme: &Theme,
+    narrow: bool,
+    today: NaiveDate,
+    reduced_motion: bool,
+) -> El {
     // Running turns report their phase in the single `activity_line` at the bottom and must
     // take zero vertical space (no gap above an empty box).
     if matches!(
@@ -45,8 +70,14 @@ pub fn view(
     ) {
         return col().w_full().h(0.0);
     }
-    let open = s.expanded.contains(&r.key);
-    let key = r.key.as_str();
+    let scoped_key;
+    let key = if overlay_depth.is_some() {
+        scoped_key = format!("child-{session_id}-{}", r.key);
+        scoped_key.as_str()
+    } else {
+        r.key.as_str()
+    };
+    let open = s.expanded.contains(key);
     let body = match &r.kind {
         RowKind::Day(stamp) => day(theme, &time::day_label(stamp, today)),
         RowKind::User {
@@ -55,13 +86,14 @@ pub fn view(
             telegram,
             delivery,
         } => {
-            let bot = s.bot();
+            let bot = overlay_depth.is_none().then(|| s.bot()).flatten();
             let compacting = bot.is_some_and(|b| b.compacting && !b.summarizing);
             let since_ms = compacting
                 .then(|| s.chat().and_then(|c| c.summary_started_at_ms))
                 .flatten();
             user(
                 s,
+                session_id,
                 theme,
                 key,
                 text,
@@ -116,8 +148,9 @@ pub fn view(
             duration_ms,
         } => reply(
             s,
+            session_id,
             theme,
-            key,
+            (key, r.key.as_str(), overlay_depth.is_some()),
             text,
             (*streaming, *duration_ms),
             narrow,
@@ -137,12 +170,29 @@ pub fn view(
             narrow,
             reduced_motion,
         ),
-        RowKind::Tool { call, running } => {
-            tool::view(s, theme, key, call, *running, open, narrow, reduced_motion)
-        }
-        RowKind::ToolGroup { calls } => {
-            tool_group::view(s, theme, key, calls, open, narrow, reduced_motion)
-        }
+        RowKind::Tool { call, running } => tool::view_in(
+            s,
+            session_id,
+            overlay_depth,
+            theme,
+            key,
+            call,
+            *running,
+            open,
+            narrow,
+            reduced_motion,
+        ),
+        RowKind::ToolGroup { calls } => tool_group::view(
+            s,
+            session_id,
+            overlay_depth.is_some(),
+            theme,
+            key,
+            calls,
+            open,
+            narrow,
+            reduced_motion,
+        ),
         RowKind::Turn {
             fold,
             status,
@@ -159,7 +209,8 @@ pub fn view(
     let entering = s.app_prefs.message_animations
         && !reduced_motion
         && entrance::row_eligible(&r.kind)
-        && s.chat().is_some_and(|c| c.is_entering(key));
+        && s.transcript_chat(session_id, overlay_depth.is_some())
+            .is_some_and(|c| c.is_entering(&r.key));
     let body = if entering {
         entrance::wrap(key, body)
     } else {
@@ -189,6 +240,7 @@ pub fn bubble_key(key: &str) -> String {
 #[allow(clippy::too_many_arguments)]
 fn user(
     s: &State,
+    session_id: &str,
     theme: &Theme,
     key: &str,
     message: &str,
@@ -199,7 +251,6 @@ fn user(
     narrow: bool,
 ) -> El {
     let split = crate::model::attachments::split_attachments(message);
-    let session_id = s.chat_id().unwrap_or_default();
     let has_attachments = !split.images.is_empty() || !split.files.is_empty();
     let bubble_style = s.app_prefs.user_bubble_style;
     let colors = bubble::user_colors(theme, bubble_style);
@@ -211,7 +262,7 @@ fn user(
             .map(|img| crate::ui::viewer::ViewerItem {
                 key: crate::model::pictures::PictureKey::Attachment {
                     session_id: if img.session_id.is_empty() {
-                        session_id.clone()
+                        session_id.to_owned()
                     } else {
                         img.session_id.clone()
                     },
@@ -227,7 +278,7 @@ fn user(
             thumbs = thumbs.child(pictures::sent_thumbnail(
                 s,
                 theme,
-                &session_id,
+                session_id,
                 img,
                 &neighbours,
                 idx,
@@ -422,17 +473,28 @@ fn delivery_line(
 }
 
 /// The agent's words, with the button that copies them under it.
+#[allow(clippy::too_many_arguments)]
 fn reply(
     s: &State,
+    session_id: &str,
     theme: &Theme,
-    key: &str,
+    (key, message_id, in_overlay): (&str, &str, bool),
     source: &str,
     (streaming, duration_ms): (bool, Option<i64>),
     narrow: bool,
     reduced_motion: bool,
 ) -> El {
     let max_w = if narrow { 340.0 } else { chat::COLUMN - 48.0 };
-    let body = pictures::reply_markdown(s, theme, key, source, narrow, max_w, reduced_motion);
+    let body = pictures::reply_markdown(
+        s,
+        session_id,
+        theme,
+        key,
+        source,
+        narrow,
+        max_w,
+        reduced_motion,
+    );
     // The line under the words holds its height while they arrive, so that nothing moves when
     // the button comes.
     let mut foot = row().w_full().min_h(20.0).gap(space::S).center_y();
@@ -440,7 +502,8 @@ fn reply(
         if let Some(ms) = duration_ms.filter(|ms| *ms > 0) {
             foot = foot.child(kit::stamp(theme, &kit::format_duration(ms)));
         }
-        let id = key.to_owned();
+        let id = message_id.to_owned();
+        let session_id = session_id.to_owned();
         foot = foot.child(copy::button(
             s,
             theme,
@@ -448,7 +511,7 @@ fn reply(
             "Copy message",
             narrow,
             // The source as it is stored, not as it is drawn.
-            move |s: &State| s.message_text(&id),
+            move |s: &State| s.message_text(&session_id, &id, in_overlay),
         ));
     }
     col()

@@ -389,12 +389,14 @@ fn point9_background_subagent_and_process_events_show_in_line() {
         child_session_id: "sub1".into(),
         call_id: None,
         agent: "researcher".into(),
+        model_id: None,
     });
     assert!(h.a11y_text().contains("Waiting for subagent researcher"));
     h.emit(Event::SubagentCompleted {
         parent_session_id: "s1".into(),
         child_session_id: "sub1".into(),
         success: true,
+        summary: None,
     });
     assert!(!h.a11y_text().contains("Waiting for subagent"));
 }

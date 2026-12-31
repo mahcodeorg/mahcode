@@ -156,8 +156,10 @@ impl DiffUiState {
 }
 
 /// Draws a diff card if `call` produces a diff; returns `None` so callers keep the plain row.
+#[allow(clippy::too_many_arguments)]
 pub fn try_view(
     s: &State,
+    child_session: Option<&str>,
     theme: &Theme,
     row_key: &str,
     call: &ToolCall,
@@ -172,6 +174,13 @@ pub fn try_view(
         row_key
     } else {
         call.id.as_str()
+    };
+    let scoped_id;
+    let call_id = if let Some(session_id) = child_session {
+        scoped_id = format!("child-{session_id}:{call_id}");
+        scoped_id.as_str()
+    } else {
+        call_id
     };
     let status = if call.is_error {
         DiffCardStatus::Failed

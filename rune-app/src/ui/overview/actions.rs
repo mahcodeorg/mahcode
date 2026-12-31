@@ -329,12 +329,26 @@ impl State {
                 });
             }
             Want::Sessions => {
+                self.register_listed_children();
+                if let Some(overlay) = self.child_overlay.as_mut()
+                    && overlay.chat.refresh_subagents(&self.overview.store)
+                {
+                    overlay.chat.revision += 1;
+                }
                 self.on_sessions_list_arrived();
                 self.forget_gone_session_overlays();
                 self.sessions_changed(open);
                 self.reopen_managed_session(false);
                 self.prune_stale_session_tabs();
                 self.sync_layout_workspace();
+                if let Some(id) = self.chat_id() {
+                    if let Some(chat) = self.chats.get_mut(&id)
+                        && chat.refresh_subagents(&self.overview.store)
+                    {
+                        chat.revision += 1;
+                    }
+                    self.count_session_in_front();
+                }
             }
             Want::Context(bot_id) => {
                 if let Some(ctx) = self.overview.store.context(bot_id).data.cloned() {

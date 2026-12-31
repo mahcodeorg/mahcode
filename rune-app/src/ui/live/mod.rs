@@ -1,5 +1,6 @@
 //! What the live connection brings, applied to the state.
 
+pub(in crate::ui) mod child_status;
 mod compaction;
 mod stream;
 
@@ -20,6 +21,8 @@ pub(super) struct After {
     rebuild: HashSet<String>,
     /// Chats to read again.
     reload: HashSet<String>,
+    child_rebuild: bool,
+    child_reload: bool,
     bots: bool,
     /// The overview's list of sessions changed.
     sessions: bool,
@@ -109,6 +112,16 @@ impl State {
     /// Tells the daemon which chats to stream.
     pub(super) fn watch(&mut self) {
         // A chat left now misses the end of its step.
+        let root = self.child_log.root_session_id().to_owned();
+        let other_watched = self
+            .bot()
+            .filter(|bot| !bot.private && bot.session_id != root)
+            .map(|bot| bot.session_id.clone());
+        self.child_log.set_other_watched(other_watched.as_deref());
+        self.register_listed_children();
+        if let Some(chat) = self.chats.get(&root) {
+            super::subagent_overlay::register_transcript_children(&mut self.child_log, &root, chat);
+        }
         let watched = self.watched();
         for (session_id, chat) in &mut self.chats {
             if !watched.contains(session_id) {
@@ -141,6 +154,7 @@ impl State {
         self.session_card.asked_automations.clear();
         self.telemetry_reconnected();
         // Events were missed: read again what they would have said.
+        self.reload_child_overlay();
         self.ask(Request::Bots);
         self.ask(Request::BotOrder);
         for chat in self.chats.values_mut() {
@@ -225,6 +239,12 @@ impl State {
             }
             self.rebuild(session_id);
         }
+        if after.child_rebuild {
+            self.rebuild_child_overlay();
+        }
+        if after.child_reload {
+            self.reload_child_overlay();
+        }
         self.settle_running();
         for session_id in &after.reload {
             self.reload(session_id);
@@ -260,6 +280,7 @@ impl State {
             ServerMessage::Pong
                 | ServerMessage::Other
                 | ServerMessage::Event(Event::ProcessOutput { .. })
+                | ServerMessage::Event(Event::TokenDelta { .. } | Event::ThinkingDelta { .. })
                 // Nothing shows until the usage read it starts comes back.
                 | ServerMessage::Event(Event::UsageUpdated { .. })
         ) {
@@ -335,7 +356,12 @@ impl State {
                     }
                 }
             }
-            ServerMessage::Event(event) => self.event(event, after),
+            ServerMessage::Event(event) => {
+                let child_changed = self.handle_child_socket_event(&event);
+                after.child_rebuild |= child_changed;
+                after.changed |= child_changed;
+                self.event(event, after);
+            }
             ServerMessage::Pong | ServerMessage::Other => {}
         }
     }
@@ -355,6 +381,7 @@ impl State {
         let chat = self.chats.get_mut(session_id)?;
         chat.awaiting_status = None;
         chat.retrying = None;
+        after.changed = true;
         after.rebuild.insert(session_id.to_owned());
         Some(chat)
     }
@@ -487,6 +514,7 @@ impl State {
                     session.compacting &= running;
                     session.summarizing &= running;
                 }
+                self.apply_child_status(&session_id, &status, now_ms, after);
                 if !running {
                     self.mark_read_if_open(&session_id);
                 }
@@ -765,6 +793,10 @@ impl State {
                 }
             }
             Event::SessionHistoryChanged { session_id } => {
+                after.child_reload |= self
+                    .child_overlay
+                    .as_ref()
+                    .is_some_and(|o| o.session_id == session_id);
                 if self.chats.contains_key(&session_id) {
                     after.reload.insert(session_id);
                 }
