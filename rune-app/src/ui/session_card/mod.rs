@@ -281,6 +281,7 @@ impl State {
             .map(PreparedFileDiff::from_model)
             .collect();
         self.overview.sheet.close_now();
+        self.overview.set_open(Place::Over, false);
         self.session_card.file = Some(FileDialog {
             session_id: session_id.to_owned(),
             path: path.to_owned(),
@@ -292,6 +293,7 @@ impl State {
     /// Scrolls the transcript to a tool call, opening the folded turn that holds it.
     pub fn jump_to_call(&mut self, session_id: &str, call_id: &str, tx: &mut rune::Tx) {
         self.overview.sheet.close_now();
+        self.overview.set_open(Place::Over, false);
         self.session_card.file = None;
         if self.row_of_call(session_id, call_id).is_none() {
             let folds: Vec<String> = self.chats.get(session_id).map_or_else(Vec::new, |c| {

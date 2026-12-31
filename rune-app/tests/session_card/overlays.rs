@@ -61,3 +61,30 @@ fn file_dialog_and_menu_clear_on_switch_and_pages() {
     h.serve();
     assert!(h.rt.state.session_card.file.is_none());
 }
+
+#[test]
+fn medium_popover_closes_on_open_diff_and_jump_to_chat() {
+    use mahcode_app::ui::overview::Place;
+
+    let mut h = Harness::new("card-medium-close-popover", MEDIUM);
+    h.open("plain");
+    h.click("overview-toggle");
+    assert!(h.rt.state.overview.open_in(Place::Over));
+
+    h.click("session-card-changes");
+    h.click("session-card-file-garden/beds.md");
+    assert!(h.shows("file-diff"));
+    assert!(
+        !h.rt.state.overview.open_in(Place::Over),
+        "opening a diff should close the medium popover"
+    );
+    h.click("file-diff-done");
+
+    h.click("overview-toggle");
+    assert!(h.rt.state.overview.open_in(Place::Over));
+    h.click("session-card-jump-garden/beds.md");
+    assert!(
+        !h.rt.state.overview.open_in(Place::Over),
+        "jumping to chat should close the medium popover"
+    );
+}
