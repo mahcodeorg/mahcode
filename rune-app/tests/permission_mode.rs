@@ -533,8 +533,8 @@ fn pick(h: &mut Harness, option: &str) {
 
 fn refuse_next_patch(srv: &FixtureServer) {
     srv.session_patch.lock().unwrap().push_back(QueuedResp {
-        status: 400,
-        body: r#"{"error":"not supported here"}"#.into(),
+        status: 422,
+        body: r#"{"error":"unsupported_permission_mode"}"#.into(),
         delay: Duration::ZERO,
     });
 }
@@ -598,7 +598,8 @@ fn refused_mode_keeps_the_first_message_and_a_retry_reuses_the_session() {
     assert_eq!(sent.load(Ordering::Relaxed), 0, "nothing may be sent");
     let why = h.rt.state.new_sessions.failed.values().next().unwrap();
     assert!(
-        why.contains("\"Ask for approval\" was not set") && why.contains("not supported here"),
+        why.contains("\"Ask for approval\" was not set")
+            && why.contains("does not support it. Pick another"),
         "{why}"
     );
     assert!(find_el(&a11y(&h.rt), "new-session-failed").is_some());
