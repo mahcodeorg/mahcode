@@ -2,7 +2,7 @@
 
 use rune::{El, col, row};
 
-use super::kit::{self, space};
+use super::kit::{self, icons, space};
 use super::{State, Theme, chat, composer_attachments, composer_menu, permission_picker};
 use crate::model::model_label;
 use crate::model::overview::types::Session;
@@ -50,6 +50,63 @@ impl<'a> Target<'a> {
             summarizing: session.is_some_and(|x| x.summarizing),
         }
     }
+}
+
+/// Below this toolbar width the branch moves behind "More options" (`OVERFLOW_WIDTH_PX`).
+const COMPACT_TOOLBAR: f32 = 460.0;
+const MORE: &str = "composer-more";
+
+fn compact_toolbar(s: &State) -> bool {
+    // The window less the column's margins and the box's own padding.
+    s.drawer.window_width() - 2.0 * (space::M + space::S) < COMPACT_TOOLBAR
+}
+
+fn more_button(theme: &Theme, session_id: &str) -> El {
+    let id = session_id.to_owned();
+    kit::icon_button(
+        theme,
+        MORE,
+        &icons::MORE_HORIZONTAL,
+        "More options",
+        move |s: &mut State| s.composer_more = Some(id.clone()),
+    )
+}
+
+/// The open "More options" menu of the toolbar, rendered in the window root.
+pub fn more_menu(s: &State, theme: &Theme) -> Option<El> {
+    let id = s.composer_more.as_deref()?;
+    if s.active_page != super::ActivePage::Chat
+        || s.chat_id().as_deref() != Some(id)
+        || !compact_toolbar(s)
+    {
+        return None;
+    }
+    let branch = s.chats.get(id)?.branch.clone()?;
+    let copied = branch.clone();
+    Some(kit::menu(
+        theme,
+        kit::MenuSpec {
+            key: "composer-more-menu",
+            label: "More options",
+            anchor: kit::MenuAnchor::KeyEnd(MORE.to_owned()),
+            width: 260.0,
+        },
+        vec![
+            kit::MenuEntry::label("Branch"),
+            kit::MenuEntry::item(
+                "composer-more-branch",
+                branch,
+                Some(&icons::BRANCH),
+                move |s: &mut State, tx: &mut rune::Tx| {
+                    s.composer_more = None;
+                    tx.copy(copied.clone());
+                    s.show_toast("Branch copied", kit::ToastTone::Info);
+                },
+            )
+            .trail(icons::view(&icons::COPY, 14.0, theme.muted)),
+        ],
+        |s: &mut State, _: &mut rune::Tx| s.composer_more = None,
+    ))
 }
 
 pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
@@ -117,7 +174,16 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
         ));
     }
     if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
-        leading.push(kit::branch_label(theme, branch).shrink());
+        if compact_toolbar(s) {
+            leading.push(more_button(theme, target.session_id));
+        } else {
+            // A long branch gives way before the model and the mode do.
+            leading.push(
+                kit::branch_label(theme, branch)
+                    .min_w(80.0)
+                    .shrink_by(100_000.0),
+            );
+        }
     }
     // Matches Composer.tsx (`showStopPrimary = running && !hasContent`):
     // while a turn is running (including mid-turn compaction) and the draft is empty, show Stop.

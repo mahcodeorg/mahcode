@@ -201,6 +201,7 @@ impl State {
         self.app_settings.open
             || self.picker.open
             || self.permission_picker.open
+            || self.composer_more.is_some()
             || self.viewer.is_some()
             || self.process_log.is_some()
             || self.sidebar.menu.is_some()
