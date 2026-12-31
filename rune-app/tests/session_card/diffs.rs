@@ -31,3 +31,38 @@ fn file_diffs_skips_duplicate_call_ids_and_dialog_shows_total_stats() {
         "file diff dialog should show total +n −n beside path, got: {total:?}"
     );
 }
+
+#[test]
+fn live_event_updates_open_card_counts() {
+    use mahcode_app::model::socket::Incoming;
+    use mahcode_app::model::wire::{Event, ServerMessage};
+
+    let mut h = Harness::new("card-live-counts", WIDE);
+    h.open("plain");
+    assert!(h.text("session-card-changes").contains("+2"));
+
+    h.rt.update(|s, _| {
+        s.live(Incoming::Messages(vec![
+            ServerMessage::Event(Event::ToolStarted {
+                session_id: "plain".into(),
+                message_id: "a2".into(),
+                call_id: "c3".into(),
+                tool_name: "write".into(),
+                arguments: Some(json!({"path": "garden/beds.md", "content": "a\nb\nc\n"})),
+            }),
+            ServerMessage::Event(Event::ToolCompleted {
+                session_id: "plain".into(),
+                message_id: "a2".into(),
+                call_id: "c3".into(),
+                is_error: false,
+                output: Some("ok".into()),
+            }),
+        ]));
+    });
+    h.serve();
+    let after = h.text("session-card-changes");
+    assert!(
+        after.contains("+5"),
+        "open card should recount on live message event, got: {after:?}"
+    );
+}

@@ -179,3 +179,33 @@ fn options_menu_not_clipped_in_low_card_dismisses_and_deletes_private_session() 
         "Delete in card menu should ask before deleting a private session"
     );
 }
+
+#[test]
+fn reset_on_server_switch_clears_session_card() {
+    use mahcode_app::model::servers::Server;
+
+    let mut h = Harness::new("card-server-switch", WIDE);
+    h.open("plain");
+    h.click("session-card-changes");
+    h.click("session-card-options");
+    assert!(h.rt.state.session_card.changes_open);
+    assert!(h.rt.state.session_card.menu_open);
+    assert!(h.rt.state.session_card.summary("plain").is_some());
+
+    h.rt.update(|s, _| {
+        s.servers.servers.push(Server {
+            id: "srv-2".into(),
+            name: "Second".into(),
+            base_url: "http://127.0.0.1:4199".into(),
+            has_token: false,
+            remember_token: false,
+            extra: Default::default(),
+        });
+        s.switch_server_anyway("srv-2");
+    });
+    assert!(!h.rt.state.session_card.changes_open);
+    assert!(!h.rt.state.session_card.menu_open);
+    assert!(h.rt.state.session_card.file.is_none());
+    assert!(h.rt.state.session_card.summary("plain").is_none());
+    assert!(h.rt.state.session_card.asked_automations.is_empty());
+}
