@@ -1,0 +1,337 @@
+// Keeps each daemon's device list in step with what the person chose on this
+// phone: registers where notifications are on (once per app start, and again
+// when the token or a choice changes), deletes where they were turned off or
+// the server was removed, and tries an unreachable server again later.
+
+import { ApiError } from '../api/errors';
+import type { ApiClient } from '../api/http';
+import { pushApi, type PushServerStatus, type PushTestResult } from '../api/push';
+import { getAuthState } from '../store/authState';
+import type { KeyValueStore, ServerConfig } from '../store/servers';
+import { stripToken } from '../store/servers';
+import type { TokenVault } from '../store/tokenVault';
+import type { PushNative, PushPermission, PushSupportInfo } from './native';
+import { DEFAULT_PUSH_PREFS, loadPushState, savePushState, type PushServerPrefs } from './store';
+
+export const OLD_SERVER_MESSAGE = 'This server is too old for notifications.';
+
+const RETRY_MS = [30_000, 120_000, 600_000, 1_800_000];
+/** How long the credentials of a removed, unreachable server are kept. */
+const REMOVAL_TTL_MS = 30 * 24 * 3_600_000;
+const TOKEN_WAIT_MS = 15_000;
+const vaultId = (serverId: string) => `push.${serverId}`;
+
+export interface PushDeps {
+  native: PushNative;
+  store: KeyValueStore | null;
+  vault: TokenVault;
+  client: (server: ServerConfig) => { api: ApiClient; release: () => void };
+}
+
+/** What the settings page shows for one server. */
+export interface PushSnapshot {
+  prefs: PushServerPrefs;
+  info: PushSupportInfo | null;
+  permission: PushPermission;
+  /** Why the last registration or token request failed. */
+  error: string | null;
+}
+
+export class PushController {
+  private servers: ServerConfig[] = [];
+  private token: string | null = null;
+  private tokenWaiters: (() => void)[] = [];
+  private info: PushSupportInfo | null = null;
+  private permission: PushPermission = 'prompt';
+  private errors = new Map<string, string>();
+  private tokenError: string | null = null;
+  /** `serverId` -> what was last registered there during this run. */
+  private sent = new Map<string, string>();
+  private queue: Promise<void> = Promise.resolve();
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private attempt = 0;
+  private listeners = new Set<() => void>();
+  private version = 0;
+  private starting: Promise<void> | null = null;
+
+  constructor(private readonly deps: PushDeps) {
+    deps.native.onToken((token) => {
+      this.token = token;
+      this.tokenError = null;
+      this.tokenWaiters.splice(0).forEach((resolve) => resolve());
+      this.emit();
+      void this.sync();
+    });
+    deps.native.onTokenError((message) => {
+      this.tokenError = message;
+      this.tokenWaiters.splice(0).forEach((resolve) => resolve());
+      this.emit();
+    });
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getVersion = (): number => this.version;
+
+  private emit(): void {
+    this.version += 1;
+    for (const listener of this.listeners) listener();
+  }
+
+  private state() {
+    return loadPushState(this.deps.store);
+  }
+
+  private update(change: (state: ReturnType<typeof loadPushState>) => void): void {
+    const state = this.state();
+    change(state);
+    savePushState(this.deps.store, state);
+    this.emit();
+  }
+
+  snapshot(serverId: string): PushSnapshot {
+    return {
+      prefs: this.state().servers[serverId] ?? DEFAULT_PUSH_PREFS,
+      info: this.info,
+      permission: this.permission,
+      error: this.errors.get(serverId) ?? this.tokenError,
+    };
+  }
+
+  /** Re-reads build support and the system permission; never asks for it. */
+  async refresh(): Promise<void> {
+    try {
+      this.info = await this.deps.native.info();
+      this.permission = await this.deps.native.permission();
+    } catch {
+      this.info = { configured: false, environment: 'production', appId: '' };
+    }
+    this.emit();
+  }
+
+  /** Called with the loaded server list, at app start and whenever it changes. */
+  setServers(servers: ServerConfig[]): void {
+    this.servers = servers;
+    this.starting ??= this.start();
+    void this.starting.then(() => this.sync());
+  }
+
+  private async start(): Promise<void> {
+    await this.refresh();
+  }
+
+  private async requestToken(): Promise<void> {
+    if (this.token) return;
+    this.tokenError = null;
+    const arrived = new Promise<void>((resolve) => {
+      this.tokenWaiters.push(resolve);
+      setTimeout(resolve, TOKEN_WAIT_MS);
+    });
+    await this.deps.native.register();
+    await arrived;
+  }
+
+  /** The main switch turned on: the only place the system is asked. */
+  async enable(serverId: string): Promise<void> {
+    await this.refresh();
+    if (!this.info?.configured) return;
+    if (this.permission !== 'granted') {
+      this.permission = await this.deps.native.requestPermission();
+      this.emit();
+      if (this.permission !== 'granted') return;
+    }
+    this.errors.delete(serverId);
+    this.sent.delete(serverId);
+    this.update((s) => {
+      s.servers[serverId] = { ...(s.servers[serverId] ?? DEFAULT_PUSH_PREFS), enabled: true };
+    });
+    await this.requestToken().catch((error: Error) => {
+      this.tokenError = error.message;
+    });
+    await this.sync();
+  }
+
+  async disable(serverId: string): Promise<void> {
+    const server = this.servers.find((s) => s.id === serverId);
+    this.sent.delete(serverId);
+    this.errors.delete(serverId);
+    this.update((s) => {
+      const prefs = s.servers[serverId];
+      if (!prefs) return;
+      if (prefs.deviceId && server) {
+        s.removals.push({ server: stripToken(server), deviceId: prefs.deviceId, forgotten: false, since: Date.now() });
+      }
+      s.servers[serverId] = { ...prefs, enabled: false, deviceId: undefined };
+    });
+    await this.sync();
+  }
+
+  async configure(serverId: string, patch: Partial<Pick<PushServerPrefs, 'kinds' | 'includeTitle'>>): Promise<void> {
+    this.update((s) => {
+      s.servers[serverId] = { ...(s.servers[serverId] ?? DEFAULT_PUSH_PREFS), ...patch };
+    });
+    await this.sync();
+  }
+
+  /** The server is being removed from the app: keep just enough to delete the device. */
+  async forget(server: ServerConfig): Promise<void> {
+    this.servers = this.servers.filter((s) => s.id !== server.id);
+    this.sent.delete(server.id);
+    this.errors.delete(server.id);
+    const deviceId = this.state().servers[server.id]?.deviceId;
+    const pending = this.state().removals.some((r) => r.server.id === server.id);
+    if (deviceId || pending) await this.keepSecrets(server);
+    this.update((s) => {
+      for (const removal of s.removals) if (removal.server.id === server.id) removal.forgotten = true;
+      if (deviceId) s.removals.push({ server: stripToken(server), deviceId, forgotten: true, since: Date.now() });
+      delete s.servers[server.id];
+    });
+    await this.sync();
+  }
+
+  /** A copy of a removed server's credentials, kept until its rows are deleted. */
+  private async keepSecrets(server: ServerConfig): Promise<void> {
+    const id = vaultId(server.id);
+    try {
+      if (server.relaySecrets) await this.deps.vault.setRelaySecrets(id, server.relaySecrets);
+      if (server.token) await this.deps.vault.set(id, server.token, true);
+    } catch {
+      /* without the copy the delete cannot be repeated after a restart */
+    }
+  }
+
+  async status(server: ServerConfig): Promise<PushServerStatus> {
+    return this.call(server, (api) => api.status());
+  }
+
+  async test(server: ServerConfig): Promise<PushTestResult> {
+    const deviceId = this.state().servers[server.id]?.deviceId;
+    if (!deviceId) throw new Error('This phone is not registered with the server yet.');
+    return this.call(server, (api) => api.test(deviceId));
+  }
+
+  private async call<T>(server: ServerConfig, run: (api: ReturnType<typeof pushApi>) => Promise<T>): Promise<T> {
+    const { api, release } = this.deps.client(server);
+    try {
+      return await run(pushApi(api));
+    } finally {
+      release();
+    }
+  }
+
+  /** One pass at a time; a pass asked for meanwhile runs after it. */
+  sync(): Promise<void> {
+    this.queue = this.queue.then(() => this.pass()).catch(() => undefined);
+    return this.queue;
+  }
+
+  private async pass(): Promise<void> {
+    clearTimeout(this.retryTimer);
+    // No token yet (first run, or the phone was offline): ask; it arrives as an event.
+    const wanted = Object.values(this.state().servers).some((p) => p.enabled);
+    if (wanted && !this.token && this.info?.configured) await this.deps.native.register().catch(() => undefined);
+    // Deletions first: a re-added server may register the same row again.
+    const removed = await Promise.all(this.state().removals.map((r) => this.delete(r.server, r.deviceId, r.forgotten, r.since)));
+    const added = await Promise.all(this.servers.map((server) => this.register(server)));
+    if ([...removed, ...added].every(Boolean)) {
+      this.attempt = 0;
+      return;
+    }
+    // Only the timer's own tries lengthen the wait, not those a person causes.
+    const delay = RETRY_MS[Math.min(this.attempt, RETRY_MS.length - 1)]!;
+    this.retryTimer = setTimeout(() => {
+      this.attempt += 1;
+      void this.sync();
+    }, delay);
+  }
+
+  private async withSecrets(server: ServerConfig, forgotten: boolean): Promise<ServerConfig> {
+    if (!forgotten) return this.servers.find((s) => s.id === server.id) ?? server;
+    const id = vaultId(server.id);
+    if (server.kind === 'relay') {
+      return { ...server, relaySecrets: (await this.deps.vault.getRelaySecrets(id)) ?? undefined };
+    }
+    return { ...server, token: (await this.deps.vault.get(id)) ?? undefined };
+  }
+
+  /** True when there is nothing left to retry for this row. */
+  private async delete(stored: ServerConfig, deviceId: string, forgotten: boolean, since: number): Promise<boolean> {
+    let done = Date.now() - since > REMOVAL_TTL_MS;
+    if (!done) {
+      try {
+        const server = await this.withSecrets(stored, forgotten);
+        await this.call(server, (api) => api.remove(deviceId));
+        done = true;
+      } catch (error) {
+        // Gone already, or the daemon no longer lets this phone in.
+        done = error instanceof ApiError && [401, 403, 404].includes(error.status);
+      }
+    }
+    if (!done) return false;
+    this.update((s) => {
+      s.removals = s.removals.filter((r) => !(r.server.id === stored.id && r.deviceId === deviceId));
+    });
+    if (forgotten && !this.state().removals.some((r) => r.server.id === stored.id)) {
+      await this.deps.vault.remove(vaultId(stored.id)).catch(() => undefined);
+    }
+    return true;
+  }
+
+  private async register(server: ServerConfig): Promise<boolean> {
+    const prefs = this.state().servers[server.id];
+    const info = this.info;
+    const token = this.token;
+    if (!prefs?.enabled || !info?.configured || !token) return true;
+    if (getAuthState(server.id).kind !== 'ok') return true;
+    const fingerprint = JSON.stringify([server.baseUrl, server.relaySecrets?.clientToken, token, prefs.kinds, prefs.includeTitle]);
+    if (this.sent.get(server.id) === fingerprint) return true;
+    try {
+      const device = await this.call(server, (api) =>
+        api.register({
+          platform: this.deps.native.platform,
+          token,
+          app_id: info.appId,
+          environment: info.environment,
+          device_name: info.deviceName,
+          include_title: prefs.includeTitle,
+          kinds: prefs.kinds,
+        }),
+      );
+      this.sent.set(server.id, fingerprint);
+      this.errors.delete(server.id);
+      const now = this.state().servers[server.id];
+      const stale = now?.deviceId;
+      const forgotten = !this.servers.some((s) => s.id === server.id);
+      if (forgotten) await this.keepSecrets(server);
+      this.update((s) => {
+        s.removals = s.removals.filter((r) => r.deviceId !== device.id);
+        const current = s.servers[server.id];
+        // Turned off or removed while the request was on its way: delete it again.
+        if (!current?.enabled) {
+          s.removals.push({ server: stripToken(server), deviceId: device.id, forgotten, since: Date.now() });
+        } else {
+          current.deviceId = device.id;
+          if (stale && stale !== device.id) {
+            s.removals.push({ server: stripToken(server), deviceId: stale, forgotten: false, since: Date.now() });
+          }
+        }
+      });
+      // A row left by the previous token goes on the next pass.
+      if (this.state().removals.some((r) => r.server.id === server.id)) void this.sync();
+      return true;
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 0;
+      this.errors.set(server.id, status === 404 ? OLD_SERVER_MESSAGE : (error as Error).message);
+      this.emit();
+      // Only an unreachable or failing server is worth another try on a timer.
+      return status !== 0 && status !== 429 && status < 500;
+    }
+  }
+
+  dispose(): void {
+    clearTimeout(this.retryTimer);
+  }
+}

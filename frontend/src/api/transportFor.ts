@@ -75,6 +75,25 @@ export function apiClientFor(server: ServerConfig): ApiClient {
   return new ApiClient(server, transportFor(server));
 }
 
+/**
+ * A client for background work on a server that may not be the selected one:
+ * it shares the server's open relay channel, or else uses a private channel
+ * that `release` closes again.
+ */
+export function borrowApiClient(server: ServerConfig): { api: ApiClient; release: () => void } {
+  if (server.kind !== 'relay' || relayTransports.has(server.id)) {
+    return { api: apiClientFor(server), release: () => undefined };
+  }
+  const transport = transportFor(server);
+  relayTransports.delete(server.id);
+  return {
+    api: new ApiClient(server, transport),
+    release: () => {
+      if (transport instanceof RelayTransport) transport.dispose();
+    },
+  };
+}
+
 /** Closes the relay channel of `serverId`, if any. */
 export function releaseTransport(serverId: string): void {
   relayTransports.get(serverId)?.transport.dispose();

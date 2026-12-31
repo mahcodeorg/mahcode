@@ -62,6 +62,7 @@ import {
 } from '../../tabs/pinnedTabs';
 import { WorkspaceView } from './WorkspaceView';
 import { useOverlayEntry } from '../ui/useOverlayEntry';
+import { useWorkspacePush } from '../../push/useWorkspacePush';
 
 export interface WorkspaceProps {
   server: ServerConfig;
@@ -480,11 +481,36 @@ export function WorkspaceInner({
     ui,
     onOpenQuotaSettings: useCallback(() => openSettings('quota'), [openSettings]),
   });
+  // A tapped notification: drop whatever is in front and show the session. One
+  // created while the app was away is fetched first; an unknown one is ignored.
+  const openFromPush = async (sessionId: string) => {
+    let target = data.sessions.find((s) => s.id === sessionId);
+    if (!target) {
+      target = (await api.getSession(sessionId).catch(() => null)) ?? undefined;
+      if (!target) return;
+      data.upsertSession(target);
+    }
+    setup.close();
+    leaveSettings();
+    setPaletteOpen(false);
+    setCreating(null);
+    setEditingServer(false);
+    setAddingServer(false);
+    setCreateBotProjectId(null);
+    setCreatingPersonalBot(false);
+    setForkingBot(null);
+    actions.closeNewWorkspace();
+    actions.openSession(sessionId, target.workspace_id ?? null);
+  };
   const activeTabKind = desktop ? focusedTabKind(layoutShell?.layout ?? null) : null;
   const automationsTabActive = desktop && activeTabKind === 'automations';
   const memoriesTabActive = desktop && activeTabKind === 'memories';
   const automationsActive = autoRoute !== null || automationsTabActive;
   const memoriesActive = memoriesOpen || memoriesTabActive;
+  useWorkspacePush(
+    viewing && !settingsOpen && !memoriesActive && !automationsActive ? activeId : null,
+    (id) => void openFromPush(id),
+  );
 
   const handleOpenAutomations = useCallback(
     (route: AutomationRoute = { kind: 'list' }) => {

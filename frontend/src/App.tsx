@@ -22,6 +22,9 @@ import { createServerRepo } from './store/serverRepo';
 import { platformVault } from './store/platformVault';
 import { clearTokenRejected, getAuthState } from './store/authState';
 import { usePairingDeepLinks } from './lib/deepLinks';
+import { pushController, usePush } from './push';
+import { requestOpenSession, serverForMachine, type PushTarget } from './push/tap';
+import { rememberSession } from './store/lastSession';
 import type { PairingResult } from './relay/pairing';
 import { useLocalDaemon } from './hooks/useLocalDaemon';
 import { deviceKind, localServerName } from './lib/localDaemon';
@@ -37,6 +40,8 @@ export function App() {
   const [servers, setServers] = useState<ServerConfig[]>([]);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [restoring, setRestoring] = useState(true);
+  /** The saved server list has been read (possibly before the last server answers). */
+  const [loaded, setLoaded] = useState(false);
   /** No server was saved at launch: look for the local one. */
   const [looking, setLooking] = useState(false);
   /** First launch, but the person asked for the server list. */
@@ -64,13 +69,14 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const loaded = await repo.loadAll();
+      const stored = await repo.loadAll();
       if (cancelled) return;
-      setServers(loaded);
+      setServers(stored);
+      setLoaded(true);
       const id = loadSelectedServerId(store);
-      const server = id ? loaded.find((s) => s.id === id) : undefined;
+      const server = id ? stored.find((s) => s.id === id) : undefined;
       if (!server || needsToken(server)) {
-        setLooking(loaded.length === 0);
+        setLooking(stored.length === 0);
         setRestoring(false);
         return;
       }
@@ -164,7 +170,13 @@ export function App() {
   const removeHost = (id: string) => {
     if (connection?.server.id === id) disconnect();
     else releaseTransport(id);
+    forgetServer(id);
+  };
+
+  const forgetServer = (id: string) => {
+    const server = servers.find((s) => s.id === id);
     persist(removeServer(servers, id));
+    if (server) void pushController()?.forget(server);
     void repo.forget(id);
   };
 
@@ -189,6 +201,20 @@ export function App() {
       /* stays in the server list; the row shows the error on the next tap */
     }
   };
+
+  // A tapped notification: show that session on the server it came from. An
+  // unknown machine just leaves the app as it is.
+  const openFromPush = useRef<(target: PushTarget) => void>(() => undefined);
+  openFromPush.current = ({ sessionId, machineId }) => {
+    const target = serverForMachine(servers, machineId);
+    if (!target) return;
+    setPairing(null);
+    rememberSession(store, target.id, sessionId);
+    if (connection?.server.id === target.id) requestOpenSession(sessionId);
+    else switchServer(target);
+  };
+  const onPushTap = useCallback((target: PushTarget) => openFromPush.current(target), []);
+  usePush(servers, loaded && !restoring, onPushTap);
 
   const pairScreen =
     pairing !== null ? (
@@ -267,8 +293,7 @@ export function App() {
           onUpdate={(id, draft) => void update(id, draft)}
           onDelete={(id) => {
             releaseTransport(id);
-            persist(removeServer(servers, id));
-            void repo.forget(id);
+            forgetServer(id);
           }}
           onConnect={connect}
           onPair={() => setPairing('')}

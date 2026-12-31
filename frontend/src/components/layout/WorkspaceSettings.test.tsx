@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../settings/SettingsDialog'; // lazy in the app: loaded up front here
+import { requestOpenSession } from '../../push/tap';
 import { fakeHistory, settled } from '../../testutil/history';
 import { swipe, touch } from '../../testutil/touch';
 import { Workspace } from './Workspace';
@@ -69,6 +70,27 @@ const click = (node: HTMLElement | null) =>
 const section = () => q('[role="dialog"][aria-label="Settings"] [data-settings-scroll]')?.dataset.section;
 
 describe('opening Settings', () => {
+  it('gives way to the session of a tapped notification', async () => {
+    const id = '0b2f6a1e-9c4d-4f7a-8a11-1d2e3f4a5b6c';
+    const session = { id, title: 'Tapped', project_id: 'p', status: 'idle', workspace_id: null };
+    vi.stubGlobal('fetch', (url: string) =>
+      url.endsWith(`/api/sessions/${id}`)
+        ? Promise.resolve(new Response(JSON.stringify(session)))
+        : new Promise<never>(() => undefined),
+    );
+    desktop = false;
+    mount();
+    await click(q('[aria-label="Open menu"]') ?? q('[aria-label="Open sidebar"]'));
+    await click(q('button[aria-label="Settings"]'));
+    expect(section()).toBe('general');
+    await act(async () => {
+      requestOpenSession(id);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(section()).toBeUndefined();
+    expect(window.location.hash).toBe(`#/s/${id}`);
+  });
+
   it('shows General from the phone sidebar', async () => {
     desktop = false;
     mount();
