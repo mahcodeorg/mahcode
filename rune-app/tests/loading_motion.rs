@@ -5,13 +5,13 @@
 use mahcode_app::ui::kit::{
     self, LOADING_DELAY_SECS, STAGE_IN_SECS, Theme, loading_block, loading_line, loading_pane,
 };
-use rune::{App, AppSpec, Cx, El, Env, Runtime, col};
+use rune::{App, AppSpec, Cx, El, Env, Runtime, ScrollSpec, col, el};
 use rune_runtime::runtime::paint::spatial::with_spatial_nodes_enabled;
 
 const SIZE: (f32, f32) = (420.0, 320.0);
 const LABEL: &str = "Loading invented things…";
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Look {
     Pane,
     Block,
@@ -50,9 +50,17 @@ fn view(st: &St, cx: &mut Cx<St>) -> El {
     col()
         .w(SIZE.0)
         .h(SIZE.1)
-        .padding(16.0)
-        .fill(theme.panel)
-        .child(body)
+        .scroll(ScrollSpec::default())
+        .child(
+            col()
+                .w_full()
+                .h(SIZE.1)
+                .shrink_by(0.0)
+                .padding(16.0)
+                .fill(theme.panel)
+                .child(body),
+        )
+        .child(el().h(8.0).shrink_by(0.0))
 }
 
 fn open(name: &'static str, look: Look, reduced: bool) -> Runtime<St> {
@@ -62,6 +70,7 @@ fn open(name: &'static str, look: Look, reduced: bool) -> Runtime<St> {
             phase: Phase::Loading,
         })
         .headless_runtime(SIZE, Env::new(true, 1.0));
+    rt.set_paint_keep_copies(true);
     rt.set_system_reduced_motion(reduced);
     rt.frame(0.0);
     rt
@@ -77,13 +86,12 @@ fn tick(rt: &mut Runtime<St>, secs: f64) {
 /// Frames drawn over `secs` when frames are only drawn while something asks for them.
 fn frames_asked(rt: &mut Runtime<St>, secs: f64) -> usize {
     let mut drawn = 0;
-    for _ in 0..(secs * 60.0) as usize {
-        let t = rt.clock() + 1.0 / 60.0;
+    let start = rt.clock();
+    for frame in 1..=(secs * 60.0) as usize {
+        let t = start + frame as f64 / 60.0;
         if rt.animating() || rt.wake_deadline().is_some_and(|d| d <= t + 1e-9) {
-            rt.frame(1.0 / 60.0);
+            rt.frame(t - rt.clock());
             drawn += 1;
-        } else {
-            rt.frame(0.0);
         }
     }
     drawn
@@ -153,7 +161,10 @@ fn no_layer_once_the_entrance_is_over() {
                 rt.frame(1.0 / 60.0);
                 assert!(!rt.has_layer_effects_in_chunks(), "a layer at rest");
             }
-            assert!(rt.animating(), "the loading look stands still");
+            assert!(
+                frames_asked(&mut rt, 1.0) > 0,
+                "the loading look stands still"
+            );
         }
     });
 }
@@ -169,7 +180,12 @@ fn only_the_widget_is_repainted() {
             let mut seen = 0;
             for _ in 0..60 {
                 rt.frame(1.0 / 60.0);
-                let hints = rt.damage_hints().expect("damage hints while loading");
+                let hints = rt.damage_hints().unwrap_or_else(|| {
+                    panic!(
+                        "damage hints while loading {look:?}, layers: {}",
+                        rt.has_layer_effects_in_chunks()
+                    )
+                });
                 assert!(hints.full_reason.is_none(), "{:?}", hints.full_reason);
                 for d in hints.dirty_rects() {
                     seen += 1;
@@ -191,7 +207,7 @@ fn frames_stop_when_the_content_arrives_or_the_load_fails() {
         for look in [Look::Pane, Look::Line, Look::Skeleton] {
             let mut rt = open("ld_end", look, false);
             tick(&mut rt, SETTLED);
-            assert!(rt.animating());
+            assert!(frames_asked(&mut rt, 1.0) > 0, "no frames while loading");
             rt.update(move |s, _| s.phase = end);
             tick(&mut rt, 0.2);
             assert!(rt.presented("ld").is_none(), "the loading look stays");

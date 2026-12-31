@@ -9,10 +9,11 @@
 use rune::{Beat, El, Sequence, col, row, text};
 
 use super::super::{Theme, size, space};
-use super::{EASE_OUT_SLIDE, STAGE_IN_SECS, Shimmer, shimmer, should_animate, spinner_ring};
+use super::shimmer::shimmer_wrapped;
+use super::{EASE_OUT_SLIDE, STAGE_IN_SECS, Shimmer, should_animate, spinner_ring};
 
 /// How long a load may take before its mark starts to fade in.
-pub const LOADING_DELAY_SECS: f64 = 0.2;
+pub const LOADING_DELAY_SECS: f64 = 0.18;
 
 const FADE_IN: &[Beat] = &[
     Beat::new(0.0).opacity(0.0),
@@ -30,7 +31,7 @@ fn delayed(block: El, reduced_motion: bool) -> El {
 
 /// The ring above the shimmering label, without any sizing of its own (for dialogs and cards).
 pub fn loading_block(theme: &Theme, key: &str, label: &str, reduced_motion: bool) -> El {
-    let words = shimmer(
+    let words = shimmer_wrapped(
         theme,
         Shimmer {
             key: format!("{key}-label"),
@@ -48,8 +49,15 @@ pub fn loading_block(theme: &Theme, key: &str, label: &str, reduced_motion: bool
         .gap(space::M)
         .center()
         .role("status")
+        .label(label.to_owned())
         .child(spinner_ring(theme, 20.0, theme.muted, reduced_motion).key(format!("{key}-ring")))
-        .child(row().w_full().min_w(0.0).justify_center().child(words));
+        .child(
+            row()
+                .w_full()
+                .min_w(0.0)
+                .justify_center()
+                .child(words.a11y_hidden()),
+        );
     delayed(block, reduced_motion)
 }
 
@@ -71,11 +79,13 @@ pub fn loading_line(theme: &Theme, key: &str, label: &str, reduced_motion: bool)
         .center_y()
         .min_w(0.0)
         .role("status")
+        .label(label.to_owned())
         .child(spinner_ring(theme, 12.0, theme.muted, reduced_motion).key(format!("{key}-ring")))
         .child(
             text(label.to_owned())
                 .key(format!("{key}-label"))
                 .font(theme.text(size::SMALL, 400.0))
+                .a11y_hidden()
                 .color(theme.muted)
                 .truncate()
                 .min_w(0.0)
