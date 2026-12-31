@@ -275,6 +275,10 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             session_id,
             message_id,
         },
+        Request::Migration { session_id } => Reply::Migration {
+            record: source.migration_record(&session_id),
+            session_id,
+        },
         Request::Branch { session_id } => Reply::Branch {
             branch: source.branch(&session_id),
             session_id,

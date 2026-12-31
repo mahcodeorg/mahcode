@@ -93,6 +93,8 @@ mod memories_page_review;
 mod message_entrance;
 #[path = "../message_entrance_path.rs"]
 mod message_entrance_path;
+#[path = "../model_switch/mod.rs"]
+mod model_switch;
 #[path = "../model_switch_icons.rs"]
 mod model_switch_icons;
 #[path = "../new_project_dialog.rs"]

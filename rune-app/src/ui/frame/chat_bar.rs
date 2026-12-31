@@ -57,7 +57,8 @@ pub fn overview_button(s: &State, theme: &Theme, place: overview::Place, busy: b
 
 /// A bot's own chat.
 pub fn bot(s: &State, bot: &Bot, theme: &Theme, place: overview::Place) -> El {
-    let compacting = bot.compacting || bot.summarizing;
+    // A summary for a model switch has its own line: the bot reads as working.
+    let compacting = bot.compacting && !bot.summarizing;
     let phase = Phase::of(compacting, bot.attention.is_some(), bot.running());
     let picture = avatar::view(sidebar::face(bot), 36.0, theme);
     let picture = if compacting {
@@ -82,7 +83,7 @@ pub fn bot(s: &State, bot: &Bot, theme: &Theme, place: overview::Place) -> El {
                 elapsed: elapsed(s, &bot.session_id, phase),
                 agents: 0,
                 run_of: None,
-                compaction: (bot.compacting && !bot.summarizing).then(|| bot.session_id.clone()),
+                compaction: compacting.then(|| bot.session_id.clone()),
                 opens: Some((format!("Open {} overview", bot.name), place)),
             }),
             trailing: vec![

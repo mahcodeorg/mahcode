@@ -59,7 +59,12 @@ impl State {
     /// Attachments in all chats. They are never written to disk, so a switch drops every one,
     /// the uploaded and the failed ones too.
     pub fn pending_attachments_count(&self) -> usize {
-        self.attachments.values().map(|a| a.items.len()).sum()
+        let held: usize = self.held_files.values().map(|h| h.items.len()).sum();
+        held + self
+            .attachments
+            .values()
+            .map(|a| a.items.len())
+            .sum::<usize>()
     }
 
     /// Switches to another saved server unless that would drop attachments.
@@ -117,6 +122,8 @@ impl State {
     /// along; everything read from the daemon is read again, because answers still on their way
     /// belong to the old connection and are ignored.
     pub(super) fn open_server(&mut self, server: &Server, stay: bool) {
+        // What a question holds goes back to its box, to be saved or taken along with the rest.
+        self.drop_all_switches();
         // The last save is made here, not by the loader; from now on that one writes nothing.
         if let Some(connection) = &self.connection {
             connection.stop_saving();
@@ -268,6 +275,9 @@ impl State {
         self.attachments.clear();
         self.composer_dragging = false;
         self.pending_send.clear();
+        self.previewing.clear();
+        self.held_files.clear();
+        self.switch_focus = None;
         self.pin_pending.clear();
         self.session_actions.reset();
         self.workspace_actions.reset();

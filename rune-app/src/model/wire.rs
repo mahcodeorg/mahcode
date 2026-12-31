@@ -289,6 +289,8 @@ pub enum Event {
     },
     SessionMigrationStarted {
         session_id: String,
+        #[serde(default)]
+        headline: Option<String>,
     },
     SessionMigrationFinished {
         session_id: String,

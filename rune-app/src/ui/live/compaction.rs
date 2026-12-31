@@ -79,11 +79,17 @@ impl State {
             }
             Event::CompactionStarted { session_id } => {
                 after.sessions = true;
+                // A model switch compacts inside itself and keeps its own clock.
                 let already_compacting = self
                     .bots
                     .iter()
                     .find(|b| b.session_id == session_id)
-                    .is_some_and(|b| b.compacting);
+                    .is_some_and(|b| b.compacting || b.summarizing)
+                    || self
+                        .overview
+                        .store
+                        .session(&session_id)
+                        .is_some_and(|s| s.summarizing);
                 self.overview
                     .compaction_was_running
                     .insert(session_id.clone());
@@ -116,6 +122,15 @@ impl State {
                 };
                 self.forward_compaction_event(&ev);
                 after.sessions = true;
+                let switching = self
+                    .bots
+                    .iter()
+                    .any(|b| b.session_id == session_id && b.summarizing)
+                    || self
+                        .overview
+                        .store
+                        .session(&session_id)
+                        .is_some_and(|s| s.summarizing);
                 if let Some(chat) = self.chats.get_mut(&session_id) {
                     let now_ms = chrono::Utc::now().timestamp_millis();
                     let stage = overview::compaction::to_kit_stage(chat.summary_progress.stage());
@@ -137,7 +152,9 @@ impl State {
                         },
                     );
                     chat.summary_progress = crate::model::compaction::SummaryProgress::default();
-                    chat.summary_started_at_ms = None;
+                    if !switching {
+                        chat.summary_started_at_ms = None;
+                    }
                     chat.summary_words = 0;
                 }
                 if let Some(bot) = self.bot_of(&session_id) {

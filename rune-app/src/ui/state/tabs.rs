@@ -167,7 +167,9 @@ impl State {
         if prev_sid.as_deref() != Some(session_id) {
             let held = prev_sid.as_deref().map(|_| self.draft.text.clone());
             if let (Some(old), Some(text)) = (prev_sid, held) {
-                self.drafts.insert(old, text);
+                // The draft first: what the closing question held is added to it.
+                self.drafts.insert(old.clone(), text);
+                self.drop_switch(&old);
             }
             let text = self.drafts.remove(session_id).unwrap_or_default();
             self.draft = rune::TextEdit::new(text);
@@ -538,7 +540,9 @@ impl State {
                 self.child_log.reset_for(&id);
             }
             if let Some(old) = prev_sid {
-                self.drafts.insert(old, self.draft.text.clone());
+                // The draft first: what the closing question held is added to it.
+                self.drafts.insert(old.clone(), self.draft.text.clone());
+                self.drop_switch(&old);
             }
             let text = next_sid
                 .as_deref()

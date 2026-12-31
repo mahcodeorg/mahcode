@@ -34,6 +34,20 @@ pub struct SummaryProgressSnapshot {
     pub retry: Option<ModelRetry>,
 }
 
+/// What `GET /api/sessions/{id}` says about a summary for a model switch.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct MigrationRecord {
+    pub migration: Option<ActiveMigration>,
+    pub summary_progress: Option<SummaryProgressSnapshot>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ActiveMigration {
+    pub headline: String,
+}
+
 /// Stage derived from [`SummaryProgress`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SummaryProgressStage {
