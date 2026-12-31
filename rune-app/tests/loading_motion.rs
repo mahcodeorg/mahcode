@@ -53,18 +53,21 @@ fn view(st: &St, cx: &mut Cx<St>) -> El {
         .h(SIZE.1)
         .shrink_by(0.0)
         .padding(16.0)
-        .fill(theme.panel)
         .child(body);
     if st.scroll {
-        col()
-            .key("loading-test-viewport")
-            .w(SIZE.0)
-            .h(SIZE.1)
-            .scroll(ScrollSpec::default())
-            .child(panel)
-            .child(el().h(8.0).shrink_by(0.0))
+        // Rune reports damage per draw chunk. Paint the stationary backdrop in the
+        // parent chunk and the loading widget in the scroll content's chunk.
+        col().w(SIZE.0).h(SIZE.1).fill(theme.panel).child(
+            col()
+                .key("loading-test-viewport")
+                .w_full()
+                .h_full()
+                .scroll(ScrollSpec::default())
+                .child(panel)
+                .child(el().h(8.0).shrink_by(0.0)),
+        )
     } else {
-        panel
+        panel.fill(theme.panel)
     }
 }
 
