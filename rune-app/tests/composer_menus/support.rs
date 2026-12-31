@@ -26,7 +26,6 @@ pub struct FixtureServer {
     pub agents_response: Arc<Mutex<(u16, String)>>,
     pub files_response: Arc<Mutex<(u16, String)>>,
     pub delay_skills_ms: Arc<Mutex<u64>>,
-    pub delay_files_ms: Arc<Mutex<u64>>,
     join: Option<thread::JoinHandle<()>>,
 }
 
@@ -64,7 +63,6 @@ impl FixtureServer {
             .to_string(),
         )));
         let delay_skills_ms = Arc::new(Mutex::new(0));
-        let delay_files_ms = Arc::new(Mutex::new(0));
 
         let stop_c = Arc::clone(&stop);
         let req_c = Arc::clone(&requests);
@@ -72,7 +70,6 @@ impl FixtureServer {
         let agents_c = Arc::clone(&agents_response);
         let files_c = Arc::clone(&files_response);
         let delay_s_c = Arc::clone(&delay_skills_ms);
-        let delay_f_c = Arc::clone(&delay_files_ms);
 
         let join = thread::spawn(move || {
             while !stop_c.load(Ordering::Relaxed) {
@@ -87,7 +84,6 @@ impl FixtureServer {
                             &agents_c,
                             &files_c,
                             &delay_s_c,
-                            &delay_f_c,
                         );
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -106,7 +102,6 @@ impl FixtureServer {
             agents_response,
             files_response,
             delay_skills_ms,
-            delay_files_ms,
             join: Some(join),
         }
     }
@@ -169,7 +164,6 @@ fn handle_conn(
     agents_resp: &Mutex<(u16, String)>,
     files_resp: &Mutex<(u16, String)>,
     delay_skills_ms: &Mutex<u64>,
-    delay_files_ms: &Mutex<u64>,
 ) {
     let Some((method, path)) = read_http_request(stream) else {
         return;
@@ -223,10 +217,6 @@ fn handle_conn(
     } else if path.starts_with("/api/agents") {
         agents_resp.lock().unwrap().clone()
     } else if path.starts_with("/api/workspaces/") && path.contains("/files") {
-        let delay = *delay_files_ms.lock().unwrap();
-        if delay > 0 {
-            thread::sleep(Duration::from_millis(delay));
-        }
         files_resp.lock().unwrap().clone()
     } else if path.starts_with("/api/sessions/") && method == "PATCH" {
         (200, "{}".to_owned())
