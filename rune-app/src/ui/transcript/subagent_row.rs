@@ -87,12 +87,12 @@ pub fn view_subagent(
     };
 
     let row_key = key.to_owned();
-    let on_toggle = details.is_some().then(|| {
-        move |s: &mut State, tx: &mut Tx| {
+    let on_toggle = details
+        .is_some()
+        .then_some(move |s: &mut State, tx: &mut Tx| {
             tx.keep_on_screen(format!("tl-{row_key}"));
             s.toggle(&row_key);
-        }
-    });
+        });
     let on_open = child_ref.map(|cref| {
         move |s: &mut State, tx: &mut Tx| match overlay_depth {
             Some(depth) => s.open_child_at(depth, cref.clone(), tx),
@@ -176,12 +176,12 @@ pub fn view_attached(
     });
 
     let row_key = key.to_owned();
-    let on_toggle = details.is_some().then(|| {
-        move |s: &mut State, tx: &mut Tx| {
+    let on_toggle = details
+        .is_some()
+        .then_some(move |s: &mut State, tx: &mut Tx| {
             tx.keep_on_screen(format!("tl-{row_key}"));
             s.toggle(&row_key);
-        }
-    });
+        });
     let on_open = child_ref.map(|cref| {
         move |s: &mut State, tx: &mut Tx| match overlay_depth {
             Some(depth) => s.open_child_at(depth, cref.clone(), tx),

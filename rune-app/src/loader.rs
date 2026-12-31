@@ -332,7 +332,7 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             replace_only_when_persisted,
         } => Reply::ChildSession {
             result: source.messages(&session_id, None).map(|page| {
-                let session = source.session(&session_id).ok().flatten();
+                let session = source.session(&session_id).ok().flatten().map(Box::new);
                 (page, session)
             }),
             session_id,

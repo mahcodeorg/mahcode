@@ -219,7 +219,7 @@ impl State {
         generation: u64,
         seq: u64,
         replace_only_when_persisted: bool,
-        result: Result<(Page, Option<Session>), String>,
+        result: Result<(Page, Option<Box<Session>>), String>,
     ) {
         if generation != self.generation {
             return;
@@ -234,7 +234,7 @@ impl State {
             Ok((page, session)) => {
                 overlay.load_error = None;
                 if let Some(sess) = session {
-                    overlay.record = Some(sess);
+                    overlay.record = Some(*sess);
                 }
                 let persisted = page.messages.iter().any(|m| m.role == Role::Assistant);
                 if !replace_only_when_persisted || persisted {

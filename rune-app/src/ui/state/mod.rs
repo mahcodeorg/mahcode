@@ -424,7 +424,7 @@ pub enum Reply {
         generation: u64,
         seq: u64,
         replace_only_when_persisted: bool,
-        result: Result<(Page, Option<crate::model::overview::types::Session>), String>,
+        result: Result<(Page, Option<Box<crate::model::overview::types::Session>>), String>,
     },
 }
 
