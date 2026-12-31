@@ -5,7 +5,7 @@ use rune::{Align, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 use super::State;
 use super::kit::{Popover, Theme, ToastTone, focusable, icons, popover, radius, size, space};
 use crate::model::permissions::{
-    ALL_PERMISSION_MODES, DEFAULT_PERMISSION_MODE, PermissionMode, SessionPermissionInfo,
+    DEFAULT_PERMISSION_MODE, PermissionMode, SessionPermissionInfo, draft_permission_modes,
 };
 use crate::ui::state::Request;
 
@@ -114,10 +114,12 @@ fn current_picker_data(
     s: &State,
 ) -> Option<(Option<PermissionMode>, PermissionMode, &[PermissionMode])> {
     if s.new_session_target().is_some() {
+        let model = s.draft_model();
+        let modes = draft_permission_modes(model.as_deref(), s.new_sessions.permission_mode);
         return Some((
             s.new_sessions.permission_mode,
             DEFAULT_PERMISSION_MODE,
-            &ALL_PERMISSION_MODES,
+            modes,
         ));
     }
     if s.active_page != super::ActivePage::Chat {
@@ -340,19 +342,16 @@ fn on_key_down(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     let total = modes.len() + 1;
+    let active = s.permission_picker.active.min(modes.len());
     match event.key {
         Key::Up => {
-            let next = if s.permission_picker.active == 0 {
-                total - 1
-            } else {
-                s.permission_picker.active - 1
-            };
+            let next = if active == 0 { total - 1 } else { active - 1 };
             s.permission_picker.active = next;
             tx.focus(option_key(next), tx.by_keys());
             true
         }
         Key::Down => {
-            let next = (s.permission_picker.active + 1) % total;
+            let next = (active + 1) % total;
             s.permission_picker.active = next;
             tx.focus(option_key(next), tx.by_keys());
             true

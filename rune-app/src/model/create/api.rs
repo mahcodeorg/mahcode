@@ -97,7 +97,7 @@ pub fn create_session(
         let body = json!({ "permission_mode": permission_mode });
         send::<Value>(source, "PATCH", &path, Some(&body), "session").map_err(|mut e| {
             let mode = permission_mode.map_or("Default", PermissionMode::label);
-            // Codex has no "Ask for approval", and a draft offers every mode.
+            // Codex has no "Ask for approval"; a draft keeps it if it was picked for another model.
             let why = if e.message.contains("unsupported_permission_mode") {
                 "this model does not support it. Pick another mode or model."
             } else {
