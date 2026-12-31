@@ -171,25 +171,26 @@ pub fn view(
             reduced_motion,
         ));
     }
+    let sheet = place == Place::Page;
     // A phone's bar already says whose it is and where it came from.
-    if place != Place::Page {
+    if !sheet {
         for item in info::rows(s, theme, session_id) {
             content = content.child(item);
         }
         content = content.child(rule(theme));
     }
-    for item in lists::changes(s, theme, session_id, summary) {
+    for item in lists::changes(s, theme, session_id, summary, sheet) {
         content = content.child(item);
     }
-    for item in lists::subagents(s, theme, summary, reduced_motion) {
+    for item in lists::subagents(s, theme, summary, reduced_motion, sheet) {
         content = content.child(item);
     }
-    for item in lists::sessions(s, theme, session_id, reduced_motion) {
+    for item in lists::sessions(s, theme, session_id, reduced_motion, sheet) {
         content = content.child(item);
     }
     content = content.children(processes::of_session(s, session_id, theme, reduced_motion));
     content = content.child(rule(theme));
-    for item in lists::mcp(s, session_id, theme, reduced_motion) {
+    for item in lists::mcp(s, session_id, theme, reduced_motion, sheet) {
         content = content.child(item);
     }
     let model = s.session_model(session_id);

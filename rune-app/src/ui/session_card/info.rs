@@ -18,6 +18,18 @@ pub(super) fn line(
     meta: Vec<El>,
     unfolded: Option<bool>,
 ) -> El {
+    line_h(theme, key, icon, label, meta, unfolded, 32.0)
+}
+
+pub(super) fn line_h(
+    theme: &Theme,
+    key: &str,
+    icon: &'static Icon,
+    label: &str,
+    meta: Vec<El>,
+    unfolded: Option<bool>,
+    min_h: f32,
+) -> El {
     let mut words = row().grow(1.0).min_w(0.0).gap(6.0).center_y();
     for item in meta {
         words = words.child(item);
@@ -25,7 +37,7 @@ pub(super) fn line(
     let mut line = row()
         .key(key.to_owned())
         .w_full()
-        .min_h(32.0)
+        .min_h(min_h)
         .px(10.0)
         .gap(10.0)
         .center_y()

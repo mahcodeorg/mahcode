@@ -23,3 +23,31 @@ fn session_card_mcp_row_matches_other_rows_in_normal_case() {
         "MCP row should align with other rows: changes={changes:?} mcp={mcp:?}"
     );
 }
+
+#[test]
+fn phone_sheet_rows_are_40px_while_floating_card_stays_32px() {
+    let mut phone = Harness::new("card-phone-row-h", PHONE);
+    phone.open("plain");
+    phone.click("overview-toggle");
+    for key in [
+        "session-card-changes",
+        "session-card-subagents",
+        "session-card-mcp",
+    ] {
+        let r = phone.rect(key).unwrap_or_else(|| panic!("missing {key}"));
+        assert!(
+            r[3] >= 40.0,
+            "phone sheet row {key} should be at least 40 px tall, got {}",
+            r[3]
+        );
+    }
+
+    let mut wide = Harness::new("card-wide-row-h", WIDE);
+    wide.open("plain");
+    let r = wide.rect("session-card-changes").expect("wide changes row");
+    assert!(
+        r[3] < 36.0,
+        "floating card row should stay 32 px tall, got {}",
+        r[3]
+    );
+}

@@ -4,7 +4,7 @@ use rune::{Color, El, ScrollSpec, col, row, text};
 
 use super::super::State;
 use super::super::kit::{self, Theme, Tone, icons, radius, size, space};
-use super::info::{line, meta, pressable};
+use super::info::{line_h, meta, pressable};
 use crate::model::session_card::{ChildState, Summary};
 
 fn diff_words(theme: &Theme, added: usize, removed: usize) -> Vec<El> {
@@ -31,11 +31,19 @@ fn scrolled(key: &str, max_h: f32, rows: Vec<El>) -> El {
 }
 
 /// A compact row of a list: a mark, a name and quiet words at the right.
-fn entry(theme: &Theme, key: String, mark: El, name: &str, color: Color, aside: Option<El>) -> El {
+fn entry(
+    theme: &Theme,
+    key: String,
+    mark: El,
+    name: &str,
+    color: Color,
+    aside: Option<El>,
+    sheet: bool,
+) -> El {
     let mut entry = row()
         .key(key)
         .w_full()
-        .min_h(28.0)
+        .min_h(if sheet { 40.0 } else { 28.0 })
         .pl(10.0)
         .pr(space::S)
         .gap(10.0)
@@ -56,20 +64,27 @@ fn entry(theme: &Theme, key: String, mark: El, name: &str, color: Color, aside: 
     entry
 }
 
-pub(super) fn changes(s: &State, theme: &Theme, session_id: &str, summary: &Summary) -> Vec<El> {
+pub(super) fn changes(
+    s: &State,
+    theme: &Theme,
+    session_id: &str,
+    summary: &Summary,
+    sheet: bool,
+) -> Vec<El> {
     let open = s.session_card.changes_open && !summary.files.is_empty();
     let words = if summary.edits > 0 {
         diff_words(theme, summary.added, summary.removed)
     } else {
         vec![meta(theme, "No edits yet", theme.faint)]
     };
-    let head = line(
+    let head = line_h(
         theme,
         "session-card-changes",
         &icons::FILE_DIFF,
         "Changes",
         words,
         (!summary.files.is_empty()).then_some(open),
+        if sheet { 40.0 } else { 32.0 },
     );
     let head = if summary.files.is_empty() {
         head
@@ -103,6 +118,7 @@ pub(super) fn changes(s: &State, theme: &Theme, session_id: &str, summary: &Summ
                             .child(diff_words(theme, file.added, file.removed).remove(0))
                             .child(diff_words(theme, file.added, file.removed).remove(1)),
                     ),
+                    sheet,
                 ),
                 format!("Inspect diff for {}", file.path),
                 move |s: &mut State| s.open_file_diff(&id, &path),
@@ -144,6 +160,7 @@ pub(super) fn subagents(
     theme: &Theme,
     summary: &Summary,
     reduced_motion: bool,
+    sheet: bool,
 ) -> Vec<El> {
     let agents = &summary.subagents;
     let running = agents
@@ -156,13 +173,14 @@ pub(super) fn subagents(
     } else {
         count_words(theme, agents.len(), running)
     };
-    let mut head = line(
+    let mut head = line_h(
         theme,
         "session-card-subagents",
         &icons::BOT,
         "Subagents",
         words,
         (!agents.is_empty()).then_some(open),
+        if sheet { 40.0 } else { 32.0 },
     );
     if !agents.is_empty() {
         head = pressable(theme, head, "Subagents".to_owned(), |s: &mut State| {
@@ -210,6 +228,7 @@ pub(super) fn subagents(
                 &agent.agent,
                 color,
                 Some(task),
+                sheet,
             );
             // Only a child the daemon has named can be opened.
             match agent
@@ -240,6 +259,7 @@ pub(super) fn sessions(
     theme: &Theme,
     session_id: &str,
     reduced_motion: bool,
+    sheet: bool,
 ) -> Vec<El> {
     let mut owned = s.overview.store.managed(session_id);
     if owned.is_empty() {
@@ -248,13 +268,14 @@ pub(super) fn sessions(
     owned.sort_by_cached_key(|x| std::cmp::Reverse((x.running(), x.created_at.clone())));
     let running = owned.iter().filter(|x| x.running()).count();
     let open = !s.session_card.sessions_closed;
-    let head = line(
+    let head = line_h(
         theme,
         "session-card-sessions",
         &icons::MESSAGE,
         "Sessions",
         count_words(theme, owned.len(), running),
         Some(open),
+        if sheet { 40.0 } else { 32.0 },
     );
     let mut out = vec![pressable(
         theme,
@@ -309,6 +330,7 @@ pub(super) fn sessions(
                     &title,
                     color,
                     model,
+                    sheet,
                 ),
                 format!("{title}, {words}, open session"),
                 move |s: &mut State| {
@@ -327,17 +349,19 @@ pub(super) fn mcp(
     session_id: &str,
     theme: &Theme,
     reduced_motion: bool,
+    sheet: bool,
 ) -> Vec<El> {
     let ((note, color), action, body) =
         super::super::overview::lists::mcp_parts(s, session_id, theme, reduced_motion);
     let open = s.overview.is_open("session-mcp");
-    let head = line(
+    let head = line_h(
         theme,
         "session-card-mcp",
         &icons::PLUG,
         "MCP servers",
         vec![meta(theme, note, color)],
         Some(open),
+        if sheet { 40.0 } else { 32.0 },
     );
     let mut out = vec![pressable(
         theme,
