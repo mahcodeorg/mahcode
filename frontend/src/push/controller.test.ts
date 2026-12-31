@@ -369,7 +369,71 @@ describe('one daemon added twice', () => {
     await push.sync();
     expect(daemon.posts).toBe(posts);
     await push.configure('a', { includeTitle: true });
-    expect(daemon.posts).toBe(posts + 1);
+    await settle();
+    // The shared row changed: each entry sends it once.
+    expect(daemon.posts).toBe(posts + 2);
+    await push.sync();
+    expect(daemon.posts).toBe(posts + 2);
+  });
+
+  it.each([
+    ['on first', 'a', 'b'],
+    ['off first', 'b', 'a'],
+  ])('never sends the title against a switch that is off (%s)', async (_name, first, second) => {
+    const world = pushWorld();
+    const daemon = world.daemons.a!;
+    world.daemons.b = daemon;
+    const push = await start(world);
+    // `a` wants the title, `b` does not.
+    await push.configure('a', { includeTitle: true });
+    await push.enable(first);
+    const alone = daemon.received.length;
+    await push.enable(second);
+    await settle();
+    expect(daemon.received.slice(alone).map((r) => r.include_title)).not.toContain(true);
+    expect([...daemon.rows.values()]).toMatchObject([{ include_title: false }]);
+    const posts = daemon.posts;
+    await push.sync();
+    await push.sync();
+    expect(daemon.posts).toBe(posts);
+  });
+
+  it('corrects the row when two entries register before either knows they share it', async () => {
+    const world = pushWorld();
+    const daemon = world.daemons.a!;
+    world.daemons.b = daemon;
+    const push = await start(world);
+    daemon.online = false;
+    await push.configure('b', { includeTitle: true, kinds: ['permission'] });
+    await push.configure('a', { kinds: ['needs_input'] });
+    await push.enable('a');
+    await push.enable('b');
+    daemon.online = true;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect([...daemon.rows.values()]).toMatchObject([{ include_title: false, kinds: ['needs_input', 'permission'] }]);
+    const posts = daemon.posts;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(daemon.posts).toBe(posts);
+  });
+
+  it('sends the same merged choices after a restart', async () => {
+    const { world, daemon, push } = await twice();
+    push.dispose();
+    const before = daemon.received.length;
+    const next = world.make();
+    next.setServers([world.b, world.a]);
+    await settle();
+    const after = daemon.received.slice(before);
+    expect(after).toHaveLength(2);
+    for (const sent of after) expect(sent).toMatchObject({ include_title: false, kinds: ['needs_input', 'permission'] });
+  });
+
+  it('asks for every kind either entry wants, and the title once the one without it is off', async () => {
+    const { push, row } = await twice();
+    expect(row()).toMatchObject({ include_title: false, kinds: ['needs_input', 'permission'] });
+    await push.disable('a');
+    await settle();
+    expect(row()).toMatchObject({ include_title: true, kinds: ['permission'] });
   });
 
   it('keeps the row for the other entry when one is switched off', async () => {

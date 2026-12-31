@@ -54,7 +54,10 @@ export class FakeDaemon {
   old = false;
   rows = new Map<string, PushRegistration>();
   posts = 0;
-  private next = 1;
+  /** Every registration that arrived, in order. */
+  received: PushRegistration[] = [];
+  /** Shared by the daemons of a test: real ids never repeat between daemons. */
+  constructor(private readonly ids = { next: 1 }) {}
   machineId: string | null = null;
   /** Registrations are stored, but their answers never arrive. */
   loseAnswer = false;
@@ -73,8 +76,9 @@ export class FakeDaemon {
     }
     this.posts += 1;
     const row = body as PushRegistration;
+    this.received.push(row);
     const existing = [...this.rows].find(([, r]) => r.platform === row.platform && r.token === row.token)?.[0];
-    const id = existing ?? `device-${this.next++}`;
+    const id = existing ?? `device-${this.ids.next++}`;
     this.rows.set(id, row);
     if (this.loseAnswer) {
       throw new ApiError('Cannot reach server (network error)', 0);
@@ -100,7 +104,8 @@ export function relayServer(id: string): ServerConfig {
 
 export function pushWorld() {
   const phone = new FakePhone();
-  const daemons: Record<string, FakeDaemon> = { a: new FakeDaemon(), b: new FakeDaemon() };
+  const ids = { next: 1 };
+  const daemons: Record<string, FakeDaemon> = { a: new FakeDaemon(ids), b: new FakeDaemon(ids) };
   const store = memoryStore();
   const vault = createTokenVault(memoryBackend(), memoryBackend());
   const client: PushDeps['client'] = (server) => ({
