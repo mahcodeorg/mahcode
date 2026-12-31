@@ -2,6 +2,7 @@
 
 import {
   CalendarClock,
+  Bell,
   Gauge,
   Info,
   Keyboard,
@@ -21,6 +22,7 @@ import {
 export type SettingsSectionId =
   | 'general'
   | 'appearance'
+  | 'notifications'
   | 'keyboard'
   | 'models'
   | 'utility'
@@ -43,6 +45,8 @@ export interface SettingsSectionDef {
   icon: LucideIcon;
   /** Theme-aware soft tinted background + foreground classes for the icon tile. */
   iconClass: string;
+  /** Listed in the iPhone and Android apps only. */
+  phoneOnly?: boolean;
 }
 
 export interface SettingsNavGroup {
@@ -67,6 +71,14 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
         keywords: 'theme dark light text size font sidebar panel layout',
         icon: Palette,
         iconClass: 'bg-violet-500/15 text-violet-600 ring-violet-500/25 dark:text-violet-300',
+      },
+      {
+        id: 'notifications',
+        label: 'Notifications',
+        keywords: 'push alerts finished questions permission banner test',
+        icon: Bell,
+        iconClass: 'bg-yellow-500/15 text-yellow-700 ring-yellow-500/25 dark:text-yellow-300',
+        phoneOnly: true,
       },
       {
         id: 'keyboard',
@@ -186,6 +198,12 @@ export function isSectionId(value: string | null | undefined): value is Settings
 
 export function sectionLabel(id: SettingsSectionId): string {
   return ALL_SECTIONS.find((s) => s.id === id)?.label ?? id;
+}
+
+/** The nav of this platform: phone-only sections are left out elsewhere. */
+export function platformNav(phoneApp: boolean, groups: SettingsNavGroup[] = SETTINGS_NAV): SettingsNavGroup[] {
+  if (phoneApp) return groups;
+  return groups.map((g) => ({ ...g, sections: g.sections.filter((s) => !s.phoneOnly) }));
 }
 
 /** Hide sections not matching `query` (label or keywords); drops empty groups. */
