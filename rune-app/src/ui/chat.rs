@@ -199,7 +199,10 @@ pub fn view(
             narrow,
             reduced_motion,
         ))
-        .child(composer::view(s, composer::Target::from_bot(bot), theme, narrow).key("composer"));
+        // A private chat has no message box (`SessionPane.tsx`).
+        .children((!bot.private).then(|| {
+            composer::view(s, composer::Target::from_bot(bot), theme, narrow).key("composer")
+        }));
     drop_target(
         col()
             .w_full()

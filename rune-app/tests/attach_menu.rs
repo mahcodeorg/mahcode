@@ -11,11 +11,11 @@ use rune::file_dialog::DialogAnswer;
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime, encode_png_rgba8};
 use serde_json::json;
 
-const SID_A: &str = "11111111-2222-3333-4444-555555555555";
-const SID_B: &str = "22222222-3333-4444-5555-666666666666";
-const SID_PRIVATE: &str = "33333333-4444-5555-6666-777777777777";
-const PHONE: (f32, f32) = (390.0, 844.0);
-const DRAFT: &str = "new:w1";
+pub(crate) const SID_A: &str = "11111111-2222-3333-4444-555555555555";
+pub(crate) const SID_B: &str = "22222222-3333-4444-5555-666666666666";
+pub(crate) const SID_PRIVATE: &str = "33333333-4444-5555-6666-777777777777";
+pub(crate) const PHONE: (f32, f32) = (390.0, 844.0);
+pub(crate) const DRAFT: &str = "new:w1";
 
 fn temp_dir(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -27,7 +27,7 @@ fn temp_dir(name: &str) -> PathBuf {
 }
 
 /// A chat with bot Alpha in front, on a phone or a computer.
-fn open(name: &str, size: (f32, f32), phone: bool) -> (Runtime<State>, PathBuf) {
+pub(crate) fn open(name: &str, size: (f32, f32), phone: bool) -> (Runtime<State>, PathBuf) {
     let dir = temp_dir(name);
     let bots = json!([
         {"id": "b1", "session_id": SID_A, "name": "Alpha", "description": "First bot",
@@ -60,7 +60,7 @@ fn open(name: &str, size: (f32, f32), phone: bool) -> (Runtime<State>, PathBuf) 
 }
 
 /// Long enough for a closing menu to leave the screen.
-fn settle(rt: &mut Runtime<State>) {
+pub(crate) fn settle(rt: &mut Runtime<State>) {
     rt.frame(1.0 / 60.0);
     rt.frame(1.0);
     rt.frame(1.0);
@@ -75,16 +75,16 @@ fn press_at(rt: &mut Runtime<State>, x: f32, y: f32) {
 }
 
 /// A real press where the element is, so that whatever lies over it takes the press.
-fn press(rt: &mut Runtime<State>, key: &str) {
+pub(crate) fn press(rt: &mut Runtime<State>, key: &str) {
     let r = rt.presented(key).expect(key).0;
     press_at(rt, r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
 }
 
-fn menu_open(rt: &Runtime<State>) -> bool {
+pub(crate) fn menu_open(rt: &Runtime<State>) -> bool {
     rt.presented("attach-menu").is_some()
 }
 
-fn assert_closed(rt: &Runtime<State>) {
+pub(crate) fn assert_closed(rt: &Runtime<State>) {
     assert!(
         rt.state.attach_menu.is_none(),
         "the menu is still asked for"
@@ -92,26 +92,26 @@ fn assert_closed(rt: &Runtime<State>) {
     assert!(!menu_open(rt), "the menu is still on screen");
 }
 
-fn picture(dir: &std::path::Path, name: &str) -> PathBuf {
+pub(crate) fn picture(dir: &std::path::Path, name: &str) -> PathBuf {
     let path = dir.join(name);
     let png = encode_png_rgba8(8, 8, &[80u8; 8 * 8 * 4]).expect("encode png");
     std::fs::write(&path, png).unwrap();
     path
 }
 
-fn answer(rt: &mut Runtime<State>, paths: Option<Vec<PathBuf>>) {
+pub(crate) fn answer(rt: &mut Runtime<State>, paths: Option<Vec<PathBuf>>) {
     rt.resolve_file_dialog_files(paths).expect("an open picker");
     settle(rt);
 }
 
-fn errors(rt: &Runtime<State>, id: &str) -> Vec<String> {
+pub(crate) fn errors(rt: &Runtime<State>, id: &str) -> Vec<String> {
     rt.state
         .attachments
         .get(id)
         .map_or_else(Vec::new, |a| a.errors.clone())
 }
 
-fn assert_photo_picker(rt: &mut Runtime<State>) {
+pub(crate) fn assert_photo_picker(rt: &mut Runtime<State>) {
     let asked = rt.file_dialog_json().expect("a picker");
     for (key, want) in [
         ("kind", "photos"),
@@ -125,7 +125,7 @@ fn assert_photo_picker(rt: &mut Runtime<State>) {
     assert!(rt.take_file_dialog().is_none(), "not the file picker");
 }
 
-fn assert_file_picker(rt: &mut Runtime<State>) {
+pub(crate) fn assert_file_picker(rt: &mut Runtime<State>) {
     let (_, _, multiple, options) = rt.take_file_dialog().expect("the file picker");
     assert!(multiple);
     assert_eq!(options.title, "Attach files");
@@ -287,9 +287,8 @@ fn a_private_chat_has_no_menu() {
     let (mut rt, _) = open("private", PHONE, true);
     rt.update(|s, _| s.select("b3"));
     settle(&mut rt);
-    press(&mut rt, "attach");
-    assert_closed(&rt);
-    assert!(rt.file_dialog_json().is_none());
+    assert!(rt.presented("attach").is_none(), "no message box");
+    assert!(rt.presented("draft").is_none(), "no message box");
 }
 
 #[test]

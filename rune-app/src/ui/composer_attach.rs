@@ -20,7 +20,7 @@ impl State {
 }
 
 /// `+` button at the left of the composer toolbar.
-pub(super) fn button(s: &State, theme: &Theme, enabled: bool) -> El {
+pub(super) fn button(s: &State, theme: &Theme) -> El {
     let button = kit::icon_button(
         theme,
         BUTTON,
@@ -34,7 +34,7 @@ pub(super) fn button(s: &State, theme: &Theme, enabled: bool) -> El {
             }
         },
     )
-    .disabled(!enabled);
+    .disabled(!s.can_attach());
     if s.touch_primary() {
         button.has_popup(HasPopup::Menu)
     } else {
@@ -45,17 +45,12 @@ pub(super) fn button(s: &State, theme: &Theme, enabled: bool) -> El {
 /// Whether the menu still belongs to what is on screen: the same chat or draft, and a `+` button
 /// that is there and enabled.
 pub(super) fn menu_shown(s: &State) -> bool {
-    let Some(key) = s.attach_menu.as_deref() else {
-        return false;
-    };
-    if !s.touch_primary() || s.attach_key().as_deref() != Some(key) {
-        return false;
-    }
-    if s.new_session_target().is_some() {
-        s.can_attach()
-    } else {
-        s.active_page == ActivePage::Chat && !s.session_private(key) && !s.handoff_locked(key)
-    }
+    s.attach_menu.as_deref().is_some_and(|key| {
+        s.touch_primary()
+            && s.attach_key().as_deref() == Some(key)
+            && s.can_attach()
+            && (s.new_session_target().is_some() || s.active_page == ActivePage::Chat)
+    })
 }
 
 /// The open menu, rendered in the window root.
