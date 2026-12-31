@@ -568,6 +568,8 @@ pub struct State {
     pub saved_path: Option<PathBuf>,
     /// Allows persistence in headless tests using an isolated `XDG_STATE_HOME`.
     pub persist_in_headless: bool,
+    /// True in headless runs and tests constructed outside `app_entry::run()`.
+    pub headless: bool,
     /// Per-server token vault (in-memory by default so tests never touch the keychain).
     pub token_vault: Arc<dyn TokenVault>,
     /// Session-only tokens for servers with `remember_token: false`.
@@ -679,6 +681,7 @@ impl State {
             active_server_id: None,
             saved_path: None,
             persist_in_headless: false,
+            headless: true,
             token_vault: Arc::new(MemoryVault::new()),
             session_tokens: HashMap::new(),
             probes: HashMap::new(),

@@ -5,8 +5,9 @@ mod relay_support;
 
 use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use mahcode_app::connection::{self, StartOptions, Updater};
@@ -25,6 +26,19 @@ use relay_support::{AcceptAction, FakeRelay, TEST_MACHINE_ID, default_accept};
 type UpdateFn = Box<dyn FnOnce(&mut State, Option<&mut rune::Tx>) + Send>;
 
 const PATIENCE: Duration = Duration::from_secs(5);
+
+fn isolated_state_dir() -> &'static PathBuf {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("relay-server")
+            .join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(dir.join("mahcode-app")).unwrap();
+        // SAFETY: initialized once per test binary before any store::path calls.
+        unsafe { std::env::set_var("XDG_STATE_HOME", &dir) };
+        dir
+    })
+}
 
 fn relay_base(relay: &FakeRelay) -> String {
     format!("{}/v1/connect/{}", relay.url, relay.machine_id)
@@ -58,6 +72,7 @@ fn make_message_json(n: usize) -> serde_json::Value {
 
 #[test]
 fn full_connection_loads_bots_and_delivers_live_message_via_relay() {
+    let _ = isolated_state_dir();
     let bots_body = r#"[{"id":"bot-r","session_id":"sess-r","name":"RelayBot","status":"idle"}]"#;
     let ws_peer = Arc::new(Mutex::new(None::<(u32, Arc<relay_support::PeerHandle>)>));
     let ws_peer_c = Arc::clone(&ws_peer);
@@ -154,6 +169,7 @@ fn full_connection_loads_bots_and_delivers_live_message_via_relay() {
 
 #[test]
 fn relay_socket_resends_watch_after_disconnect() {
+    let _ = isolated_state_dir();
     let watches = Arc::new(Mutex::new(Vec::<String>::new()));
     let watches_c = Arc::clone(&watches);
     let open_count = Arc::new(AtomicUsize::new(0));
@@ -234,6 +250,7 @@ fn relay_socket_resends_watch_after_disconnect() {
 
 #[test]
 fn relay_messages_requests_one_extra_for_has_more() {
+    let _ = isolated_state_dir();
     let seen_paths = Arc::new(Mutex::new(Vec::<String>::new()));
     let seen_c = Arc::clone(&seen_paths);
 
@@ -284,6 +301,7 @@ fn relay_messages_requests_one_extra_for_has_more() {
 
 #[test]
 fn relay_post_body_and_binary_picture_arrive_intact() {
+    let _ = isolated_state_dir();
     let seen_post = Arc::new(Mutex::new(None::<(String, Vec<String>, Vec<u8>)>));
     let seen_post_c = Arc::clone(&seen_post);
     let png_bytes: Vec<u8> = vec![
@@ -352,6 +370,7 @@ fn relay_post_body_and_binary_picture_arrive_intact() {
 
 #[test]
 fn daemon_401_inside_channel_sets_state_auth() {
+    let _ = isolated_state_dir();
     let relay = FakeRelay::start(
         Purpose::Connect,
         TEST_MACHINE_ID,
@@ -394,6 +413,7 @@ fn daemon_401_inside_channel_sets_state_auth() {
 
 #[test]
 fn relay_4401_rejects_and_stops_reconnecting() {
+    let _ = isolated_state_dir();
     let relay = FakeRelay::start(
         Purpose::Connect,
         TEST_MACHINE_ID,
@@ -445,6 +465,7 @@ fn relay_4401_rejects_and_stops_reconnecting() {
 
 #[test]
 fn dropping_connection_with_pending_requests_returns_quickly() {
+    let _ = isolated_state_dir();
     let relay = FakeRelay::start(
         Purpose::Connect,
         TEST_MACHINE_ID,
@@ -494,6 +515,7 @@ fn dropping_connection_with_pending_requests_returns_quickly() {
 
 #[test]
 fn relay_client_never_hits_base_url_as_direct_http() {
+    let _ = isolated_state_dir();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let http_hits = Arc::new(AtomicUsize::new(0));
@@ -623,6 +645,7 @@ fn relay_bots_server(bot_id: &str, bot_name: &str, session_id: &str) -> FakeRela
 
 #[test]
 fn upsert_relay_inserts_replaces_in_place_and_never_writes_secrets() {
+    let _ = isolated_state_dir();
     use mahcode_app::model::relay::RelayInfo;
     use mahcode_app::model::servers::{self, ServerList};
 
@@ -687,6 +710,7 @@ fn upsert_relay_inserts_replaces_in_place_and_never_writes_secrets() {
 
 #[test]
 fn connect_relay_from_sleeping_vault_and_missing_secrets_and_remove() {
+    let _ = isolated_state_dir();
     use mahcode_app::model::server_rows::server_rows;
     use mahcode_app::model::servers::{ServerList, TokenVault};
     use mahcode_app::ui::RELAY_NOT_REMEMBERED;
@@ -755,12 +779,7 @@ fn connect_relay_from_sleeping_vault_and_missing_secrets_and_remove() {
 
 #[test]
 fn switching_relay_and_direct_preserves_each_servers_drafts() {
-    let tmp = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join("relay-drafts")
-        .join(uuid::Uuid::new_v4().to_string());
-    std::fs::create_dir_all(&tmp).unwrap();
-    // SAFETY: test-local isolated state dir.
-    unsafe { std::env::set_var("XDG_STATE_HOME", &tmp) };
+    let _ = isolated_state_dir();
 
     let relay = relay_bots_server("bot-rel", "RelBot", "sess-rel");
     let (unused_tx, _unused_rx) = mpsc::channel();

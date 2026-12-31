@@ -192,7 +192,7 @@ impl State {
                 Some(server),
                 self.generation,
                 crate::connection::StartOptions {
-                    headless: rune::is_headless(),
+                    headless: self.headless || rune::is_headless(),
                     reconnect: stay,
                     ..crate::connection::StartOptions::default()
                 },
