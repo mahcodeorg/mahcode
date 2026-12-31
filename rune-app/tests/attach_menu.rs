@@ -85,7 +85,10 @@ fn menu_open(rt: &Runtime<State>) -> bool {
 }
 
 fn assert_closed(rt: &Runtime<State>) {
-    assert!(rt.state.attach_menu.is_none(), "the menu is still asked for");
+    assert!(
+        rt.state.attach_menu.is_none(),
+        "the menu is still asked for"
+    );
     assert!(!menu_open(rt), "the menu is still on screen");
 }
 
