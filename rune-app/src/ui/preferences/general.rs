@@ -7,13 +7,20 @@ use rune::{El, col, row, text};
 
 use crate::model::settings::draft::BotDraft;
 use crate::model::types::Bot;
-use crate::ui::State;
 use crate::ui::kit::{self, Look, TextArea, TextField, Theme, Tone, icons, radius, size, space};
+use crate::ui::{State, permission_picker};
 
 const CONTEXT_TITLE: &str = "Keep Bot Context";
 const CONTEXT_HELP: &str = "Keeps a short page of lasting facts for this bot. It is updated in the background once the chat has been quiet for 40 minutes, or shortly before a busy chat is compacted for its size.";
 
-pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme, phone: bool) -> El {
+pub fn view(
+    s: &State,
+    ses: &OpenSession,
+    bot: &Bot,
+    draft: &BotDraft,
+    theme: &Theme,
+    phone: bool,
+) -> El {
     let p = ses;
     let busy = p.busy();
     let name_error = draft
@@ -89,6 +96,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme, phone
         },
     ));
     let behavior = kit::settings_group(theme, "Behavior", None, behavior_rows);
+    let permission = permission_mode(s, bot, theme);
 
     let mut details_rows = Vec::new();
     if draft.personal {
@@ -160,8 +168,57 @@ pub fn view(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme, phone
         .child(identity)
         .children(privacy)
         .child(behavior)
+        .children(permission)
         .child(details)
         .child(danger)
+}
+
+/// The bot session's permission mode, chosen as flat radio rows: the default plus every mode
+/// the daemon reports for this session. Picking one sends the same PATCH as the old composer
+/// picker. Personal and private chats keep their own rules and never show this.
+fn permission_mode(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
+    if bot.personal() || bot.private {
+        return None;
+    }
+    let info = s.session_permissions.get(&bot.session_id)?;
+    if info.permission_modes.is_empty() {
+        return None;
+    }
+    let disabled = s.session_permission_disabled(&bot.session_id);
+    let value = info.permission_mode;
+    let effective = info.effective();
+    let mut rows = Vec::with_capacity(info.permission_modes.len() + 1);
+    let default_id = bot.session_id.clone();
+    rows.push(permission_picker::inline_option(
+        theme,
+        "prefs-permission-opt-default",
+        effective,
+        format!("Default ({})", effective.label()),
+        "Inherit workspace/app default",
+        value.is_none(),
+        false,
+        disabled,
+        move |s: &mut State| {
+            s.select_session_permission(&default_id, None);
+        },
+    ));
+    for (i, &mode) in info.permission_modes.iter().enumerate() {
+        let session_id = bot.session_id.clone();
+        rows.push(permission_picker::inline_option(
+            theme,
+            &format!("prefs-permission-opt-{i}"),
+            mode,
+            mode.label().to_owned(),
+            mode.description(),
+            value == Some(mode),
+            mode.is_full_access(),
+            disabled,
+            move |s: &mut State| {
+                s.select_session_permission(&session_id, Some(mode));
+            },
+        ));
+    }
+    Some(kit::settings_group(theme, "Permission mode", None, rows).key("prefs-permission-mode"))
 }
 
 fn private_chat(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {

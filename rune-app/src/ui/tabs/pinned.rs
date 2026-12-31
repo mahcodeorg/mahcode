@@ -236,7 +236,7 @@ pub(super) fn tab_kind_icon(
                 if let Some(icon) = engine.and_then(|e| kit::provider_icon(theme, e, 14.0)) {
                     return icon;
                 }
-                let state = if session.summarizing || session.compacting {
+                let state = if session.summarizing || session.compacting || session.handing_off {
                     RingState::Working
                 } else {
                     rows::ring_state(session_ui_state(session, false))

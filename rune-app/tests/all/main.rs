@@ -25,6 +25,8 @@ mod bot_menu;
 mod bot_order;
 #[path = "../bot_sessions.rs"]
 mod bot_sessions;
+#[path = "../branch_picker/mod.rs"]
+mod branch_picker;
 #[path = "../compaction_and_context.rs"]
 mod compaction_and_context;
 #[path = "../compaction_perf.rs"]
@@ -63,6 +65,8 @@ mod frame_phone;
 mod frame_phone_more;
 #[path = "../frame_wide.rs"]
 mod frame_wide;
+#[path = "../handoff/mod.rs"]
+mod handoff;
 #[path = "../headless.rs"]
 mod headless;
 #[path = "../layout_ops.rs"]

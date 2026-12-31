@@ -146,7 +146,10 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
         auto.push_str(" · Context");
     }
     auto.push_str(&format!(" · Keep {} turns", details.keep_recent_turns));
-    let busy = s.overview.compacting.contains(&bot.id) || bot.compacting || bot.summarizing;
+    let busy = s.overview.compacting.contains(&bot.id)
+        || bot.compacting
+        || bot.summarizing
+        || bot.handing_off;
     let can_inspect = bot.compacting && !bot.summarizing;
     let session_id = bot.session_id.clone();
     let mut compact = if can_inspect {
@@ -170,7 +173,7 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
                     .font(theme.text(kit::size::TINY, 500.0))
                     .color(theme.fg),
             )
-    } else if bot.summarizing {
+    } else if bot.summarizing || bot.handing_off {
         rune::row()
             .key("compact-now")
             .h(26.0)
@@ -181,9 +184,13 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
             .border(1.0, theme.hairline)
             .child(kit::spinner_ring(theme, 12.0, theme.accent, reduced_motion))
             .child(
-                rune::text("Summarizing…")
-                    .font(theme.text(kit::size::TINY, 500.0))
-                    .color(theme.muted),
+                rune::text(if bot.handing_off {
+                    "Handing off…"
+                } else {
+                    "Summarizing…"
+                })
+                .font(theme.text(kit::size::TINY, 500.0))
+                .color(theme.muted),
             )
     } else {
         kit::small_button(

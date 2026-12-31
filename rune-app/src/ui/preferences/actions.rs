@@ -37,6 +37,8 @@ impl State {
         ses.permissions.loading = bot.personal();
         ses.telegram.loading = bot.personal();
         self.preferences.session = Some(ses);
+        // The General page shows the bot session's permission mode.
+        self.fetch_session_permission(&bot.session_id);
         // The overview asks for these only while it is open.
         self.request(Want::Models);
         self.request(Want::Utility);

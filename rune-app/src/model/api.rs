@@ -147,17 +147,6 @@ pub fn parse_permissions(body: &str) -> Result<Vec<PermissionInfo>, String> {
     serde_json::from_str(body).map_err(|e| format!("unexpected permissions response: {e}"))
 }
 
-pub fn parse_branch(body: &str) -> Result<Option<String>, String> {
-    #[derive(serde::Deserialize)]
-    struct Git {
-        #[serde(default)]
-        current_branch: Option<String>,
-    }
-    serde_json::from_str::<Git>(body)
-        .map(|g| g.current_branch)
-        .map_err(|e| format!("unexpected git response: {e}"))
-}
-
 pub fn parse_favorites(body: &str) -> Result<Vec<String>, String> {
     #[derive(serde::Deserialize)]
     struct Favorites {
@@ -596,10 +585,6 @@ impl Client {
     }
 
     /// The branch a chat's folder is on; `None` outside a repository.
-    pub fn branch(&self, session_id: &str) -> Result<Option<String>, String> {
-        parse_branch(&self.get(&format!("/api/sessions/{session_id}/git"))?.0)
-    }
-
     /// The models' names, by id.
     pub fn models(&self) -> Result<Vec<Model>, String> {
         parse_models(&self.get("/api/models")?.0)

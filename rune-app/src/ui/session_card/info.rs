@@ -315,6 +315,37 @@ fn run_of(s: &State, theme: &Theme, session_id: &str) -> Option<El> {
     ))
 }
 
+/// The session's permission mode: non-bot sessions have no Bot Settings dialog, so the
+/// overview card carries the same picker button and popover the composer used to.
+fn permission_mode(s: &State, theme: &Theme, session_id: &str) -> Option<El> {
+    let session = s.overview.store.session(session_id)?;
+    if session.private {
+        return None;
+    }
+    let info = s.session_permissions.get(session_id)?;
+    if info.permission_modes.is_empty() {
+        return None;
+    }
+    let disabled = s.session_permission_disabled(session_id);
+    let button = super::super::permission_picker::button(
+        theme,
+        info.permission_mode,
+        info.effective(),
+        disabled,
+        State::open_permission_picker,
+    );
+    Some(
+        row()
+            .key("session-card-permission")
+            .w_full()
+            .min_h(32.0)
+            .px(10.0)
+            .gap(10.0)
+            .center_y()
+            .child(button),
+    )
+}
+
 /// The rows in the web's order.
 pub(super) fn rows(s: &State, theme: &Theme, session_id: &str) -> Vec<El> {
     let mut out = Vec::new();
@@ -323,6 +354,7 @@ pub(super) fn rows(s: &State, theme: &Theme, session_id: &str) -> Vec<El> {
         out.push(col().w_full().pb(6.0).child(owner_card(theme, bot)));
     }
     out.push(context(s, theme, session_id));
+    out.extend(permission_mode(s, theme, session_id));
     out.extend(project(s, theme, session_id));
     out.extend(run_of(s, theme, session_id));
     if let Some(Owner::Session(title)) = owner {

@@ -3,7 +3,7 @@
 use rune::{El, col, row};
 
 use super::kit::{self, icons, space};
-use super::{State, Theme, chat, composer_attachments, composer_menu, permission_picker};
+use super::{State, Theme, branch_picker, chat, composer_attachments, composer_menu};
 use crate::model::model_label;
 use crate::model::overview::types::Session;
 use crate::model::types::Bot;
@@ -16,7 +16,6 @@ pub struct Target<'a> {
     pub session_id: &'a str,
     pub selected_model: Option<&'a str>,
     pub private: bool,
-    pub personal: bool,
     pub compacting: bool,
     pub summarizing: bool,
 }
@@ -27,7 +26,6 @@ impl<'a> Target<'a> {
             session_id: &bot.session_id,
             selected_model: bot.selected_model.as_deref(),
             private: bot.private,
-            personal: bot.personal(),
             compacting: bot.compacting,
             summarizing: bot.summarizing,
         }
@@ -38,7 +36,6 @@ impl<'a> Target<'a> {
             session_id,
             selected_model: session.and_then(|x| x.selected_model.as_deref()),
             private: session.is_some_and(|x| x.private),
-            personal: false,
             compacting: session.is_some_and(|x| x.compacting),
             summarizing: session.is_some_and(|x| x.summarizing),
         }
@@ -47,9 +44,9 @@ impl<'a> Target<'a> {
 
 /// Below this toolbar width the branch moves behind "More options" (`OVERFLOW_WIDTH_PX`).
 const COMPACT_TOOLBAR: f32 = 460.0;
-const MORE: &str = "composer-more";
+pub(super) const MORE: &str = "composer-more";
 
-fn compact_toolbar(s: &State) -> bool {
+pub(super) fn compact_toolbar(s: &State) -> bool {
     // The window less the column's margins and the box's own padding.
     s.drawer.window_width() - 2.0 * (space::M + space::S) < COMPACT_TOOLBAR
 }
@@ -74,8 +71,12 @@ pub fn more_menu(s: &State, theme: &Theme) -> Option<El> {
     {
         return None;
     }
-    let branch = s.chats.get(id)?.branch.clone()?;
-    let copied = branch.clone();
+    let status = s.git_of(id)?;
+    let icon = if status.is_worktree {
+        &icons::GIT_FORK
+    } else {
+        &icons::BRANCH
+    };
     Some(kit::menu(
         theme,
         kit::MenuSpec {
@@ -88,15 +89,11 @@ pub fn more_menu(s: &State, theme: &Theme) -> Option<El> {
             kit::MenuEntry::label("Branch"),
             kit::MenuEntry::item(
                 "composer-more-branch",
-                branch,
-                Some(&icons::BRANCH),
-                move |s: &mut State, tx: &mut rune::Tx| {
-                    s.composer_more = None;
-                    tx.copy(copied.clone());
-                    s.show_toast("Branch copied", kit::ToastTone::Info);
-                },
+                status.label().to_owned(),
+                Some(icon),
+                |s: &mut State, _: &mut rune::Tx| s.toggle_branches(),
             )
-            .trail(icons::view(&icons::COPY, 14.0, theme.muted)),
+            .trail(icons::view(&icons::CHEVRON_DOWN, 14.0, theme.muted)),
         ],
         |s: &mut State, _: &mut rune::Tx| s.composer_more = None,
     ))
@@ -112,7 +109,11 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     let empty = s.draft.text.trim().is_empty() && !has_attachments;
     let uploading = s.has_pending_send(target.session_id);
     let preparing = s.has_preparing_attachments(target.session_id);
-    let placeholder = if s.lost {
+    let locked = s.handoff_locked(target.session_id);
+    // The web's order (`SessionPane.tsx`): the hand off's lock before the lost connection.
+    let placeholder = if locked {
+        "Handing off\u{2026} chat is locked until it finishes"
+    } else if s.lost {
         "Waiting for connection…"
     } else if summarizing {
         "Message sends after the summary"
@@ -140,7 +141,8 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     .return_inserts_newline(!s.app_prefs.send_on_enter)
     .role("combobox")
     .on_input_key(composer_menu::on_composer_key)
-    .on_input_paste(|s: &mut State, content, tx| s.paste_attachments(content, tx));
+    .on_input_paste(|s: &mut State, content, tx| s.paste_attachments(content, tx))
+    .disabled(locked);
     let strip = composer_attachments::strip_view(s, target.session_id, theme);
     let body = match strip {
         Some(strip) => col().w_full().child(strip).child(field),
@@ -148,46 +150,29 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     };
     let (name, effort) = model_label::label(target.selected_model, &s.models);
     // Without a catalog, or while compacting or summarizing, the model picker is disabled.
-    let choose = (!s.choices.is_empty() && !target.private && !compacting && !summarizing)
-        .then_some(State::open_picker);
+    let choose =
+        (!s.choices.is_empty() && !target.private && !compacting && !summarizing && !locked)
+            .then_some(State::open_picker);
     let mut leading = vec![
-        composer_attachments::attach_button(theme, !target.private),
+        composer_attachments::attach_button(theme, !target.private && !locked),
         kit::model_label(theme, target.selected_model, &name, effort, choose).shrink(),
     ];
-    if !target.personal
-        && !target.private
-        && let Some(info) = s.session_permissions.get(target.session_id)
-        && !info.permission_modes.is_empty()
-    {
-        let disabled = s.permission_picker_disabled(target.session_id);
-        leading.push(permission_picker::button(
-            theme,
-            info.permission_mode,
-            info.effective(),
-            disabled,
-            State::open_permission_picker,
-        ));
-    }
-    if let Some(branch) = chat.and_then(|c| c.branch.as_deref()) {
+    if s.git_of(target.session_id).is_some() {
         if compact_toolbar(s) {
-            leading.push(more_button(theme, target.session_id));
-        } else {
+            leading.push(more_button(theme, target.session_id).disabled(locked));
+        } else if let Some(button) = branch_picker::trigger(s, target.session_id, theme) {
             // A long branch gives way before the model and the mode do.
-            leading.push(
-                kit::branch_label(theme, branch)
-                    .min_w(80.0)
-                    .shrink_by(100_000.0),
-            );
+            leading.push(button.min_w(80.0).shrink_by(100_000.0));
         }
     }
     // Matches Composer.tsx (`showStopPrimary = running && !hasContent`):
     // while a turn is running (including mid-turn compaction) and the draft is empty, show Stop.
     let action = if running && empty {
-        kit::stop_button(theme, stopping, State::stop)
+        kit::stop_button(theme, stopping, State::stop).disabled(stopping || locked)
     } else {
         kit::send_button(
             theme,
-            !empty && !target.private && !uploading && !preparing,
+            !empty && !target.private && !uploading && !preparing && !locked,
             |s: &mut State, tx: &mut rune::Tx| s.send_and_follow(tx),
         )
     };

@@ -295,6 +295,16 @@ pub enum Event {
     SessionMigrationFinished {
         session_id: String,
     },
+    SessionHandoffStarted {
+        session_id: String,
+        #[serde(default)]
+        model: String,
+        #[serde(default)]
+        override_current: bool,
+    },
+    SessionHandoffFinished {
+        session_id: String,
+    },
     SessionSummaryProgress {
         session_id: String,
         #[serde(default)]

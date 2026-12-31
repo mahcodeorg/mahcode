@@ -1,4 +1,5 @@
-//! Permission mode picker in the message box (`PermissionModePicker.tsx`).
+//! Permission mode picker: flat radio rows in Bot Settings → General for a bot's session, and
+//! the trigger button and popover on a non-bot session's overview card (`PermissionModePicker.tsx`).
 
 use rune::{Align, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 
@@ -142,6 +143,81 @@ fn current_picker_data(
         info.effective(),
         &info.permission_modes,
     ))
+}
+
+/// A flat, always-visible option row for a settings page (Bot Settings, the overview card).
+/// `key` is supplied by the caller so the page and the popover never share element keys.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn inline_option(
+    theme: &Theme,
+    key: &str,
+    mode: PermissionMode,
+    title: String,
+    description: &str,
+    selected: bool,
+    warn_title: bool,
+    disabled: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let title_color = if warn_title { theme.warn } else { theme.fg };
+    let mut item = row()
+        .key(key.to_owned())
+        .w_full()
+        .min_w(0.0)
+        .px(space::L)
+        .py(space::S + 2.0)
+        .gap(10.0)
+        .role("radio")
+        .a11y_selected(selected)
+        .label(title.clone())
+        .child(row().pt(2.0).child(mode_icon(theme, mode, 14.0, disabled)))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(title)
+                        .font(theme.text(size::SMALL + 0.5, 500.0))
+                        .color(if disabled {
+                            title_color.alpha(0.5)
+                        } else {
+                            title_color
+                        })
+                        .wrap()
+                        .min_w(0.0)
+                        .max_w(420.0),
+                )
+                .child(
+                    text(description.to_owned())
+                        .font(theme.text(size::TINY, 400.0))
+                        .color(if disabled {
+                            theme.muted.alpha(0.5)
+                        } else {
+                            theme.muted
+                        })
+                        .wrap()
+                        .w_full()
+                        .min_w(0.0),
+                ),
+        );
+    if selected {
+        item = item.child(
+            row()
+                .pt(2.0)
+                .child(icons::view(&icons::TICK, 14.0, theme.accent)),
+        );
+    }
+    if selected && !disabled {
+        item = item.fill(theme.raised);
+    }
+    if disabled {
+        focusable(item, theme).disabled(true).opacity(0.6)
+    } else {
+        focusable(item, theme)
+            .hover_fill(theme.raised)
+            .on_press(on_press)
+    }
 }
 
 struct OptionRow {
@@ -368,6 +444,7 @@ impl State {
     pub(super) fn permission_picker_disabled(&self, session_id: &str) -> bool {
         !self.permission_picker.connected(self.online, self.lost)
             || self.running(session_id)
+            || self.handoff_locked(session_id)
             || self
                 .session_permissions
                 .get(session_id)
@@ -381,6 +458,17 @@ impl State {
                 .store
                 .session(session_id)
                 .is_some_and(|session| session.compacting || session.summarizing)
+    }
+
+    /// Whether a permission choice for `session_id` is refused right now (offline, busy,
+    /// compacting, migrating, personal or private chat).
+    pub(in crate::ui) fn session_permission_disabled(&self, session_id: &str) -> bool {
+        self.permission_picker_disabled(session_id)
+            || self.session_private(session_id)
+            || self
+                .bots
+                .iter()
+                .any(|bot| bot.session_id == session_id && bot.personal())
     }
 
     fn can_choose_permission(&self) -> bool {
@@ -436,7 +524,36 @@ impl State {
         let Some(session_id) = self.chat_id() else {
             return;
         };
-        let Some(info) = self.session_permissions.get_mut(&session_id) else {
+        self.apply_session_permission(&session_id, mode);
+    }
+
+    /// Picks a mode for `session_id` from outside the composer popover (Bot Settings, overview
+    /// card). Rejects the same things the popover rejects; otherwise sends the same PATCH with
+    /// the same optimistic update and rollback.
+    pub(in crate::ui) fn select_session_permission(
+        &mut self,
+        session_id: &str,
+        mode: Option<PermissionMode>,
+    ) -> bool {
+        self.permission_picker.open = false;
+        if self.session_permission_disabled(session_id) {
+            return false;
+        }
+        let Some(info) = self.session_permissions.get(session_id) else {
+            return false;
+        };
+        if info.permission_modes.is_empty()
+            || (info.permission_mode == mode)
+            || mode.is_some_and(|mode| !info.permission_modes.contains(&mode))
+        {
+            return false;
+        }
+        self.apply_session_permission(session_id, mode);
+        true
+    }
+
+    fn apply_session_permission(&mut self, session_id: &str, mode: Option<PermissionMode>) {
+        let Some(info) = self.session_permissions.get_mut(session_id) else {
             return;
         };
         if self.permission_picker.preview {
@@ -447,7 +564,7 @@ impl State {
         let seq = self.permission_seq;
         let pending = self
             .permission_pending
-            .entry(session_id.clone())
+            .entry(session_id.to_owned())
             .or_insert_with(|| PendingPermission {
                 seq,
                 confirmed: info.clone(),
@@ -455,10 +572,19 @@ impl State {
         pending.seq = seq;
         info.permission_mode = mode;
         self.ask(Request::SetSessionPermission {
-            session_id,
+            session_id: session_id.to_owned(),
             permission_mode: mode,
             seq,
         });
+    }
+
+    /// The session of the bot whose settings are open, if any.
+    fn preferences_bot_session_id(&self) -> Option<&str> {
+        let ses = self.preferences.session.as_ref()?;
+        self.bots
+            .iter()
+            .find(|b| b.id == ses.bot_id)
+            .map(|b| b.session_id.as_str())
     }
 
     pub(in crate::ui) fn refresh_open_session_permission(&mut self, session_id: &str) {
@@ -519,9 +645,14 @@ impl State {
         self.session_permissions
             .insert(session_id.clone(), pending.confirmed);
         self.fetch_session_permission(&session_id);
+        let watching = if self.preferences.session.is_some() {
+            self.preferences_bot_session_id() == Some(session_id.as_str())
+        } else {
+            self.active_page == super::ActivePage::Chat
+                && self.focused_session_id() == Some(session_id.as_str())
+        };
         if let Err(err) = result
-            && self.active_page == super::ActivePage::Chat
-            && self.focused_session_id() == Some(session_id.as_str())
+            && watching
         {
             self.show_toast(
                 format!("Could not update permission mode: {err}"),

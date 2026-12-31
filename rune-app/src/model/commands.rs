@@ -9,6 +9,7 @@ pub enum CommandName {
     Rename,
     Delete,
     Compact,
+    Handoff,
     Watchdog,
     RefreshModels,
 }
@@ -21,6 +22,7 @@ impl CommandName {
             Self::Rename => "rename",
             Self::Delete => "delete",
             Self::Compact => "compact",
+            Self::Handoff => "handoff",
             Self::Watchdog => "watchdog",
             Self::RefreshModels => "refresh-models",
         }
@@ -41,7 +43,7 @@ pub struct CommandSuggestion {
 }
 
 /// Display order matches the web/TUI; the first entry is the top match for a bare `/`.
-/// Left out until their targets exist: `/sessions` (item 27), `/handoff` (item 21),
+/// Left out until their targets exist: `/sessions` (item 27),
 /// `/clear` (no local-clear transcript action), `/help` (no HelpSheet), `/exit` (no server list page).
 pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
     CommandSuggestion {
@@ -77,6 +79,13 @@ pub const COMMAND_CATALOG: &[CommandSuggestion] = &[
         name: CommandName::Compact,
         aliases: &[],
         description: "Trigger context compaction",
+        prefill_on_enter: false,
+    },
+    CommandSuggestion {
+        command: "/handoff",
+        name: CommandName::Handoff,
+        aliases: &[],
+        description: "Summarize session and hand off to a new session",
         prefill_on_enter: false,
     },
     CommandSuggestion {

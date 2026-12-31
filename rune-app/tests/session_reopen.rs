@@ -52,7 +52,7 @@ fn asked(rx: &mpsc::Receiver<Request>, id: &str) -> (bool, bool, bool) {
     let has = |f: &dyn Fn(&Request) -> bool| all.iter().any(f);
     (
         has(&|r| matches!(r, Request::Messages { session_id, .. } if session_id == id)),
-        has(&|r| matches!(r, Request::Branch { session_id } if session_id == id)),
+        has(&|r| matches!(r, Request::Branch { session_id, .. } if session_id == id)),
         has(&|r| matches!(r, Request::Processes { session_id } if session_id == id)),
     )
 }

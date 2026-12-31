@@ -1,4 +1,6 @@
-//! Permission mode picker tests (PARITY item 15) using Rune's headless runtime and a fixture HTTP server.
+//! Permission mode tests (PARITY item 15) using Rune's headless runtime and a fixture HTTP server.
+//! The picker lives in Bot Settings → General for a bot's session and on the overview card of a
+//! session that is not a bot's; it is never in the composer.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -15,59 +17,77 @@ use mahcode_app::ui::permission_picker::{PERMISSION_BTN, PERMISSION_POPOVER};
 use rune::Key;
 use serde_json::{Value, json};
 
-#[path = "permission_mode/codex.rs"]
-mod codex;
 #[path = "permission_mode/support.rs"]
 mod support;
 #[path = "permission_mode/toolbar.rs"]
 mod toolbar;
 use support::*;
 
+fn git(branch: &str) -> mahcode_app::model::git::GitStatus {
+    mahcode_app::model::git::GitStatus {
+        is_git_repo: true,
+        current_branch: Some(branch.into()),
+        branches: vec![branch.into()],
+        ..Default::default()
+    }
+}
+
+const SETTINGS_OPT: [&str; 4] = [
+    "prefs-permission-opt-default",
+    "prefs-permission-opt-0",
+    "prefs-permission-opt-1",
+    "prefs-permission-opt-2",
+];
+
+fn settings_names(h: &Harness) -> Vec<String> {
+    let tree = a11y(&h.rt);
+    let group = find_el(&tree, "prefs-permission-mode").expect("permission mode section");
+    let mut names = Vec::new();
+    collect_names(group, &mut names);
+    names
+}
+
+fn wait_open_settings(h: &mut Harness) {
+    h.open_general();
+    h.wait_until(|s| s.session_permissions.contains_key("sess-1"));
+    // The General page is scrollable; wheel until the Permission mode section is in view.
+    for _ in 0..40 {
+        let visible =
+            h.rt.presented(SETTINGS_OPT[0])
+                .is_some_and(|(rect, _)| rect[1] >= 80.0 && rect[1] + rect[3] <= 660.0);
+        if visible {
+            break;
+        }
+        h.rt.wheel(700.0, 400.0, -120.0);
+        h.rt.frame(1.0 / 60.0);
+    }
+    h.rt.frame(1.0 / 60.0);
+}
+
 #[test]
-fn button_label_no_jump_and_truncates_at_390_large_text() {
+fn the_composer_and_the_draft_composer_have_no_permission_mode_button() {
     let srv = FixtureServer::start(json!({
         "id": "sess-1",
         "permission_mode": null,
         "effective_permission_mode": "full-access",
         "permission_modes": ["ask", "accept-edits", "full-access"],
     }));
-    let mut h = Harness::new(&srv, (390.0, 844.0), true);
-    h.rt.update(|s, _| {
-        s.app_prefs.font_size = FontSizePref::Large;
-        s.bots[0].selected_model = Some("anthropic/claude-sonnet-4".into());
-        s.chats.get_mut("sess-1").unwrap().branch =
-            Some("an-unusually-long-feature-branch-for-the-greenhouse".into());
-    });
-    h.rt.frame(1.0 / 60.0);
-
+    let mut h = Harness::new(&srv, (1200.0, 800.0), true);
+    // The chat composer.
     let tree = a11y(&h.rt);
-    let btn = find_el(&tree, PERMISSION_BTN).expect("permission button");
-    assert_eq!(
-        btn.get("name").and_then(Value::as_str),
-        Some("Permission mode: Default (Full access)")
-    );
-    let ([x, _, width, btn_h], _) = h.rt.presented(PERMISSION_BTN).unwrap();
-    let [send_x, ..] = h.rt.presented("send").unwrap().0;
-    let [chevron_x, _, chevron_width, _] = h.rt.presented("permission-mode-chevron").unwrap().0;
-    assert!(x + width <= send_x);
-    assert!(chevron_x + chevron_width <= x + width);
-    assert!((btn_h - 32.0).abs() < 1.0, "expected h=32, got {btn_h}");
+    assert!(find_el(&tree, PERMISSION_BTN).is_none());
+    assert!(h.rt.presented(PERMISSION_BTN).is_none());
 
-    // Composer box height must not jump when permission_modes is removed vs present.
-    let box_with = h.rt.presented("composer-box").unwrap().0;
-    h.rt.update(|s, _| s.session_permissions.clear());
+    // The new-session draft composer.
+    h.rt.update(|s, _| s.open_draft_in_project("p1"));
     h.rt.frame(1.0 / 60.0);
-    let tree2 = a11y(&h.rt);
-    assert!(find_el(&tree2, PERMISSION_BTN).is_none());
-    let box_without = h.rt.presented("composer-box").unwrap().0;
-    assert!(
-        box_with == box_without,
-        "composer jumped: with={box_with:?}, without={box_without:?}"
-    );
+    let tree = a11y(&h.rt);
+    assert!(find_el(&tree, PERMISSION_BTN).is_none());
+    assert!(h.rt.presented(PERMISSION_BTN).is_none());
 }
 
 #[test]
-fn popover_lists_default_and_only_supported_modes() {
+fn bot_settings_general_lists_default_and_only_supported_modes() {
     let srv = FixtureServer::start(json!({
         "id": "sess-1",
         "permission_mode": null,
@@ -75,63 +95,21 @@ fn popover_lists_default_and_only_supported_modes() {
         "permission_modes": ["ask", "full-access"],
     }));
     let mut h = Harness::new(&srv, (1200.0, 800.0), true);
-    h.rt.click(PERMISSION_BTN);
-    h.rt.frame(1.0 / 60.0);
+    wait_open_settings(&mut h);
 
-    let tree = a11y(&h.rt);
-    let pop = find_el(&tree, PERMISSION_POPOVER).expect("popover open");
-    let mut names = Vec::new();
-    collect_names(pop, &mut names);
+    let names = settings_names(&h);
     assert!(names.iter().any(|n| n == "Default (Ask for approval)"));
     assert!(names.iter().any(|n| n == "Inherit workspace/app default"));
     assert!(names.iter().any(|n| n == "Ask for approval"));
     assert!(names.iter().any(|n| n == "Full access"));
     assert!(!names.iter().any(|n| n == "Accept edits"));
+    assert!(find_el(&a11y(&h.rt), SETTINGS_OPT[3]).is_none());
+    // The composer never carries the picker.
+    assert!(find_el(&a11y(&h.rt), PERMISSION_BTN).is_none());
 }
 
 #[test]
-fn the_whole_list_shows_without_scrolling() {
-    for mode in [Value::Null, json!("ask"), json!("accept-edits")] {
-        the_whole_list_shows_with(&mode);
-    }
-}
-
-fn the_whole_list_shows_with(mode: &Value) {
-    let srv = FixtureServer::start(json!({
-        "id": "sess-1",
-        "permission_mode": mode,
-        "effective_permission_mode": "full-access",
-        "permission_modes": ["ask", "accept-edits", "full-access"],
-    }));
-    for size in [(1200.0, 800.0), (390.0, 844.0), (320.0, 700.0)] {
-        for font in [FontSizePref::Default, FontSizePref::Large] {
-            let mut h = Harness::new(&srv, size, true);
-            h.rt.update(|s, _| s.app_prefs.font_size = font);
-            h.rt.frame(1.0 / 60.0);
-            h.rt.click(PERMISSION_BTN);
-            for _ in 0..30 {
-                h.rt.frame(1.0 / 60.0);
-            }
-            let bottom = |key: &str| {
-                let r =
-                    h.rt.elements()
-                        .iter()
-                        .find(|e| e.key.as_deref() == Some(key))
-                        .unwrap_or_else(|| panic!("no {key}"))
-                        .rect;
-                r[1] + r[3]
-            };
-            let room = bottom(PERMISSION_POPOVER) - bottom("permission-opt-2");
-            assert!(
-                (6.0..=24.0).contains(&room),
-                "{mode} {size:?} {font:?}: {room} under the last option"
-            );
-        }
-    }
-}
-
-#[test]
-fn hidden_when_empty_or_personal_bot() {
+fn bot_settings_general_hidden_when_empty_or_personal_bot() {
     let srv = FixtureServer::start(json!({
         "id": "sess-1",
         "permission_mode": null,
@@ -139,9 +117,10 @@ fn hidden_when_empty_or_personal_bot() {
         "permission_modes": [],
     }));
     let mut h = Harness::new(&srv, (1200.0, 800.0), true);
-    assert!(find_el(&a11y(&h.rt), PERMISSION_BTN).is_none());
+    wait_open_settings(&mut h);
+    assert!(find_el(&a11y(&h.rt), "prefs-permission-mode").is_none());
 
-    // Personal bot never shows the picker even if permissions exist.
+    // Personal bot never shows the section even if permissions exist.
     h.rt.update(|s, _| {
         s.bots[0].kind = "personal".into();
         s.session_permissions.insert(
@@ -155,11 +134,11 @@ fn hidden_when_empty_or_personal_bot() {
         );
     });
     h.rt.frame(1.0 / 60.0);
-    assert!(find_el(&a11y(&h.rt), PERMISSION_BTN).is_none());
+    assert!(find_el(&a11y(&h.rt), "prefs-permission-mode").is_none());
 }
 
 #[test]
-fn keyboard_wraps_enter_picks_esc_returns_focus_and_same_sends_nothing() {
+fn bot_settings_general_picks_a_mode_and_sends_the_patch() {
     let srv = FixtureServer::start(json!({
         "id": "sess-1",
         "permission_mode": null,
@@ -167,42 +146,12 @@ fn keyboard_wraps_enter_picks_esc_returns_focus_and_same_sends_nothing() {
         "permission_modes": ["ask", "accept-edits", "full-access"],
     }));
     let mut h = Harness::new(&srv, (1200.0, 800.0), true);
-    srv.take_recorded();
+    wait_open_settings(&mut h);
+    srv.take_patches();
 
-    // Open and press Escape -> closes and returns focus to button.
-    h.rt.click(PERMISSION_BTN);
+    // Pressing Ask sends the same PATCH as the old composer picker.
+    h.rt.click(SETTINGS_OPT[1]);
     h.rt.frame(1.0 / 60.0);
-    assert!(h.rt.state.permission_picker.open);
-    h.rt.key(key_event(Key::Escape));
-    h.rt.frame(1.0 / 60.0);
-    assert!(!h.rt.state.permission_picker.open);
-    assert_eq!(h.rt.focused_key().as_deref(), Some(PERMISSION_BTN));
-
-    // Open, press ArrowUp from Default (0) -> wraps to last (3 = Full access), ArrowDown wraps to 0 (Default).
-    h.rt.click(PERMISSION_BTN);
-    h.rt.frame(1.0 / 60.0);
-    h.rt.key(key_event(Key::Up));
-    h.rt.frame(1.0 / 60.0);
-    assert_eq!(h.rt.state.permission_picker.active, 3);
-    h.rt.key(key_event(Key::Down));
-    h.rt.frame(1.0 / 60.0);
-    assert_eq!(h.rt.state.permission_picker.active, 0);
-
-    // Picking Default (already selected) sends nothing.
-    h.rt.click("permission-opt-default");
-    h.drain_replies();
-    assert!(!h.rt.state.permission_picker.open);
-    assert!(srv.take_patches().is_empty());
-
-    // Open, ArrowDown -> Ask (index 1), Enter -> PATCH {"permission_mode":"ask"}.
-    h.rt.click(PERMISSION_BTN);
-    h.rt.frame(1.0 / 60.0);
-    h.rt.key(key_event(Key::Down));
-    h.rt.frame(1.0 / 60.0);
-    assert_eq!(h.rt.focused_key().as_deref(), Some("permission-opt-0"));
-    h.rt.key(key_event(Key::Enter));
-    h.rt.frame(1.0 / 60.0);
-    assert!(!h.rt.state.permission_picker.open);
     assert_eq!(
         h.rt.state.session_permissions["sess-1"].permission_mode,
         Some(PermissionMode::Ask)
@@ -215,11 +164,13 @@ fn keyboard_wraps_enter_picks_esc_returns_focus_and_same_sends_nothing() {
         serde_json::from_str::<Value>(&reqs[0].body).unwrap(),
         json!({"permission_mode": "ask"})
     );
+    // The section stays open and shows the new choice.
+    let tree = a11y(&h.rt);
+    assert!(find_el(&tree, "prefs-permission-mode").is_some());
+    assert!(settings_names(&h).iter().any(|n| n == "Ask for approval"));
 
-    // Click Default -> sends explicit {"permission_mode": null}.
-    h.rt.click(PERMISSION_BTN);
-    h.rt.frame(1.0 / 60.0);
-    h.rt.click("permission-opt-default");
+    // Pressing Default sends explicit {"permission_mode": null}.
+    h.rt.click(SETTINGS_OPT[0]);
     h.wait_until(|s| {
         let info = &s.session_permissions["sess-1"];
         info.permission_mode.is_none() && info.effective() == PermissionMode::FullAccess
@@ -233,7 +184,7 @@ fn keyboard_wraps_enter_picks_esc_returns_focus_and_same_sends_nothing() {
 }
 
 #[test]
-fn disabled_when_offline_running_compacting_or_summarizing() {
+fn bot_settings_general_disabled_when_offline_running_compacting_or_summarizing() {
     let srv = FixtureServer::start(json!({
         "id": "sess-1",
         "permission_mode": "ask",
@@ -241,6 +192,8 @@ fn disabled_when_offline_running_compacting_or_summarizing() {
         "permission_modes": ["ask", "accept-edits", "full-access"],
     }));
     let mut h = Harness::new(&srv, (1200.0, 800.0), true);
+    wait_open_settings(&mut h);
+    srv.take_patches();
 
     for setup in [
         (|s: &mut State| s.online = false) as fn(&mut State),
@@ -260,14 +213,18 @@ fn disabled_when_offline_running_compacting_or_summarizing() {
         setup(&mut h.rt.state);
         h.rt.update(|_, _| {});
         h.rt.frame(1.0 / 60.0);
-        h.rt.click(PERMISSION_BTN);
+        h.rt.click(SETTINGS_OPT[2]);
         h.rt.frame(1.0 / 60.0);
-        assert!(!h.rt.state.permission_picker.open);
+        assert_eq!(
+            h.rt.state.session_permissions["sess-1"].permission_mode,
+            Some(PermissionMode::Ask)
+        );
     }
+    assert!(srv.take_patches().is_empty());
 }
 
 #[test]
-fn patch_failure_rolls_back_and_shows_error_toast() {
+fn bot_settings_general_failure_rolls_back_and_shows_error_toast() {
     let srv = FixtureServer::start(json!({
         "id": "sess-1",
         "permission_mode": "ask",
@@ -275,15 +232,14 @@ fn patch_failure_rolls_back_and_shows_error_toast() {
         "permission_modes": ["ask", "accept-edits", "full-access"],
     }));
     let mut h = Harness::new(&srv, (1200.0, 800.0), true);
+    wait_open_settings(&mut h);
     srv.session_patch.lock().unwrap().push_back(QueuedResp {
         status: 500,
         body: r#"{"error":"boom"}"#.into(),
         delay: Duration::ZERO,
     });
 
-    h.rt.click(PERMISSION_BTN);
-    h.rt.frame(1.0 / 60.0);
-    h.rt.click("permission-opt-1");
+    h.rt.click(SETTINGS_OPT[2]);
     h.wait_until(|s| s.toast.is_some());
 
     assert_eq!(
@@ -309,6 +265,7 @@ fn two_quick_changes_late_failed_first_does_not_overwrite_second() {
         "permission_modes": ["ask", "accept-edits", "full-access"],
     }));
     let mut h = Harness::new(&srv, (1200.0, 800.0), true);
+    wait_open_settings(&mut h);
     srv.session_patch.lock().unwrap().push_back(QueuedResp {
         status: 500,
         body: r#"{"error":"slow fail"}"#.into(),
@@ -326,14 +283,9 @@ fn two_quick_changes_late_failed_first_does_not_overwrite_second() {
         delay: Duration::ZERO,
     });
 
-    // Click 1: Ask (slow 500)
-    h.rt.click(PERMISSION_BTN);
-    h.rt.frame(1.0 / 60.0);
-    h.rt.click("permission-opt-0");
-    // Click 2 immediately: Accept edits (fast 200)
-    h.rt.click(PERMISSION_BTN);
-    h.rt.frame(1.0 / 60.0);
-    h.rt.click("permission-opt-1");
+    // Pressing Ask (slow 500) then Accept edits (fast 200) right away.
+    h.rt.click(SETTINGS_OPT[1]);
+    h.rt.click(SETTINGS_OPT[2]);
 
     h.wait_until(|s| s.session_permissions["sess-1"].effective() == PermissionMode::AcceptEdits);
     h.drain_replies();
@@ -356,7 +308,7 @@ fn two_quick_changes_late_failed_first_does_not_overwrite_second() {
 }
 
 #[test]
-fn late_failure_during_chat_switch_leaves_new_picker_alone() {
+fn late_failure_after_settings_closed_leaves_another_chat_alone() {
     let srv = FixtureServer::start(json!({
         "id": "sess-1",
         "permission_mode": "ask",
@@ -364,6 +316,7 @@ fn late_failure_during_chat_switch_leaves_new_picker_alone() {
         "permission_modes": ["ask", "accept-edits", "full-access"],
     }));
     let mut h = Harness::new(&srv, (1200.0, 800.0), true);
+    wait_open_settings(&mut h);
     h.rt.update(|s, _| {
         s.bots.push(Bot {
             id: "bot-2".into(),
@@ -379,11 +332,9 @@ fn late_failure_during_chat_switch_leaves_new_picker_alone() {
         body: r#"{"error":"late refusal"}"#.into(),
         delay: Duration::from_millis(100),
     });
-    h.rt.click(PERMISSION_BTN);
-    h.rt.frame(1.0 / 60.0);
-    h.rt.click("permission-opt-1");
+    h.rt.click(SETTINGS_OPT[2]);
 
-    // Switch to bot-2 before its GET completes: picker must not show bot-1's mode.
+    // Close the settings and switch to bot-2 before its GET completes.
     srv.session_get.lock().unwrap().push_back(QueuedResp {
         status: 200,
         body: json!({
@@ -395,18 +346,12 @@ fn late_failure_during_chat_switch_leaves_new_picker_alone() {
         .to_string(),
         delay: Duration::from_millis(100),
     });
-    h.rt.update(|s, _| s.select("bot-2"));
+    h.rt.update(|s, _| {
+        s.close_preferences();
+        s.select("bot-2");
+    });
     h.rt.frame(1.0 / 60.0);
-    assert!(find_el(&a11y(&h.rt), PERMISSION_BTN).is_none());
-
     h.wait_until(|s| s.session_permissions.contains_key("sess-2"));
-    let tree = a11y(&h.rt);
-    let btn = find_el(&tree, PERMISSION_BTN).unwrap();
-    assert_eq!(
-        btn.get("name").and_then(Value::as_str),
-        Some("Permission mode: Accept edits")
-    );
-
     assert!(h.rt.state.toast.is_none());
     let patches = srv.take_patches();
     assert_eq!(patches.len(), 1);
@@ -452,7 +397,7 @@ fn server_switch_clears_picker_and_permissions() {
         "permission_modes": ["ask", "accept-edits", "full-access"],
     }));
     let mut h = Harness::new(&srv, (1200.0, 800.0), true);
-    h.rt.click(PERMISSION_BTN);
+    h.rt.update(|s, tx| s.open_permission_picker(tx));
     h.rt.frame(1.0 / 60.0);
     assert!(h.rt.state.permission_picker.open);
     h.rt.state.servers = ServerList {
@@ -484,7 +429,7 @@ fn server_switch_clears_picker_and_permissions() {
 }
 
 #[test]
-fn reconnect_refreshes_effective_mode_and_supported_options() {
+fn reconnect_refreshes_effective_mode_and_supported_options_in_settings() {
     let srv = FixtureServer::start(json!({
         "id": "sess-1",
         "permission_mode": "ask",
@@ -492,6 +437,7 @@ fn reconnect_refreshes_effective_mode_and_supported_options() {
         "permission_modes": ["ask", "accept-edits", "full-access"],
     }));
     let mut h = Harness::new(&srv, (1200.0, 800.0), true);
+    wait_open_settings(&mut h);
     *srv.default_get.lock().unwrap() = json!({
         "id": "sess-1",
         "permission_mode": "accept-edits",
@@ -503,9 +449,182 @@ fn reconnect_refreshes_effective_mode_and_supported_options() {
     assert!(h.rt.state.lost);
     h.rt.update(|s, _| s.live(Incoming::Up));
     h.wait_until(|s| s.session_permissions["sess-1"].effective() == PermissionMode::AcceptEdits);
+    let names = settings_names(&h);
+    assert!(names.iter().any(|n| n == "Accept edits"));
+    assert!(!names.iter().any(|n| n == "Ask for approval"));
+    assert!(find_el(&a11y(&h.rt), SETTINGS_OPT[3]).is_none());
+}
+
+#[test]
+fn button_label_no_jump_and_truncates_at_390_large_text() {
+    // The permission button is no longer in the composer toolbar; its old space must not
+    // leave the composer box jumping when permissions arrive.
+    let srv = FixtureServer::start(json!({
+        "id": "sess-1",
+        "permission_mode": null,
+        "effective_permission_mode": "full-access",
+        "permission_modes": ["ask", "accept-edits", "full-access"],
+    }));
+    let mut h = Harness::new(&srv, (390.0, 844.0), true);
+    h.rt.update(|s, _| {
+        s.app_prefs.font_size = FontSizePref::Large;
+        s.bots[0].selected_model = Some("anthropic/claude-sonnet-4".into());
+        s.chats.get_mut("sess-1").unwrap().git =
+            Some(git("an-unusually-long-feature-branch-for-the-greenhouse"));
+    });
+    h.rt.frame(1.0 / 60.0);
+    assert!(find_el(&a11y(&h.rt), PERMISSION_BTN).is_none());
+    let box_with = h.rt.presented("composer-box").unwrap().0;
+    h.rt.update(|s, _| s.session_permissions.clear());
+    h.rt.frame(1.0 / 60.0);
+    assert!(find_el(&a11y(&h.rt), PERMISSION_BTN).is_none());
+    let box_without = h.rt.presented("composer-box").unwrap().0;
+    assert!(
+        box_with == box_without,
+        "composer jumped: with={box_with:?}, without={box_without:?}"
+    );
+}
+
+// ----- Non-bot session overview card -----
+
+fn card_server() -> FixtureServer {
+    FixtureServer::start(json!({
+        "id": "sess-1",
+        "permission_mode": null,
+        "effective_permission_mode": "full-access",
+        "permission_modes": ["ask", "accept-edits", "full-access"],
+    }))
+}
+
+#[test]
+fn a_non_bot_sessions_card_offers_the_permission_mode_picker() {
+    let srv = card_server();
+    let mut h = Harness::new(&srv, (1500.0, 900.0), true);
+    h.open_session("plain");
+    h.rt.frame(1.0 / 60.0);
+
+    let tree = a11y(&h.rt);
+    assert!(find_el(&tree, "session-card-permission").is_some());
+    let btn = find_el(&tree, PERMISSION_BTN).expect("card permission button");
+    assert_eq!(
+        btn.get("name").and_then(Value::as_str),
+        Some("Permission mode: Default (Full access)")
+    );
+
+    // Opening the card's popover lists the same choices as before.
     h.rt.click(PERMISSION_BTN);
     h.rt.frame(1.0 / 60.0);
-    assert!(find_el(&a11y(&h.rt), "permission-opt-2").is_none());
+    let tree = a11y(&h.rt);
+    let pop = find_el(&tree, PERMISSION_POPOVER).expect("popover open");
+    let mut names = Vec::new();
+    collect_names(pop, &mut names);
+    assert!(names.iter().any(|n| n == "Default (Full access)"));
+    assert!(names.iter().any(|n| n == "Ask for approval"));
+    assert!(names.iter().any(|n| n == "Accept edits"));
+    assert!(names.iter().any(|n| n == "Full access"));
+    h.rt.key(key_event(Key::Escape));
+    h.rt.frame(1.0 / 60.0);
+    assert!(!h.rt.state.permission_picker.open);
+    assert_eq!(h.rt.focused_key().as_deref(), Some(PERMISSION_BTN));
+
+    // Picking a mode from the card sends the PATCH for the session.
+    srv.take_patches();
+    h.rt.click(PERMISSION_BTN);
+    h.rt.frame(1.0 / 60.0);
+    h.rt.click("permission-opt-0");
+    h.wait_until(|s| s.session_permissions["plain"].effective() == PermissionMode::Ask);
+    let reqs = srv.take_patches();
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs[0].path, "/api/sessions/plain");
+    assert_eq!(
+        serde_json::from_str::<Value>(&reqs[0].body).unwrap(),
+        json!({"permission_mode": "ask"})
+    );
+    let tree = a11y(&h.rt);
+    let btn = find_el(&tree, PERMISSION_BTN).unwrap();
+    assert_eq!(
+        btn.get("name").and_then(Value::as_str),
+        Some("Permission mode: Ask for approval")
+    );
+}
+
+#[test]
+fn a_non_bot_sessions_card_hides_the_picker_when_private_or_empty() {
+    let srv = FixtureServer::start(json!({
+        "id": "sess-1",
+        "permission_mode": null,
+        "effective_permission_mode": "full-access",
+        "permission_modes": [],
+    }));
+    let mut h = Harness::new(&srv, (1500.0, 900.0), true);
+    h.open_session("plain");
+    h.rt.frame(1.0 / 60.0);
+    assert!(find_el(&a11y(&h.rt), PERMISSION_BTN).is_none());
+
+    // Even with modes, a private session's card never shows it.
+    let srv2 = FixtureServer::start(json!({
+        "id": "priv",
+        "permission_mode": "ask",
+        "effective_permission_mode": "ask",
+        "permission_modes": ["ask", "accept-edits", "full-access"],
+    }));
+    let mut h = Harness::new(&srv2, (1500.0, 900.0), true);
+    h.open_session_with("priv", true);
+    h.rt.update(|s, _| {
+        s.session_permissions.insert(
+            "priv".into(),
+            serde_json::from_value(json!({
+                "permission_mode": null,
+                "effective_permission_mode": "full-access",
+                "permission_modes": ["ask", "accept-edits", "full-access"]
+            }))
+            .unwrap(),
+        );
+    });
+    h.rt.frame(1.0 / 60.0);
+    assert!(find_el(&a11y(&h.rt), "session-card-permission").is_none());
+}
+
+#[test]
+fn card_popover_keyboard_wraps_and_patches() {
+    let srv = card_server();
+    let mut h = Harness::new(&srv, (1500.0, 900.0), true);
+    h.open_session("plain");
+    h.rt.frame(1.0 / 60.0);
+    srv.take_patches();
+
+    // Open, ArrowUp from Default (0) wraps to last (3 = Full access); ArrowDown wraps to 0.
+    h.rt.click(PERMISSION_BTN);
+    h.rt.frame(1.0 / 60.0);
+    h.rt.key(key_event(Key::Up));
+    h.rt.frame(1.0 / 60.0);
+    assert_eq!(h.rt.state.permission_picker.active, 3);
+    h.rt.key(key_event(Key::Down));
+    h.rt.frame(1.0 / 60.0);
+    assert_eq!(h.rt.state.permission_picker.active, 0);
+
+    // Picking Default (already selected) sends nothing.
+    h.rt.click("permission-opt-default");
+    h.drain_replies();
+    assert!(!h.rt.state.permission_picker.open);
+    assert!(srv.take_patches().is_empty());
+
+    // ArrowDown -> Ask, Enter -> PATCH {"permission_mode":"ask"}.
+    h.rt.click(PERMISSION_BTN);
+    h.rt.frame(1.0 / 60.0);
+    h.rt.key(key_event(Key::Down));
+    h.rt.frame(1.0 / 60.0);
+    assert_eq!(h.rt.focused_key().as_deref(), Some("permission-opt-0"));
+    h.rt.key(key_event(Key::Enter));
+    h.rt.frame(1.0 / 60.0);
+    assert!(!h.rt.state.permission_picker.open);
+    h.wait_until(|s| s.session_permissions["plain"].effective() == PermissionMode::Ask);
+    let reqs = srv.take_patches();
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(
+        serde_json::from_str::<Value>(&reqs[0].body).unwrap(),
+        json!({"permission_mode": "ask"})
+    );
 }
 
 /// A draft with a first message typed in; what goes out over the socket is counted.
@@ -528,39 +647,6 @@ fn draft_with_message(srv: &FixtureServer) -> (Harness, Arc<AtomicUsize>) {
     (h, sent)
 }
 
-fn pick(h: &mut Harness, option: &str) {
-    h.rt.click(PERMISSION_BTN);
-    h.rt.frame(1.0 / 60.0);
-    h.rt.click(option);
-    h.rt.frame(1.0 / 60.0);
-}
-
-fn refuse_next_patch(srv: &FixtureServer) {
-    srv.session_patch.lock().unwrap().push_back(QueuedResp {
-        status: 422,
-        body: r#"{"error":"unsupported_permission_mode"}"#.into(),
-        delay: Duration::ZERO,
-    });
-}
-
-/// Sends the draft and waits for the refusal.
-fn send_refused(h: &mut Harness) {
-    h.rt.click("send");
-    h.wait_until(|s| !s.new_sessions.failed.is_empty());
-}
-
-/// The create, read and patch requests of the new session, with the patched mode.
-fn creation_requests(srv: &FixtureServer) -> Vec<String> {
-    srv.take_recorded()
-        .into_iter()
-        .filter_map(|r| match (r.method.as_str(), r.path.as_str()) {
-            ("POST", "/api/workspaces/ws-1/sessions") => Some("create".to_owned()),
-            ("PATCH", "/api/sessions/sess-new") => Some(r.body),
-            _ => None,
-        })
-        .collect()
-}
-
 fn new_session_server() -> FixtureServer {
     FixtureServer::start(json!({
         "id": "sess-new",
@@ -572,73 +658,17 @@ fn new_session_server() -> FixtureServer {
 }
 
 #[test]
-fn draft_sends_the_first_message_once_the_chosen_mode_is_saved() {
+fn a_draft_sends_without_a_permission_mode() {
     let srv = new_session_server();
     let (mut h, sent) = draft_with_message(&srv);
-    pick(&mut h, "permission-opt-1");
-    assert_eq!(
-        h.rt.state.new_sessions.permission_mode,
-        Some(PermissionMode::AcceptEdits)
-    );
+    assert!(find_el(&a11y(&h.rt), PERMISSION_BTN).is_none());
     h.rt.click("send");
     h.wait_until(|s| s.new_session_target().is_none());
-    assert_eq!(
-        creation_requests(&srv),
-        ["create", r#"{"permission_mode":"accept-edits"}"#]
-    );
+    let created = srv
+        .take_recorded()
+        .into_iter()
+        .filter(|r| r.method == "POST" && r.path == "/api/workspaces/ws-1/sessions")
+        .count();
+    assert_eq!(created, 1);
     assert!(sent.load(Ordering::Relaxed) > 0);
-}
-
-#[test]
-fn refused_mode_keeps_the_first_message_and_a_retry_reuses_the_session() {
-    let srv = new_session_server();
-    let (mut h, sent) = draft_with_message(&srv);
-    pick(&mut h, "permission-opt-0");
-    refuse_next_patch(&srv);
-    send_refused(&mut h);
-
-    assert!(h.rt.state.new_session_target().is_some(), "draft stays");
-    assert_eq!(h.rt.state.draft_text().text, "hello world");
-    assert_eq!(sent.load(Ordering::Relaxed), 0, "nothing may be sent");
-    let why = h.rt.state.new_sessions.failed.values().next().unwrap();
-    assert!(
-        why.contains("\"Ask for approval\" was not set")
-            && why.contains("does not support it. Pick another"),
-        "{why}"
-    );
-    assert!(find_el(&a11y(&h.rt), "new-session-failed").is_some());
-
-    // Refused again: still nothing sent, still the same session.
-    refuse_next_patch(&srv);
-    send_refused(&mut h);
-    assert_eq!(sent.load(Ordering::Relaxed), 0);
-
-    h.rt.click("send");
-    h.wait_until(|s| s.new_session_target().is_none());
-    let ask = r#"{"permission_mode":"ask"}"#;
-    assert_eq!(creation_requests(&srv), ["create", ask, ask, ask]);
-    assert!(sent.load(Ordering::Relaxed) > 0);
-}
-
-#[test]
-fn another_mode_picked_after_a_refusal_is_the_one_saved() {
-    for (option, body) in [
-        ("permission-opt-1", r#"{"permission_mode":"accept-edits"}"#),
-        // The refused request may have been saved all the same, so "Default" resets it.
-        ("permission-opt-default", r#"{"permission_mode":null}"#),
-    ] {
-        let srv = new_session_server();
-        let (mut h, sent) = draft_with_message(&srv);
-        pick(&mut h, "permission-opt-0");
-        refuse_next_patch(&srv);
-        send_refused(&mut h);
-        pick(&mut h, option);
-        h.rt.click("send");
-        h.wait_until(|s| s.new_session_target().is_none());
-        assert_eq!(
-            creation_requests(&srv),
-            ["create", r#"{"permission_mode":"ask"}"#, body]
-        );
-        assert!(sent.load(Ordering::Relaxed) > 0);
-    }
 }

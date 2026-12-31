@@ -18,9 +18,9 @@ pub const COLUMN: f32 = 780.0;
 const FOLLOW_ZONE: f32 = 16.0;
 /// How close to the oldest loaded row the view gets before the next page is asked for.
 const PREFETCH_ROWS: usize = 8;
-/// The breathing room under the last row when nothing is running. When the activity line is shown
-/// the tail grows to hold it, with its own padding above and below (`activity::view`).
-pub(super) const IDLE_TAIL: f32 = 14.0;
+/// The breathing room under the last row when nothing is running (20 px). When the activity line
+/// is shown the tail grows to hold it, with its own padding above and below (`activity::view`).
+pub(super) const IDLE_TAIL: f32 = 20.0;
 
 /// The centred reading column shared by the transcript and the composer.
 pub fn column(narrow: bool) -> El {
@@ -70,6 +70,13 @@ pub(super) fn session_notices(
     if let Some(switch) = chat.and_then(|c| c.switch.as_ref()) {
         cards.push(model_switch::switch_card(switch, theme, narrow));
     }
+    cards.extend(super::handoff::card::card(
+        s,
+        target.session_id,
+        theme,
+        narrow,
+        reduced_motion,
+    ));
     let mut strips: Vec<El> = Vec::new();
     if let Some(retrying) = chat.and_then(|c| c.retrying.as_deref()) {
         strips.push(kit::banner(theme, "retrying", Tone::Warn, retrying));

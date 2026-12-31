@@ -143,6 +143,7 @@ fn digit_shortcut(ev: &KeyEvent) -> Option<usize> {
 impl State {
     pub fn has_open_dialog(&self) -> bool {
         self.servers_ui.form.is_some()
+            || self.handoff.dialog.is_some()
             || self.servers_ui.manage_open
             || self.servers_ui.confirm_remove.is_some()
             || self.pairing.is_some()

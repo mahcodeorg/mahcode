@@ -204,11 +204,28 @@ fn handle_conn(mut stream: TcpStream, state: &StubState) {
             std::thread::sleep(Duration::from_millis(delay));
         }
     }
+    if path.ends_with("/handoff/stream") {
+        // Unread bytes would reset the connection before the answer is read.
+        let length = raw_headers
+            .lines()
+            .find_map(|l| {
+                let (k, v) = l.split_once(':')?;
+                k.eq_ignore_ascii_case("content-length")
+                    .then(|| v.trim().parse::<usize>().ok())?
+            })
+            .unwrap_or(0);
+        let _ = std::io::Read::read_exact(&mut reader, &mut vec![0; length]);
+        std::thread::sleep(Duration::from_millis(400));
+    }
     let body = match path {
         "/api/bots" => state.bots_json.as_str(),
         "/api/health" => r#"{"version":"1.0","os":"linux"}"#,
         "/api/ui-state" => r#"{"revision":1,"bot_order":[]}"#,
-        "/api/models" | "/api/projects" | "/api/sessions" => "[]",
+        "/api/models" => r#"[{"id":"lantern/ember","name":"Ember","provider":"lantern"}]"#,
+        "/api/projects" | "/api/sessions" => "[]",
+        _ if path.ends_with("/handoff/stream") => {
+            "{\"type\":\"done\",\"session\":{\"id\":\"sess-new\"}}\n"
+        }
         _ if path.starts_with("/api/skills") => "[]",
         _ if path.contains("/messages") => "[]",
         _ => "{}",
@@ -459,5 +476,66 @@ fn switch_server_isolates_bots_drafts_socket_and_late_replies() {
     state.select("bot-a");
     assert_eq!(state.draft.text, "Draft strictly for A");
 
+    state.connection.take();
+}
+
+#[test]
+fn a_handoff_that_ends_after_a_server_switch_opens_nothing() {
+    let _ = isolated_state_dir();
+    let a = StubServer::start("bot-a", "Alpha", "sess-a");
+    let b = StubServer::start("bot-b", "Beta", "sess-b");
+    let (unused_tx, _unused_rx) = mpsc::channel();
+    let (upd_tx, upd_rx) = mpsc::channel();
+    let updater = Updater::from_fn(move |f| {
+        let _ = upd_tx.send(f);
+    });
+    let mut state = State::new("Server A".into(), unused_tx);
+    state.servers = ServerList {
+        selected: Some("a".into()),
+        servers: vec![
+            server_entry("a", "Server A", &a.base_url),
+            server_entry("b", "Server B", &b.base_url),
+        ],
+        extra: Default::default(),
+    };
+    state.active_server_id = Some("a".into());
+    state.updater = Some(updater.clone());
+    let server_a = state.servers.servers[0].clone();
+    state.connection = Some(connection::start_with_updater(
+        updater,
+        &mut state,
+        Source::Daemon(Client::new(&a.base_url)),
+        Some(&server_a),
+        0,
+        StartOptions {
+            headless: true,
+            ..Default::default()
+        },
+    ));
+    drain_until(&upd_rx, &mut state, |s| {
+        s.bots.iter().any(|bot| bot.id == "bot-a") && !s.models.is_empty()
+    });
+    state.select("bot-a");
+    state.open_handoff();
+    drain_until(&upd_rx, &mut state, |s| {
+        s.handoff
+            .dialog
+            .as_ref()
+            .is_some_and(|d| d.section.is_some())
+    });
+    state.confirm_handoff();
+    assert!(state.handoff_locked("sess-a"));
+
+    assert_eq!(state.switch_server("b"), SwitchOutcome::Switched);
+    assert!(!state.handoff_locked("sess-a"));
+    let settle = Instant::now() + Duration::from_millis(900);
+    while Instant::now() < settle {
+        if let Ok(f) = upd_rx.recv_timeout(Duration::from_millis(20)) {
+            f(&mut state, None);
+        }
+        // Checked each time: the next list from B would wipe a row that did get in.
+        assert!(state.overview.store.session("sess-new").is_none());
+    }
+    assert_ne!(state.chat_id().as_deref(), Some("sess-new"));
     state.connection.take();
 }
