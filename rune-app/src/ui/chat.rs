@@ -463,7 +463,7 @@ fn transcript_list(
                 {
                     o.chat.visible_rows = Some(range.clone());
                 }
-                return false;
+                return range.start < PREFETCH_ROWS && s.load_child_older(&older_session);
             }
             if let Some(chat) = s.chats.get_mut(&older_session) {
                 chat.visible_rows = Some(range.clone());
@@ -472,7 +472,20 @@ fn transcript_list(
             range.start < PREFETCH_ROWS && s.load_older_of(&older_session)
         });
 
-    let older = if in_overlay {
+    let older = if in_overlay && chat.error.is_some() {
+        let id = session.clone();
+        Some(kit::button(
+            theme,
+            "retry-child-older",
+            "Could not load older messages. Retry",
+            move |s: &mut State| {
+                if let Some(overlay) = s.child_overlay.as_mut().filter(|o| o.session_id == id) {
+                    overlay.chat.error = None;
+                }
+                s.load_child_older(&id);
+            },
+        ))
+    } else if in_overlay {
         None
     } else if chat.error.is_some() {
         Some(kit::button(

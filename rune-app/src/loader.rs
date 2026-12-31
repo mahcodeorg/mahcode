@@ -340,6 +340,17 @@ pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
             seq,
             replace_only_when_persisted,
         },
+        Request::ChildOlder {
+            session_id,
+            generation,
+            seq,
+            before,
+        } => Reply::ChildOlder {
+            result: source.messages(&session_id, Some(&before)),
+            session_id,
+            generation,
+            seq,
+        },
         Request::Save(_) | Request::SaveHistory(_) => return None,
     })
 }

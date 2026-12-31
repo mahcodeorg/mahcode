@@ -87,6 +87,7 @@ pub fn view_in(
                 .flatten();
             user(
                 s,
+                session_id,
                 theme,
                 key,
                 text,
@@ -141,6 +142,7 @@ pub fn view_in(
             duration_ms,
         } => reply(
             s,
+            session_id,
             theme,
             key,
             text,
@@ -174,9 +176,17 @@ pub fn view_in(
             narrow,
             reduced_motion,
         ),
-        RowKind::ToolGroup { calls } => {
-            tool_group::view(s, theme, key, calls, open, narrow, reduced_motion)
-        }
+        RowKind::ToolGroup { calls } => tool_group::view(
+            s,
+            session_id,
+            overlay_depth.is_some(),
+            theme,
+            key,
+            calls,
+            open,
+            narrow,
+            reduced_motion,
+        ),
         RowKind::Turn {
             fold,
             status,
@@ -224,6 +234,7 @@ pub fn bubble_key(key: &str) -> String {
 #[allow(clippy::too_many_arguments)]
 fn user(
     s: &State,
+    session_id: &str,
     theme: &Theme,
     key: &str,
     message: &str,
@@ -234,7 +245,6 @@ fn user(
     narrow: bool,
 ) -> El {
     let split = crate::model::attachments::split_attachments(message);
-    let session_id = s.chat_id().unwrap_or_default();
     let has_attachments = !split.images.is_empty() || !split.files.is_empty();
     let bubble_style = s.app_prefs.user_bubble_style;
     let colors = bubble::user_colors(theme, bubble_style);
@@ -246,7 +256,7 @@ fn user(
             .map(|img| crate::ui::viewer::ViewerItem {
                 key: crate::model::pictures::PictureKey::Attachment {
                     session_id: if img.session_id.is_empty() {
-                        session_id.clone()
+                        session_id.to_owned()
                     } else {
                         img.session_id.clone()
                     },
@@ -262,7 +272,7 @@ fn user(
             thumbs = thumbs.child(pictures::sent_thumbnail(
                 s,
                 theme,
-                &session_id,
+                session_id,
                 img,
                 &neighbours,
                 idx,
@@ -457,8 +467,10 @@ fn delivery_line(
 }
 
 /// The agent's words, with the button that copies them under it.
+#[allow(clippy::too_many_arguments)]
 fn reply(
     s: &State,
+    session_id: &str,
     theme: &Theme,
     key: &str,
     source: &str,
@@ -467,7 +479,16 @@ fn reply(
     reduced_motion: bool,
 ) -> El {
     let max_w = if narrow { 340.0 } else { chat::COLUMN - 48.0 };
-    let body = pictures::reply_markdown(s, theme, key, source, narrow, max_w, reduced_motion);
+    let body = pictures::reply_markdown(
+        s,
+        session_id,
+        theme,
+        key,
+        source,
+        narrow,
+        max_w,
+        reduced_motion,
+    );
     // The line under the words holds its height while they arrive, so that nothing moves when
     // the button comes.
     let mut foot = row().w_full().min_h(20.0).gap(space::S).center_y();

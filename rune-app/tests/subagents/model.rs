@@ -237,6 +237,18 @@ fn completion_before_result_and_foreground_call_id_link() {
     assert_eq!(resolved_fg.session_id.as_deref(), Some("fg-1"));
     assert_eq!(resolved_fg.status, ChildStatus::Running);
 
+    let mut resumed = fg.clone();
+    resumed.result = Some("previous answer".into());
+    let resolved = resolve_call(
+        &resumed,
+        &HashMap::new(),
+        &live,
+        &live_calls,
+        &|_| None,
+        false,
+    );
+    assert_eq!(resolved.status, ChildStatus::Running);
+
     // session_card::summary uses the exact same resolution.
     let msg = Message {
         id: "m1".into(),

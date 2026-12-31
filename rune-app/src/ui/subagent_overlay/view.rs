@@ -143,7 +143,7 @@ pub fn view(
             Some(&icons::OPEN),
             "Open session",
             Look::Quiet,
-            move |s: &mut State, tx: &mut Tx| s.open_attached_session(&open_id, tx),
+            move |s: &mut State| s.open_attached_session(&open_id),
         ));
     }
 

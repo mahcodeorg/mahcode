@@ -242,6 +242,12 @@ pub enum Request {
         seq: u64,
         replace_only_when_persisted: bool,
     },
+    ChildOlder {
+        session_id: String,
+        generation: u64,
+        seq: u64,
+        before: String,
+    },
     Save(Saved),
     SaveHistory(crate::model::prompt_history::HistoryStore),
 }
@@ -425,6 +431,12 @@ pub enum Reply {
         seq: u64,
         replace_only_when_persisted: bool,
         result: Result<(Page, Option<Box<crate::model::overview::types::Session>>), String>,
+    },
+    ChildOlder {
+        session_id: String,
+        generation: u64,
+        seq: u64,
+        result: Result<Page, String>,
     },
 }
 

@@ -296,10 +296,9 @@ pub fn resolve_call<'a>(
             seen.filter(|s| s.status != ChildStatus::Running && s.status != ChildStatus::Unknown)
         {
             s.status
-        } else if call.result.is_none()
-            && (seen.is_some_and(|s| s.status == ChildStatus::Running)
-                || parent_running
-                || store == Some(ChildStatus::Running))
+        } else if seen.is_some_and(|s| s.status == ChildStatus::Running)
+            || store == Some(ChildStatus::Running)
+            || (call.result.is_none() && parent_running)
         {
             ChildStatus::Running
         } else if store == Some(ChildStatus::Failed) {

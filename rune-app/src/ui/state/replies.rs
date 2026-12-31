@@ -533,6 +533,24 @@ impl State {
                 processes,
             } => {
                 if let Ok(list) = &processes {
+                    if let Some(overlay) = self
+                        .child_overlay
+                        .as_mut()
+                        .filter(|o| o.session_id == session_id)
+                    {
+                        for process in list {
+                            overlay.chat.record_process(
+                                process.tool_call_id.as_deref(),
+                                &process.status,
+                                process.exit_code,
+                            );
+                        }
+                        crate::model::processes::merge_snapshot(
+                            &mut overlay.chat.processes,
+                            list.clone(),
+                            None,
+                        );
+                    }
                     self.note_process_snapshot(
                         &session_id,
                         list.iter()
@@ -655,6 +673,14 @@ impl State {
                     }
                     crate::model::layout::sync::PutOutcome::Failed => {}
                 }
+            }
+            Reply::ChildOlder {
+                session_id,
+                generation,
+                seq,
+                result,
+            } => {
+                self.apply_child_older(&session_id, generation, seq, result);
             }
             Reply::ChildSession {
                 session_id,

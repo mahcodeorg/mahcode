@@ -584,3 +584,52 @@ fn same_child_reopened_rejects_first_read() {
             .is_none()
     );
 }
+
+#[test]
+fn overlay_paginates_without_loading_older_messages_in_main_chat() {
+    let messages: Vec<_> = (0..75)
+        .map(|i| {
+            json!({
+                "id": format!("child-{i}"),
+                "role": "user",
+                "content": format!("Child message {i}"),
+                "created_at": "2026-03-01T10:00:00Z",
+            })
+        })
+        .collect();
+    let mut h = Harness::open(
+        "overlay_older",
+        &[("m_kid.json", json!(messages))],
+        (1200.0, 800.0),
+    );
+    h.open_child("kid", ChildKind::Subagent);
+    h.serve();
+    assert_eq!(
+        h.rt.state
+            .child_overlay
+            .as_ref()
+            .unwrap()
+            .chat
+            .transcript
+            .messages
+            .len(),
+        60
+    );
+    for _ in 0..15 {
+        h.rt.wheel(900.0, 250.0, 500.0);
+        h.rt.frame(0.1);
+        h.serve();
+    }
+    assert_eq!(
+        h.rt.state
+            .child_overlay
+            .as_ref()
+            .unwrap()
+            .chat
+            .transcript
+            .messages
+            .len(),
+        75
+    );
+    assert!(h.rt.state.chats["s1"].transcript.messages.is_empty());
+}

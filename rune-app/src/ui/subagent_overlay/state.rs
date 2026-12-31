@@ -156,6 +156,7 @@ impl State {
         };
         self.child_request_seq += 1;
         overlay.seq = self.child_request_seq;
+        overlay.chat.loading = false;
         overlay.load_error = None;
         let session_id = overlay.session_id.clone();
         let seq = overlay.seq;
@@ -180,10 +181,63 @@ impl State {
     }
 
     /// Opens an attached session as the main page and closes the overlay stack.
-    pub fn open_attached_session(&mut self, session_id: &str, tx: &mut Tx) {
+    pub fn open_attached_session(&mut self, session_id: &str) {
         self.close_all_child_overlays(None);
-        let _ = tx;
-        self.open_managed(session_id);
+        if self.overview.store.session(session_id).is_some() {
+            self.open_managed(session_id);
+        } else {
+            self.open_unlisted(session_id);
+            self.request(crate::model::overview::api::Want::Sessions);
+        }
+    }
+
+    pub(in crate::ui) fn load_child_older(&mut self, session_id: &str) -> bool {
+        let Some(overlay) = self
+            .child_overlay
+            .as_mut()
+            .filter(|o| o.session_id == session_id)
+        else {
+            return false;
+        };
+        let chat = &mut overlay.chat;
+        if chat.loading || chat.error.is_some() || !chat.transcript.has_more {
+            return false;
+        }
+        let Some(before) = chat.transcript.oldest_id().map(str::to_owned) else {
+            return false;
+        };
+        chat.loading = true;
+        let seq = overlay.seq;
+        self.ask(Request::ChildOlder {
+            session_id: session_id.to_owned(),
+            before,
+            generation: self.generation,
+            seq,
+        });
+        true
+    }
+
+    pub(in crate::ui) fn apply_child_older(
+        &mut self,
+        session_id: &str,
+        generation: u64,
+        seq: u64,
+        result: Result<Page, String>,
+    ) {
+        let Some(overlay) = self.child_overlay.as_mut().filter(|o| {
+            self.generation == generation && o.seq == seq && o.session_id == session_id
+        }) else {
+            return;
+        };
+        let chat = &mut overlay.chat;
+        chat.loading = false;
+        match result {
+            Ok(page) => {
+                chat.transcript.prepend_older(page);
+                chat.rebuild_rows(session_id, &self.bots, &self.outbox, &self.overview.store);
+            }
+            Err(error) => chat.error = Some(error),
+        }
     }
 
     fn start_top_child_overlay(&mut self, tx: Option<&mut Tx>) {
@@ -201,6 +255,9 @@ impl State {
             tx.focus("subagent-overlay-panel", false);
         }
         self.request_child_page(false);
+        self.ask(Request::Processes {
+            session_id: top.session_id,
+        });
     }
 
     pub(in crate::ui) fn apply_child_reply(
@@ -427,6 +484,21 @@ fn apply_child_event(chat: &mut Chat, target_id: &str, event: &Event) {
             chat.retrying = Some(format!(
                 "Retry {attempt} of {max_retries} in {retry_in_seconds} s: {error}"
             ));
+        }
+        Event::ProcessStarted {
+            session_id,
+            process,
+        }
+        | Event::ProcessFinished {
+            session_id,
+            process,
+        } if session_id == target_id => {
+            chat.record_process(
+                process.tool_call_id.as_deref(),
+                &process.status,
+                process.exit_code,
+            );
+            crate::model::processes::upsert(&mut chat.processes, process.clone());
         }
         Event::ToolStarted {
             session_id,

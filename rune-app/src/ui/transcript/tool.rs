@@ -130,17 +130,17 @@ pub fn view_in(
             reduced_motion,
         );
     }
-    let process = s.chat().and_then(|c| c.process_by_call.get(&call.id));
-    let process_open = s.chat_id().and_then(|sid| {
-        let pid = s
-            .chat()?
+    let chat = s.transcript_chat(session_id, overlay_depth.is_some());
+    let process = chat.and_then(|c| c.process_by_call.get(&call.id));
+    let process_open = chat.and_then(|chat| {
+        let pid = chat
             .processes
             .list
             .iter()
             .find(|p| p.tool_call_id.as_deref() == Some(call.id.as_str()))?
             .id
             .clone();
-        Some((sid, pid))
+        Some((session_id.to_owned(), pid))
     });
     let base = quiet_row(
         s,
@@ -156,7 +156,6 @@ pub fn view_in(
     );
     if let Some(path) =
         crate::model::attachments::tool_preview_path(&call.tool_name, call.result.as_deref())
-        && let Some(session_id) = s.chat_id()
     {
         let max_w = if narrow { 340.0 } else { 732.0 };
         return col()
@@ -166,7 +165,7 @@ pub fn view_in(
             .child(super::pictures::reply_image(
                 s,
                 theme,
-                &session_id,
+                session_id,
                 &path,
                 "",
                 max_w,

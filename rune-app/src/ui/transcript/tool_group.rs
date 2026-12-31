@@ -7,8 +7,11 @@ use crate::model::tool_label::run_sentence_refs;
 use crate::ui::State;
 use crate::ui::kit::{self, Theme, icons, radius, size};
 
+#[allow(clippy::too_many_arguments)]
 pub fn view(
     s: &State,
+    session_id: &str,
+    in_overlay: bool,
     theme: &Theme,
     key: &str,
     calls: &[GroupedCall],
@@ -17,23 +20,21 @@ pub fn view(
     reduced_motion: bool,
 ) -> El {
     let open = !folded;
-    let proc_map = s.chat().map(|c| &c.process_by_call);
-    let session_id = s.chat_id();
-    let proc_list = s.chat().map(|c| c.processes.list.as_slice()).unwrap_or(&[]);
+    let chat = s.transcript_chat(session_id, in_overlay);
+    let proc_map = chat.map(|c| &c.process_by_call);
+    let proc_list = chat.map(|c| c.processes.list.as_slice()).unwrap_or(&[]);
+    let process_target = |call_id: &str| {
+        let process = proc_list
+            .iter()
+            .find(|p| p.tool_call_id.as_deref() == Some(call_id))?;
+        Some((session_id.to_owned(), process.id.clone()))
+    };
     let head_running_proc = (!open)
         .then(|| {
             calls.iter().find_map(|c| {
                 let status = proc_map.and_then(|m| m.get(&c.call.id))?;
                 if status.0 == "running" {
-                    let open_target = session_id.as_ref().and_then(|sid| {
-                        let pid = proc_list
-                            .iter()
-                            .find(|p| p.tool_call_id.as_deref() == Some(c.call.id.as_str()))?
-                            .id
-                            .clone();
-                        Some((sid.clone(), pid))
-                    });
-                    Some((status, open_target))
+                    Some((status, process_target(&c.call.id)))
                 } else {
                     None
                 }
@@ -216,14 +217,7 @@ pub fn view(
                     narrow,
                     reduced_motion,
                     proc_map.and_then(|m| m.get(&gc.call.id)),
-                    session_id.as_ref().and_then(|sid| {
-                        let pid = proc_list
-                            .iter()
-                            .find(|p| p.tool_call_id.as_deref() == Some(gc.call.id.as_str()))?
-                            .id
-                            .clone();
-                        Some((sid.clone(), pid))
-                    }),
+                    process_target(&gc.call.id),
                 )),
         );
     }
