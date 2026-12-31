@@ -130,6 +130,8 @@ impl State {
         {
             let _ = store::save(path, &snapshot);
         }
+        // A delete on its way has no one to answer it once the connection is gone.
+        let unknown = stay.then(|| self.unanswered_removal()).flatten();
         let (mut attachments, mut reopen, mut reopen_managed) = (HashMap::new(), None, None);
         let mut drafts_kept = None;
         if stay {
@@ -194,6 +196,9 @@ impl State {
         self.app_prefs = kept_prefs;
         crate::ui::app_settings::panels::sync_right_panel(&self.app_prefs, &mut self.overview);
         self.dark = kept_dark;
+        if let Some(message) = unknown {
+            self.show_toast(message, super::super::kit::ToastTone::Error);
+        }
         self.sync_probes();
         self.save();
     }
@@ -250,6 +255,7 @@ impl State {
         self.pending_send.clear();
         self.pin_pending.clear();
         self.session_actions.reset();
+        self.workspace_actions.reset();
         self.reopen_managed = None;
         self.upload_tx = None;
         self.draft = TextEdit::default();

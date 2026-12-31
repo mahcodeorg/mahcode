@@ -16,6 +16,8 @@ pub(super) struct Entry<'a> {
     pub placeholder: &'a str,
     pub mono: bool,
     pub waiting: bool,
+    /// Takes the keyboard when its dialog opens.
+    pub autofocus: bool,
     pub edit: fn(&mut State) -> &mut TextEdit,
     pub submit: fn(&mut State, &mut Tx),
 }
@@ -37,6 +39,9 @@ pub(super) fn field(theme: &Theme, entry: Entry<'_>) -> El {
         .min_w(0.0)
         .on_edit(entry.edit)
         .on_submit(entry.submit);
+    if entry.autofocus {
+        input = input.autofocus();
+    }
     if entry.waiting {
         // Still focusable: a field that drops the focus hands it to the close button.
         input = input.read_only(true);

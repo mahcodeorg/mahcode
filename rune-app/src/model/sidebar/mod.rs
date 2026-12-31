@@ -5,6 +5,7 @@ pub mod bot_sessions;
 pub mod model_info;
 pub mod order;
 pub mod selection;
+pub mod space;
 pub mod status;
 pub mod store;
 pub mod time;

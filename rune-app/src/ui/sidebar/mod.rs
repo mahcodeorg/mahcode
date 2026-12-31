@@ -14,6 +14,9 @@ pub mod resizer;
 pub(in crate::ui) mod rows;
 pub mod session_dialogs;
 pub mod session_menu;
+pub mod space_dialogs;
+pub mod space_menu;
+mod space_rows;
 pub mod tabs;
 
 #[cfg(test)]
@@ -97,6 +100,15 @@ pub struct SidebarUi {
     pub focused_session: Option<String>,
     /// Session whose `...` button opened a dialog, for focus return on close.
     pub session_dialog_opener: Option<String>,
+    /// Currently open workspace or project menu, if any.
+    pub space_menu: Option<space_menu::OpenSpaceMenu>,
+    /// Currently open rename, note, delete or remove dialog of a workspace or project.
+    pub space_dialog: Option<space_dialogs::SpaceDialog>,
+    /// Workspace or project whose header the pointer is over, and the one with the keyboard.
+    pub hovered_space: Option<String>,
+    /// Workspace or project whose `...` button opened a dialog, and the key to focus after.
+    pub space_dialog_opener: Option<(String, String)>,
+    pub focused_space: Option<String>,
     pub(super) rename_fallback: rune::TextEdit,
     collapsed_seeded: bool,
     /// The open "New workspace" dialog.
@@ -186,6 +198,9 @@ impl State {
         self.sidebar.menu = None;
         self.sidebar.hovered_bot = None;
         self.sidebar.session_menu = None;
+        self.sidebar.space_menu = None;
+        self.sidebar.hovered_space = None;
+        self.sidebar.focused_space = None;
         self.sidebar.hovered_session = None;
         self.sidebar.focused_session = None;
         self.sidebar.session_selection =
@@ -243,6 +258,7 @@ impl State {
         }
         if *want != Want::Sessions {
             self.sidebar.apply(want, result);
+            self.on_spaces_list_arrived(want);
             return;
         }
         let result = result.map(|data| match data {
