@@ -6,7 +6,14 @@
 import { ApiError } from '../api/errors';
 import { deviceWord } from '../lib/platform';
 import type { ApiClient } from '../api/http';
-import { pushApi, TOKEN_SUFFIX_LENGTH, type PushServerStatus, type PushTestResult } from '../api/push';
+import {
+  PUSH_KINDS,
+  pushApi,
+  TOKEN_SUFFIX_LENGTH,
+  type PushDevice,
+  type PushServerStatus,
+  type PushTestResult,
+} from '../api/push';
 import { getAuthState } from '../store/authState';
 import type { KeyValueStore, ServerConfig } from '../store/servers';
 import { needsToken, stripToken } from '../store/servers';
@@ -386,18 +393,40 @@ export class PushController {
     return device.id;
   }
 
+  /** Whether another enabled entry holds this row. */
+  private shared(serverId: string, deviceId: string): boolean {
+    return Object.entries(this.state().servers).some(([id, p]) => id !== serverId && p.enabled && p.deviceId === deviceId);
+  }
+
+  /**
+   * What to send for `serverId`. Entries sharing a row (`rows`) send the same,
+   * so it does not matter who was last: every kind one of them wants, and the
+   * title only when none of them has it off.
+   */
+  private choices(serverId: string, rows: (string | undefined)[]) {
+    const sharing = Object.entries(this.state().servers)
+      .filter(([id, p]) => id === serverId || (p.enabled && p.deviceId !== undefined && rows.includes(p.deviceId)))
+      .map(([, p]) => p);
+    return {
+      include_title: sharing.every((p) => p.includeTitle),
+      kinds: PUSH_KINDS.filter((kind) => sharing.some((p) => p.kinds.includes(kind))),
+    };
+  }
+
   private async register(server: ServerConfig): Promise<boolean> {
     const prefs = this.state().servers[server.id];
     const info = this.info;
     const token = this.token;
     if (!prefs?.enabled || !info?.configured || !token) return true;
     if (getAuthState(server.id).kind !== 'ok' || needsToken(server)) return true;
-    const fingerprint = JSON.stringify([server.baseUrl, server.relaySecrets?.clientToken, token, prefs.kinds, prefs.includeTitle]);
-    if (this.sent.get(server.id) === fingerprint) return true;
+    const fingerprintOf = (sent: ReturnType<PushController['choices']>) =>
+      JSON.stringify([server.baseUrl, server.relaySecrets?.clientToken, token, sent.kinds, sent.include_title]);
+    let choices = this.choices(server.id, [prefs.deviceId]);
+    if (this.sent.get(server.id) === fingerprintOf(choices)) return true;
     let posted = false;
     try {
       const device = await this.call(server, async (api) => {
-        const { machine_id } = await api.status();
+        const { machine_id, devices } = await api.status();
         this.update((s) => {
           const current = s.servers[server.id];
           if (!current) return;
@@ -405,17 +434,22 @@ export class PushController {
           current.unanswered = { appId: info.appId, tokenSuffix: token.slice(-TOKEN_SUFFIX_LENGTH) };
         });
         posted = true;
+        // The row this POST will update may be another entry's: merge before sending.
+        const mine = (d: PushDevice) =>
+          d.platform === this.deps.native.platform &&
+          d.app_id === info.appId &&
+          d.token_suffix === token.slice(-TOKEN_SUFFIX_LENGTH);
+        choices = this.choices(server.id, [this.state().servers[server.id]?.deviceId, devices?.find(mine)?.id]);
         return api.register({
           platform: this.deps.native.platform,
           token,
           app_id: info.appId,
           environment: info.environment,
           device_name: info.deviceName,
-          include_title: prefs.includeTitle,
-          kinds: prefs.kinds,
+          ...choices,
         });
       });
-      this.sent.set(server.id, fingerprint);
+      this.sent.set(server.id, fingerprintOf(choices));
       this.errors.delete(server.id);
       const now = this.state().servers[server.id];
       const stale = now?.deviceId;
@@ -436,8 +470,9 @@ export class PushController {
           }
         }
       });
-      // A row left by the previous token goes on the next pass.
-      if (this.state().removals.some((r) => r.server.id === server.id)) void this.sync();
+      // A row left by the previous token goes on the next pass. One that turns out
+      // to be shared is corrected there too; unchanged entries send nothing.
+      if (this.shared(server.id, device.id) || this.state().removals.some((r) => r.server.id === server.id)) void this.sync();
       return true;
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
