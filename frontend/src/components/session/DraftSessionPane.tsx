@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { ApiError } from '../../api/errors';
 import type { ApiClient } from '../../api/http';
 import { PERMISSION_MODE_LABELS, type PermissionMode } from '../../api/permissions';
 import type { ModelInfo, SessionRecord } from '../../api/types';
@@ -100,7 +101,9 @@ export function DraftSessionPane({
         return true;
       } catch (error) {
         if (error instanceof DraftPermissionModeError) {
-          created.current = { record: error.record, permissionRequested };
+          // A deleted session cannot be retried: the next send creates a new one.
+          const gone = error.cause instanceof ApiError && error.cause.status === 404;
+          created.current = gone ? null : { record: error.record, permissionRequested };
           const name = error.mode ? PERMISSION_MODE_LABELS[error.mode] : 'Default';
           toast(`Could not set the permission mode to "${name}", so the message was not sent: ${error.message}`, 'error', 8000);
           return false;
