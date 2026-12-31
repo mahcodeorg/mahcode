@@ -456,3 +456,6 @@ fn medium_popover_refresh_is_not_covered_by_the_opener() {
     });
     assert!(bot_refreshed, "overview-refresh should trigger MCP refresh");
 }
+
+#[path = "session_card/reconnect.rs"]
+mod reconnect;

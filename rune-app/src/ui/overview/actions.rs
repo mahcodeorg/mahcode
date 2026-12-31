@@ -110,7 +110,7 @@ impl State {
                 self.overview.discover.insert(session.clone());
             }
         }
-        self.overview.watching = Some(bot_id.to_owned());
+        self.overview.watching = Some(super::Watching::Bot(bot_id.to_owned()));
         for want in wants {
             self.request(want);
         }
@@ -119,6 +119,15 @@ impl State {
 
     /// A session's card came into view: the same reads and watch as a bot's panel.
     pub fn session_overview_shown(&mut self, session_id: &str) {
+        self.session_overview_open(session_id, false);
+    }
+
+    /// Reconnect read for an open session card: re-reads sessions even if already cached.
+    pub(in crate::ui) fn session_overview_reconnected(&mut self, session_id: &str) {
+        self.session_overview_open(session_id, true);
+    }
+
+    fn session_overview_open(&mut self, session_id: &str, force_sessions: bool) {
         let quota = self
             .session_model(session_id)
             .and_then(|m| quota_want_for_model(&m, false));
@@ -129,13 +138,13 @@ impl State {
                 mode: McpMode::Cached,
             },
         ];
-        if self.overview.store.sessions().data.is_none() {
+        if force_sessions || self.overview.store.sessions().data.is_none() {
             wants.push(Want::Sessions);
         }
         wants.extend(quota);
         let watch = self.watch_list(&wants);
         self.overview.discover.insert(session_id.to_owned());
-        self.overview.watching = Some(session_id.to_owned());
+        self.overview.watching = Some(super::Watching::Session(session_id.to_owned()));
         for want in wants {
             self.request(want);
         }
@@ -162,7 +171,7 @@ impl State {
         bot_id: &str,
         previous_model: Option<&str>,
     ) {
-        if self.overview.watching.as_deref() != Some(bot_id) {
+        if self.overview.watching_bot().as_deref() != Some(bot_id) {
             return;
         }
         let Some(bot) = self.bot_by_id(bot_id) else {
@@ -183,7 +192,11 @@ impl State {
 
     /// The panel left the screen. Another bot's panel may already have taken over.
     pub fn overview_hidden(&mut self, bot_id: &str) {
-        if self.overview.watching.as_deref() == Some(bot_id) {
+        let matches = matches!(
+            &self.overview.watching,
+            Some(super::Watching::Bot(id) | super::Watching::Session(id)) if id == bot_id
+        );
+        if matches {
             self.overview.watching = None;
             self.overview.send(Command::Watch(Vec::new()));
         }

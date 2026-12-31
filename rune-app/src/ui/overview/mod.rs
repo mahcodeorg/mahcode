@@ -101,6 +101,13 @@ pub struct Deleting {
     pub error: Option<String>,
 }
 
+/// What the open overview is watching: a bot's panel or a session's card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Watching {
+    Bot(String),
+    Session(String),
+}
+
 pub struct Overview {
     pub store: Store,
     commands: Option<Sender<Command>>,
@@ -127,8 +134,8 @@ pub struct Overview {
     pub checking_mail: HashSet<String>,
     /// What the last action of a bot said, and whether it failed.
     pub said: Option<(String, String, bool)>,
-    /// The bot the open panel is about.
-    watching: Option<String>,
+    /// The bot or session the open overview is about.
+    watching: Option<Watching>,
     /// Sessions whose MCP servers are to be discovered once the remembered list arrives.
     discover: HashSet<String>,
     /// Open Live compaction inspection dialog, created fresh on open and dropped on close.
@@ -244,7 +251,15 @@ impl Overview {
 
     /// The bot whose overview is open, when one is.
     pub fn watching_bot(&self) -> Option<String> {
-        self.watching.clone()
+        match &self.watching {
+            Some(Watching::Bot(id)) => Some(id.clone()),
+            _ => None,
+        }
+    }
+
+    /// What the open overview is watching, whether a bot or a session.
+    pub fn watching(&self) -> Option<&Watching> {
+        self.watching.as_ref()
     }
 
     pub fn open_in(&self, place: Place) -> bool {

@@ -160,8 +160,12 @@ impl State {
             self.refresh_compaction_live();
         }
         // The open overview may have missed changes: read it all again once.
-        if let Some(bot_id) = self.watching_bot() {
-            self.overview_shown(&bot_id);
+        match self.overview.watching().cloned() {
+            Some(crate::ui::overview::Watching::Bot(bot_id)) => self.overview_shown(&bot_id),
+            Some(crate::ui::overview::Watching::Session(session_id)) => {
+                self.session_overview_reconnected(&session_id);
+            }
+            None => {}
         }
         self.automations_changed();
         self.memories_changed();
