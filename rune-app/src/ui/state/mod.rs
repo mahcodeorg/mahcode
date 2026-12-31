@@ -478,6 +478,8 @@ pub struct State {
     pub(super) stale_question_edit: rune::TextEdit,
     pub overview: overview::Overview,
     pub telemetry: crate::ui::telemetry::Telemetry,
+    /// The overview card of a session that is not a bot's own chat.
+    pub session_card: crate::ui::session_card::SessionCard,
     pub preferences: preferences::Preferences,
     pub app_prefs: AppPrefs,
     pub app_settings: app_settings::AppSettingsState,
@@ -623,6 +625,7 @@ impl State {
             clock_now: 0.0,
             stale_question_edit: rune::TextEdit::default(),
             overview: overview::Overview::default(),
+            session_card: Default::default(),
             telemetry: Default::default(),
             preferences: preferences::Preferences::default(),
             app_prefs: AppPrefs::default(),

@@ -171,6 +171,8 @@ mod servers_probes;
 mod servers_transport;
 #[path = "../servers_ui.rs"]
 mod servers_ui;
+#[path = "../session_card.rs"]
+mod session_card;
 #[path = "../session_chat.rs"]
 mod session_chat;
 #[path = "../session_entry_points.rs"]

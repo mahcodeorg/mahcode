@@ -58,6 +58,7 @@ pub mod servers;
 #[cfg(test)]
 mod servers_tests;
 pub mod session_actions;
+pub mod session_card;
 pub mod settings;
 pub mod sidebar;
 pub mod socket;

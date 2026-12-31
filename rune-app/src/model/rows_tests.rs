@@ -23,6 +23,7 @@ fn call(id: &str, result: Option<&str>, is_error: bool) -> ToolCall {
         result: result.map(str::to_owned),
         is_error,
         duration_ms: None,
+        child_session_id: None,
     }
 }
 
@@ -327,6 +328,7 @@ fn tool_group_leaves_single_call_alone_and_splits_on_reply_or_edit() {
             result: Some("ok".into()),
             is_error: false,
             duration_ms: None,
+            child_session_id: None,
         },
         call("t2", Some("ok"), false),
     ];

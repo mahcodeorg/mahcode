@@ -22,6 +22,7 @@ pub mod process_log;
 mod prompts;
 mod send;
 pub mod servers;
+pub mod session_card;
 pub mod sidebar;
 mod state;
 pub mod telemetry;
@@ -364,16 +365,27 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
         };
         let overview_sheet = (s.active_page == ActivePage::Chat && s.overview.sheet.is_mounted())
-            .then(|| s.bot())
-            .flatten()
-            .and_then(|bot| {
+            .then(|| {
                 let max_h = kit::sheet::max_height(height, &theme) - kit::sheet::GRABBER_HEIGHT;
-                let panel = overview::panel(s, bot, &theme, place, reduced_motion, max_h);
+                let (label, panel) = match session_card::session_in_front(s) {
+                    Some(id) => (
+                        "Session overview",
+                        session_card::view(s, id, &theme, place, reduced_motion, max_h),
+                    ),
+                    None => (
+                        "Bot overview",
+                        overview::panel(s, s.bot()?, &theme, place, reduced_motion, max_h),
+                    ),
+                };
+                Some((label, panel))
+            })
+            .flatten()
+            .and_then(|(label, panel)| {
                 kit::sheet::view(
                     &s.overview.sheet,
                     &theme,
                     "overview-sheet",
-                    "Bot overview",
+                    label,
                     strip_h,
                     panel,
                     |s: &mut State| s.overview.sheet.close_now(),
@@ -446,22 +458,61 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .h_full()
                 .child(main),
         );
-        if s.active_page == ActivePage::Chat
-            && let Some(bot) = s.bot()
-            && s.overview.open_in(place)
-        {
-            let max_h = content_h - overview::HEADER - 2.0 * overview::MARGIN;
-            // The card floats over the centre, at the top right; it takes no width from the chat.
-            let card = overview::panel(s, bot, &theme, place, reduced_motion, max_h).pin(
-                None,
-                Some(overview::HEADER + overview::MARGIN),
-                Some(overview::MARGIN),
-                None,
-            );
-            centre = centre.child(match place {
-                overview::Place::Over => over_chat(card),
-                _ => card,
-            });
+        if s.active_page == ActivePage::Chat {
+            let session = session_card::session_in_front(s);
+            let bot = s.bot().filter(|_| session.is_none());
+            let target = session.or(bot.map(|b| b.session_id.as_str()));
+            if s.overview.open_in(place) {
+                let max_h = content_h - 2.0 * overview::MARGIN;
+                // The card floats over the centre, at the top right; it takes no width from the
+                // chat.
+                let card = match (session, bot) {
+                    (Some(id), _) => Some(session_card::view(
+                        s,
+                        id,
+                        &theme,
+                        place,
+                        reduced_motion,
+                        max_h,
+                    )),
+                    (None, Some(bot)) => Some(overview::panel(
+                        s,
+                        bot,
+                        &theme,
+                        place,
+                        reduced_motion,
+                        max_h,
+                    )),
+                    (None, None) => None,
+                };
+                if let Some(card) = card {
+                    let card = card.pin(None, Some(overview::MARGIN), Some(overview::MARGIN), None);
+                    centre = centre.child(match place {
+                        overview::Place::Over => over_chat(card),
+                        _ => card,
+                    });
+                }
+            }
+            if let Some(target) = target {
+                // The popover stands over the opener, so it is drawn before nothing else.
+                centre = centre.children(session_card::opener(
+                    s,
+                    &theme,
+                    place,
+                    bot,
+                    target,
+                    reduced_motion,
+                ));
+                // The telemetry popover hangs where the web's anchor is.
+                if tabs::shows_strip(s, narrow) {
+                    centre = centre.child(el().key("telemetry-chip").size(0.0, 0.0).pin(
+                        None,
+                        Some(12.0),
+                        Some(24.0),
+                        None,
+                    ));
+                }
+            }
         }
         let (title, subtitle) = window_title(s);
         let wide_top = safe_top;
@@ -559,6 +610,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(body)
         .children(status_bar::view(s, &theme, width))
         .children(overview::dialogs(s, &theme, width, height, reduced_motion))
+        .children(session_card::dialog(s, &theme, narrow, reduced_motion))
         .children(preferences::view(s, &theme, width, height))
         .children(preferences::overlays(s, &theme, width, height))
         .children(automations::overlays(s, &theme, width, height, narrow))
@@ -620,7 +672,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut chat_width = (width - theme.insets.left - theme.insets.right).max(0.0);
     if !narrow {
         chat_width -= rail_w + app_settings::panels::sidebar_inset(&s.app_prefs, true, sidebar_w);
-        if s.bot().is_some() && s.active_page == ActivePage::Chat {
+        if session_card::session_in_front(s).is_some() {
+            chat_width -= session_card::inset(s, place);
+        } else if s.bot().is_some() && s.active_page == ActivePage::Chat {
             chat_width -= s.overview.inset(place);
         }
     }

@@ -5,13 +5,10 @@ use std::rc::Rc;
 
 use rune::{El, MaintainVisibleContentPosition, ScrollSpec, Tx, col, row, text};
 
-use super::kit::{self, Tone, avatar, icons, radius, size, space};
+use super::kit::{self, Tone, size, space};
 use super::{
-    State, Theme, composer, frame, models, overview, prompts, sidebar, telemetry, time, transcript,
-    waiting_banner,
+    State, Theme, composer, frame, models, overview, prompts, time, transcript, waiting_banner,
 };
-use crate::model::overview::quota::{self, Level as QuotaLevel};
-use crate::model::sidebar::model_info::format_tokens;
 use crate::model::types::Bot;
 
 /// The widest the reading column gets.
@@ -30,238 +27,6 @@ pub fn column(narrow: bool) -> El {
         .w_full()
         .max_w(COLUMN)
         .px(if narrow { space::M } else { space::XL })
-}
-
-/// Opens and closes the bot overview (the web app's `SessionOverview` button, in the chat's own
-/// header: the window's header bar leaves its right side for the review panel).
-pub(super) fn panel_toggle(s: &State, theme: &Theme, place: overview::Place, busy: bool) -> El {
-    let shown = s.overview.open_in(place);
-    let label = if shown {
-        "Hide bot overview"
-    } else {
-        "Show bot overview"
-    };
-    let button = kit::icon_button(
-        theme,
-        "overview-toggle",
-        &icons::LAYOUT_LIST,
-        label,
-        move |s: &mut State| {
-            let open = !s.overview.open_in(place);
-            s.set_overview_open(place, open);
-        },
-    );
-    let button = if shown && place == overview::Place::Beside {
-        button.fill(theme.raised)
-    } else {
-        button
-    };
-    if busy {
-        button.child(frame::chat_bar::busy_dot(theme).pin(Some(13.0), Some(4.0), None, None))
-    } else {
-        button
-    }
-}
-
-/// Compact label-over-value cell for the desktop header stats micro-grid.
-fn stat_cell(theme: &Theme, key: &str, label: &str, value: String, color: rune::Color) -> El {
-    col()
-        .key(key)
-        .shrink_by(0.0)
-        .items_end()
-        .gap(1.0)
-        .child(
-            text(label.to_owned())
-                .font(theme.text(size::MICRO, 600.0))
-                .color(theme.faint),
-        )
-        .child(
-            text(value)
-                .font(theme.text(size::SMALL, 600.0))
-                .font_features([(*b"tnum", 1)])
-                .color(color),
-        )
-}
-
-/// Compact inline context/quota stats shown in the desktop chat header when the overview panel is
-/// not docked beside the chat.
-fn header_stats(s: &State, bot: &Bot, theme: &Theme) -> Option<El> {
-    let data = telemetry::data(s, &bot.session_id);
-    let ctx = data
-        .view
-        .percent()
-        .map(|p| {
-            (
-                format!("{p}%"),
-                telemetry::level_color(theme, data.view.level, theme.muted),
-            )
-        })
-        .or_else(|| {
-            data.view
-                .used
-                .map(|used| (format_tokens(used), theme.muted))
-        });
-
-    let quota = bot.selected_model.as_deref().and_then(|model| {
-        let want = overview::quota_want_for_model(model, false)?;
-        let figures = s.overview.store.quota(&want).data?;
-        if !figures.available {
-            return None;
-        }
-        let now = chrono::Utc::now();
-        let row = figures
-            .groups
-            .iter()
-            .flat_map(|g| &g.buckets)
-            .map(|b| quota::row(b, now))
-            .max_by(|a, b| a.fraction.total_cmp(&b.fraction))?;
-        let pct = (row.fraction * 100.0).round() as u32;
-        let color = match row.level {
-            QuotaLevel::Good => theme.muted,
-            QuotaLevel::Warn => theme.shades(Tone::Warn).ink,
-            QuotaLevel::Low => theme.danger,
-        };
-        Some((format!("{pct}%"), color))
-    });
-
-    if ctx.is_none() && quota.is_none() {
-        return None;
-    }
-
-    let mut label_parts = Vec::new();
-    let mut grid = row().shrink_by(0.0).gap(space::M).center_y();
-    if let Some((val, color)) = ctx {
-        label_parts.push(format!("Context {val}"));
-        grid = grid.child(stat_cell(theme, "header-stat-ctx", "CTX", val, color));
-    }
-    if let Some((val, color)) = quota {
-        label_parts.push(format!("Quota {val} used"));
-        grid = grid.child(stat_cell(theme, "header-stat-quota", "QUOTA", val, color));
-    }
-
-    let mut button = kit::focusable(grid, theme)
-        .key("chat-header-stats")
-        .h(38.0)
-        .px(space::S)
-        .radius(radius::S)
-        .role("button")
-        .label(format!("Session telemetry: {}", label_parts.join(", ")))
-        .help("Session telemetry")
-        .hover_fill(theme.raised)
-        .on_press(|s: &mut State| s.toggle_telemetry());
-    if s.telemetry.is_open() {
-        button = button.fill(theme.raised);
-    }
-    Some(button)
-}
-
-/// A wide window's chat bar; a phone has its own bar, with the menu button.
-fn header(s: &State, bot: &Bot, theme: &Theme, narrow: bool, place: overview::Place) -> El {
-    if narrow {
-        return frame::chat_bar::bot(s, bot, theme, place);
-    }
-    let subtitle = if bot.running() {
-        "Working".to_owned()
-    } else {
-        bot.description
-            .lines()
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_owned()
-    };
-    let mut names = col().grow(1.0).min_w(0.0).child(
-        text(bot.name.clone())
-            .font(theme.text(size::BODY, 600.0))
-            .color(theme.fg)
-            .truncate(),
-    );
-    if !subtitle.is_empty() {
-        let color = if bot.running() {
-            theme.working
-        } else {
-            theme.faint
-        };
-        names = names.child(
-            text(subtitle)
-                .font(theme.text(size::SMALL, 400.0))
-                .color(color)
-                .truncate(),
-        );
-    }
-    let av = avatar::view(sidebar::face(bot), 32.0, theme);
-    let av = if bot.compacting || bot.summarizing {
-        avatar::ring(
-            theme,
-            avatar::Ring::Compacting,
-            "chat-avatar-ring",
-            (32.0_f32 * 0.28).round(),
-            av,
-        )
-    } else {
-        av
-    };
-    let av = row().key("chat-header-avatar").shrink_by(0.0).child(av);
-    let inset = s.overview.inset(place);
-    let toggle = panel_toggle(
-        s,
-        theme,
-        place,
-        bot.running() || bot.compacting || bot.summarizing,
-    );
-    let bar = row()
-        .w_full()
-        .h(56.0)
-        .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.hairline);
-    if inset > 0.0 {
-        // Overview is docked beside the chat: keep the title column aligned with `chat-under`
-        // (same `inset` on the right) and place the overview toggle above the docked card.
-        let line = row()
-            .w_full()
-            .gap(space::M)
-            .center_y()
-            .child(av)
-            .child(names);
-        bar.child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .justify_center()
-                .child(column(false).child(line)),
-        )
-        .child(
-            row()
-                .w(inset)
-                .h(56.0)
-                .shrink_by(0.0)
-                .pr(space::M)
-                .justify_end()
-                .center_y()
-                .child(toggle),
-        )
-    } else {
-        // No docked overview beside the chat: show compact stats next to the toggle inside the
-        // same reading column so the avatar stays flush with the transcript left edge and the
-        // controls never overlap the bot name at narrower desktop widths.
-        let stats = header_stats(s, bot, theme);
-        let mut line = row()
-            .w_full()
-            .gap(space::M)
-            .center_y()
-            .child(av)
-            .child(names);
-        if let Some(stats) = stats {
-            line = line.child(stats).child(
-                rune::el()
-                    .size(1.0, 22.0)
-                    .shrink_by(0.0)
-                    .fill(theme.hairline),
-            );
-        }
-        bar.justify_center()
-            .child(column(false).child(line.child(toggle)))
-    }
 }
 
 /// A quiet summary line for a model switch (`MigrationBanner.tsx`).
@@ -499,10 +264,13 @@ pub fn view(
             .min_h(0.0)
             .fill(rune::Color::TRANSPARENT),
     )
-    .child(swipe_zone(
-        narrow,
-        header(s, bot, theme, narrow, place).key("chat-head"),
-    ))
+    // A wide window has its tabs and no bar of its own, as in the web.
+    .children(narrow.then(|| {
+        swipe_zone(
+            true,
+            frame::chat_bar::bot(s, bot, theme, place).key("chat-head"),
+        )
+    }))
     .child(under)
 }
 

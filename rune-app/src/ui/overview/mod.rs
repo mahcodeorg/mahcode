@@ -15,7 +15,7 @@ pub mod context_view;
 mod dialogs;
 pub(crate) mod lists;
 mod panel;
-mod processes;
+pub(crate) mod processes;
 mod sections;
 pub mod session_view;
 
@@ -41,8 +41,6 @@ pub const WIDTH: f32 = 340.0;
 pub const MARGIN: f32 = 16.0;
 /// Room the chat leaves on its right for the floating card.
 pub const INSET: f32 = WIDTH + 2.0 * MARGIN;
-/// Height of the chat's header, above the floating card.
-pub const HEADER: f32 = 56.0;
 /// The card floats beside the chat when the column holds the 768 px transcript, the card's 264 px
 /// and three 16 px gaps (`overviewMode` in `session/overviewModel.ts`); in less room it lies
 /// over the chat, and the web app's button opens it as a popover.
@@ -166,7 +164,7 @@ impl Default for Overview {
             beside_open: true,
             over_open: false,
             sheet: crate::ui::kit::sheet::SheetState::new(0x7368_6565_7431_u64),
-            folded: HashSet::from(["processes"]),
+            folded: HashSet::from(["processes", "session-mcp"]),
             mcp_all: false,
             processes_all: false,
             mcp_open: None,

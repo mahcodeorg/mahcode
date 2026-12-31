@@ -205,18 +205,11 @@ fn traffic_lights_overlap_no_control_in_wide_or_narrow() {
                 "{name}: rail room {rail_room:?} must clear the lights {lights_bottom}"
             );
             let sidebar_header = h.rect("server-bar-wrap");
-            let chat_header = h.rect("chat-head");
             assert!(
                 sidebar_header[1] >= room[3] - 0.5,
                 "{name}: sidebar header y={} must start below the room {}",
                 sidebar_header[1],
                 room[3]
-            );
-            assert!(
-                (sidebar_header[1] - chat_header[1]).abs() < 0.5,
-                "{name}: sidebar header y={} and chat header y={} must align",
-                sidebar_header[1],
-                chat_header[1]
             );
         } else if !select_bot {
             let header = h.rect("server-bar-wrap");
@@ -284,9 +277,9 @@ fn full_screen_hides_the_strip_when_inset_is_zero() {
     );
     assert!(h.rt.presented("sidebar-titlebar").is_none());
     assert!(
-        (h.rect("chat-head")[1] - bar[3]).abs() < 0.5,
-        "chat header should sit right under the header bar, got {:?}",
-        h.rect("chat-head")
+        (h.rect("chat-body")[1] - bar[3]).abs() < 0.5,
+        "the chat should sit right under the tabs, got {:?}",
+        h.rect("chat-body")
     );
 
     // Exiting full screen restores the strip.
@@ -295,7 +288,7 @@ fn full_screen_hides_the_strip_when_inset_is_zero() {
     assert!(h.rt.presented("tab-strip").is_some());
     assert!(h.rect("tab-strip")[3] >= 40.0);
     assert!(h.rect("server-bar-wrap")[1] >= h.rect("sidebar-titlebar")[3] - 0.5);
-    assert!(h.rect("chat-head")[1] > 0.0);
+    assert!(h.rect("chat-body")[1] > 0.0);
 }
 
 #[test]

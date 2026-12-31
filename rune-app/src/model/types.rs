@@ -92,6 +92,8 @@ pub struct ToolCall {
     #[serde(deserialize_with = "nullable")]
     pub is_error: bool,
     pub duration_ms: Option<u64>,
+    /// The session a subagent call ran in, once the daemon linked it.
+    pub child_session_id: Option<String>,
 }
 
 /// Tokens of a model turn, as stored with a message and sent with `step_progress`.

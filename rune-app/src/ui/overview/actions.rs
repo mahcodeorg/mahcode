@@ -117,6 +117,45 @@ impl State {
         self.overview.send(Command::Watch(watch));
     }
 
+    /// A session's card came into view: the same reads and watch as a bot's panel.
+    pub fn session_overview_shown(&mut self, session_id: &str) {
+        let quota = self
+            .session_model(session_id)
+            .and_then(|m| quota_want_for_model(&m, false));
+        let mut wants = vec![
+            Want::Models,
+            Want::Mcp {
+                session: session_id.to_owned(),
+                mode: McpMode::Cached,
+            },
+        ];
+        if self.overview.store.sessions().data.is_none() {
+            wants.push(Want::Sessions);
+        }
+        wants.extend(quota);
+        let watch = self.watch_list(&wants);
+        self.overview.discover.insert(session_id.to_owned());
+        self.overview.watching = Some(session_id.to_owned());
+        for want in wants {
+            self.request(want);
+        }
+        self.overview.send(Command::Watch(watch));
+    }
+
+    /// The card's Refresh.
+    pub fn session_overview_refresh(&mut self, session_id: &str) {
+        let quota = self
+            .session_model(session_id)
+            .and_then(|m| quota_want_for_model(&m, true));
+        self.request(Want::Mcp {
+            session: session_id.to_owned(),
+            mode: McpMode::Refresh,
+        });
+        if let Some(quota) = quota {
+            self.request(quota);
+        }
+    }
+
     /// Keeps the watched quota meter in sync when a bot's selected model changes or rolls back.
     pub(in crate::ui) fn quota_model_changed(
         &mut self,

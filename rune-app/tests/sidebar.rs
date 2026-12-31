@@ -231,15 +231,15 @@ fn clicks_open_bots_sessions_and_worktrees() {
     h.click("sess-a");
     assert_eq!(h.rt.state.selected_bot_id(), None);
     assert_eq!(h.rt.state.chat_id().as_deref(), Some("a"));
-    assert!(h.shows("session-head"));
+    assert!(h.shows("overview-toggle"), "its card is one press away");
     assert!(!h.shows("bot-chat"));
-    assert!(!h.shows("session-delete"), "not a managed session");
+    assert!(!h.shows("session-head"), "no bar beside the tabs");
     assert_eq!(h.serve(), ["a"]);
 
     // A worktree opens its session; a private one is never asked for.
     h.click("wt-w2");
     assert_eq!(h.rt.state.managed_session_id(), Some("secret"));
-    assert!(h.shows("session-head"));
+    assert!(h.shows("overview-toggle"), "its card is one press away");
     assert!(h.serve().is_empty());
     assert_eq!(h.rt.state.own_session_id(), None);
 }
