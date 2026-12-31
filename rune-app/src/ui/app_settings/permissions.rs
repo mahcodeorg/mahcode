@@ -49,6 +49,6 @@ pub fn view(_s: &State, theme: &Theme, phone: bool) -> El {
             theme,
             "app-settings-permissions-notice",
             Tone::Neutral,
-            "The mode is chosen per session from the composer. The daemon stores a global default, but it cannot be changed from the app yet.",
+            "The mode is chosen per session in Bot Settings → General, or from the overview card of a session that is not a bot. The daemon stores a global default, but it cannot be changed from the app yet.",
         ))
 }

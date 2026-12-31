@@ -39,12 +39,12 @@ fn below_activity(h: &Harness) -> f32 {
     bottom(h, CHAT) - bottom(h, "activity-line")
 }
 
-/// When idle the tail is only a small breathing margin, not a reserved activity slot.
+/// When idle the tail is a 20 px breathing margin, not a reserved activity slot.
 fn assert_tight_idle_tail(h: &Harness, title: &str) {
     let tail = tail_height(h);
     assert!(
-        tail <= 16.0,
-        "{title}: idle tail is {tail} px, want a tight margin"
+        (18.0..=22.0).contains(&tail),
+        "{title}: idle tail is {tail} px, want 20 px"
     );
     let gap = bottom(h, CHAT) - bottom(h, "tail");
     assert!(
@@ -53,11 +53,12 @@ fn assert_tight_idle_tail(h: &Harness, title: &str) {
     );
 }
 
-/// When "Working" is shown it has comfortable room above the line and clear space below it.
+/// When "Working" is shown it has comfortable room above (16 px, 10 px on phone button) and below
+/// (20 px) the line.
 fn assert_balanced_activity(h: &Harness, title: &str) {
     let below = below_activity(h);
     assert!(
-        below >= 12.0,
+        below >= 18.0,
         "{title}: activity line hugs the composer, only {below} px below it"
     );
     let (tail, _) = h.rect("tail").expect("tail");
@@ -67,16 +68,16 @@ fn assert_balanced_activity(h: &Harness, title: &str) {
         (tail_bottom - bottom(h, CHAT)).abs() <= 0.5,
         "{title}: tail stops short of the chat edge"
     );
-    // Above: the line sits just under the last row, inside the tail's top padding.
+    // Above: 16 px on desktop, 10 px when a 32 px phone button.
     let above = line[1] - tail[1];
     assert!(
-        (4.0..=12.0).contains(&above),
+        (9.5..=16.5).contains(&above),
         "{title}: activity line is pushed {above} px below the last row"
     );
-    // Below: it stays clear of the composer by the bottom padding.
+    // Below: 20 px clear of the composer.
     let gap_below = tail_bottom - (line[1] + line[3]);
     assert!(
-        (12.0..=16.0).contains(&gap_below),
+        (18.0..=22.0).contains(&gap_below),
         "{title}: {gap_below} px between the activity line and the chat edge"
     );
 }
@@ -386,7 +387,7 @@ fn idle_tail_is_tight_and_the_activity_line_is_balanced() {
         let mut h = Harness::new(&format!("balanced_{at}"), size, 40);
         assert_tight_idle_tail(&h, at);
         let idle = tail_height(&h);
-        assert!(idle <= 16.0, "{at}: idle tail {idle}");
+        assert!((18.0..=22.0).contains(&idle), "{at}: idle tail {idle}");
         h.live(status("running"));
         h.rt.frame(0.0);
         h.wait(0.3);

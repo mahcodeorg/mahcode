@@ -5,7 +5,6 @@ use rune::{El, col, row};
 use super::kit::{self, icons, space};
 use super::{
     State, Theme, branch_picker, chat, composer_attach, composer_attachments, composer_menu,
-    permission_picker,
 };
 use crate::model::model_label;
 use crate::model::overview::types::Session;
@@ -19,7 +18,6 @@ pub struct Target<'a> {
     pub session_id: &'a str,
     pub selected_model: Option<&'a str>,
     pub private: bool,
-    pub personal: bool,
     pub compacting: bool,
     pub summarizing: bool,
 }
@@ -30,7 +28,6 @@ impl<'a> Target<'a> {
             session_id: &bot.session_id,
             selected_model: bot.selected_model.as_deref(),
             private: bot.private,
-            personal: bot.personal(),
             compacting: bot.compacting,
             summarizing: bot.summarizing,
         }
@@ -41,7 +38,6 @@ impl<'a> Target<'a> {
             session_id,
             selected_model: session.and_then(|x| x.selected_model.as_deref()),
             private: session.is_some_and(|x| x.private),
-            personal: false,
             compacting: session.is_some_and(|x| x.compacting),
             summarizing: session.is_some_and(|x| x.summarizing),
         }
@@ -163,20 +159,6 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
         composer_attach::button(s, theme, !target.private && !locked),
         kit::model_label(theme, target.selected_model, &name, effort, choose).shrink(),
     ];
-    if !target.personal
-        && !target.private
-        && let Some(info) = s.session_permissions.get(target.session_id)
-        && !info.permission_modes.is_empty()
-    {
-        let disabled = s.permission_picker_disabled(target.session_id);
-        leading.push(permission_picker::button(
-            theme,
-            info.permission_mode,
-            info.effective(),
-            disabled,
-            State::open_permission_picker,
-        ));
-    }
     if s.git_of(target.session_id).is_some() {
         if compact_toolbar(s) {
             leading.push(more_button(theme, target.session_id).disabled(locked));

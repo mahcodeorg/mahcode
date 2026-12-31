@@ -9,6 +9,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mahcode_app::loader;
+use mahcode_app::model::overview::api::{Data, Want};
+use mahcode_app::model::overview::types::Session;
+use mahcode_app::model::settings::SettingsPage;
 use mahcode_app::model::sidebar::types::{Project, Workspace, WorkspaceKind};
 use mahcode_app::model::source::Source;
 use mahcode_app::model::types::{Bot, Model};
@@ -285,6 +288,49 @@ impl Harness {
         let mut h = Self { rt, rep_rx };
         h.wait_until(|s| s.session_permissions.contains_key("sess-1"));
         h
+    }
+
+    pub(super) fn open_general(&mut self) {
+        self.rt
+            .update(|s, _| s.open_preferences("bot-1", SettingsPage::General));
+        self.rt.frame(1.0 / 60.0);
+    }
+
+    /// Puts a non-bot session in the sessions list and opens its overview card.
+    pub(super) fn open_session(&mut self, id: &str) {
+        self.open_session_with(id, false);
+    }
+
+    pub(super) fn open_session_with(&mut self, id: &str, private: bool) {
+        self.rt.update(|s, _| {
+            let session = Session {
+                id: id.into(),
+                private,
+                ..Default::default()
+            };
+            s.overview
+                .store
+                .apply(&Want::Sessions, Ok(Data::Sessions(vec![session])));
+            s.open_managed(id);
+        });
+        self.rt.frame(1.0 / 60.0);
+        if !private {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !self.rt.state.session_permissions.contains_key(id) {
+                if Instant::now() >= deadline {
+                    panic!(
+                        "timed out opening {id}; chat={:?} ses={:?}",
+                        self.rt.state.chat_id(),
+                        self.rt.state.session_permissions.keys().collect::<Vec<_>>()
+                    );
+                }
+                if let Ok(rep) = self.rep_rx.recv_timeout(Duration::from_millis(25)) {
+                    self.rt.update(|s, _| s.apply(rep));
+                    self.rt.frame(1.0 / 60.0);
+                }
+            }
+            self.rt.frame(1.0 / 60.0);
+        }
     }
 
     pub(super) fn drain_replies(&mut self) {

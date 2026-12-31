@@ -37,7 +37,8 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [x] **12. Slash commands** (`/model`, `/new`, `/rename`, `/delete`, `/compact`, `/watchdog`, `/refresh-models`). Left out (no target yet, matching web/app): `/sessions` (item 27), `/clear` (no local-clear transcript action), `/help` (no HelpSheet), `/exit` (no server-list screen); skills are in the `@` menu as in the web. Web: `lib/commands.ts`, `SlashMenu.tsx`, `useSlashCommands.ts`.
 - [x] **13. @ mentions** of skills, agents, files, and folders. Web: `lib/mentions.ts`, `MentionMenu.tsx`, `useMentionMenu.ts`.
 - [x] **14. Earlier messages with the arrow keys** in the message box. Web: `promptHistory.ts`.
-- [x] **15. Permission mode** of a session in the message box. Web: `PermissionModePicker.tsx`.
+- [x] **15. Permission mode** of a session. Web: `PermissionModePicker.tsx`.
+  Moved out of the composer: in the Rune app the mode is chosen in Bot Settings → General (and, for sessions that are not a bot's chat, from the session overview card).
 - [x] **16. Settings:** Telegram, Speech recognition, Devices & relay, Server.
 - [x] **17. Status bar** with its settings, usage strip and popover with history. Web: `layout/ShellStatusBar.tsx`, `shell/*`, `usage/*`.
 
