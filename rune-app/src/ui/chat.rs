@@ -18,9 +18,9 @@ pub const COLUMN: f32 = 780.0;
 const FOLLOW_ZONE: f32 = 16.0;
 /// How close to the oldest loaded row the view gets before the next page is asked for.
 const PREFETCH_ROWS: usize = 8;
-/// The room under the last row. It is always there, and the activity line is drawn inside it, so
-/// nothing moves when "Working" comes or goes.
-pub(super) const TAIL: f32 = 46.0;
+/// The breathing room under the last row when nothing is running. When the activity line is shown
+/// the tail grows to hold it, with its own padding above and below (`activity::view`).
+pub(super) const IDLE_TAIL: f32 = 14.0;
 
 /// The centred reading column shared by the transcript and the composer.
 pub fn column(narrow: bool) -> El {
@@ -502,7 +502,13 @@ fn transcript_list(
             content
                 .child(rows)
                 // Keyed: the "Beginning of the chat" line before it comes and goes.
-                .child(col().key(tail_key).w_full().min_h(TAIL).children(activity)),
+                .child(
+                    col()
+                        .key(tail_key)
+                        .w_full()
+                        .min_h(IDLE_TAIL)
+                        .children(activity),
+                ),
         );
     let scrolled = theme.kit.scroll_bar(viewport);
     let mut wrap = col()
