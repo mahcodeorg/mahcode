@@ -478,3 +478,5 @@ fn medium_popover_refresh_is_not_covered_by_the_opener() {
 mod reconnect;
 #[path = "session_card/subagents.rs"]
 mod subagents;
+#[path = "session_card/overlays.rs"]
+mod overlays;
