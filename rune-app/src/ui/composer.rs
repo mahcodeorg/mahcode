@@ -108,9 +108,11 @@ pub fn view(s: &State, target: Target<'_>, theme: &Theme, narrow: bool) -> El {
     let empty = s.draft.text.trim().is_empty() && !has_attachments;
     let uploading = s.has_pending_send(target.session_id);
     let preparing = s.has_preparing_attachments(target.session_id);
-    let locked = s.handoff_locked(target.session_id);
+    let locked = s.session_locked(target.session_id);
     // The web's order (`SessionPane.tsx`): the hand off's lock before the lost connection.
-    let placeholder = if locked {
+    let placeholder = if s.combine.job(target.session_id).is_some() {
+        "This session is locked while combining completes."
+    } else if locked {
         "Handing off\u{2026} chat is locked until it finishes"
     } else if s.lost {
         "Waiting for connection…"

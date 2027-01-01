@@ -78,6 +78,10 @@ impl State {
         self.actions = Some(tx);
     }
 
+    pub fn session_locked(&self, session_id: &str) -> bool {
+        self.handoff_locked(session_id) || self.combine.job(session_id).is_some()
+    }
+
     /// The chat takes nothing while it is handed off, or while a failure is on screen.
     pub fn handoff_locked(&self, session_id: &str) -> bool {
         self.handoff.active.contains_key(session_id)

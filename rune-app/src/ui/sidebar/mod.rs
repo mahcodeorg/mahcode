@@ -391,6 +391,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
                         .grow(1.0)
                         .min_w(0.0),
                 )
+                .children(super::combine::toolbar(s, theme))
                 .child(
                     kit::focusable(row(), theme)
                         .key("bulk-delete-toolbar-btn")
@@ -534,6 +535,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
 
     let pane = pane
         .child(col().w_full().min_w(0.0).grow(1.0).min_h(0.0).child(body))
+        .children(super::combine::banner(s, theme))
         .child(super::frame::footer::view(s, theme, narrow));
     if narrow {
         pane.w_full()

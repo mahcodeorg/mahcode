@@ -260,6 +260,21 @@ pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
         },
     ));
 
+    if bulk {
+        entries.push(
+            MenuEntry::item(
+                "sess-menu-item-combine",
+                "Combine sessions…",
+                None,
+                |st: &mut State, tx: &mut Tx| {
+                    st.leave_session_menu_for_dialog(tx);
+                    st.open_combine_dialog();
+                },
+            )
+            .disabled(s.combine_eligibility().is_err()),
+        );
+    }
+
     let sid = session.id.clone();
     let delete_label = if bulk {
         format!("Delete {selected_count} sessions")

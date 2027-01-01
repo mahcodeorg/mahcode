@@ -201,6 +201,7 @@ impl State {
     pub fn overlay_open(&self) -> bool {
         self.app_settings.open
             || self.picker.open
+            || self.combine.dialog.is_some()
             || self.handoff.dialog.is_some()
             || self.branches.open.is_some()
             || self.permission_picker.open

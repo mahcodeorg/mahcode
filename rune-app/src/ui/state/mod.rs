@@ -62,6 +62,10 @@ pub use page::ActivePage;
 /// Something to read or keep, off the UI thread.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
+    Combine {
+        ticket: u64,
+        query: crate::model::combine::Query,
+    },
     Bots,
     Health,
     UtilityModels,
@@ -270,6 +274,11 @@ pub enum Request {
 /// What came back.
 #[derive(Debug)]
 pub enum Reply {
+    Combine {
+        ticket: u64,
+        query: crate::model::combine::Query,
+        result: Result<crate::model::combine::Answer, String>,
+    },
     Bots(Result<Vec<Bot>, String>),
     BotsFetched(std::time::Instant, Result<Vec<Bot>, String>),
     ModelsRefreshed(Result<Vec<Model>, String>),
@@ -563,6 +572,7 @@ pub struct State {
     pub session_card: crate::ui::session_card::SessionCard,
     pub preferences: preferences::Preferences,
     pub app_prefs: AppPrefs,
+    pub combine: super::combine::CombineUi,
     pub handoff: super::handoff::HandoffUi,
     pub branches: super::branch_picker::BranchUi,
     /// Where the long-running actions go; none without a daemon.
@@ -782,6 +792,7 @@ impl State {
             telemetry: Default::default(),
             preferences: preferences::Preferences::default(),
             app_prefs: AppPrefs::default(),
+            combine: Default::default(),
             handoff: Default::default(),
             branches: Default::default(),
             actions: None,

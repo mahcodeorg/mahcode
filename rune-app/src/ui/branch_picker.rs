@@ -83,7 +83,7 @@ impl State {
     pub(super) fn branch_disabled(&self, session_id: &str) -> bool {
         !self.online
             || self.lost
-            || self.handoff_locked(session_id)
+            || self.session_locked(session_id)
             || self
                 .bots
                 .iter()

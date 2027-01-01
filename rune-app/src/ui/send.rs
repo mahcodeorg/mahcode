@@ -18,7 +18,7 @@ impl State {
         if (text.is_empty() && !has_attachments)
             || self.session_private(&session_id)
             || self.input_blocked(&session_id)
-            || self.handoff_locked(&session_id)
+            || self.session_locked(&session_id)
             || self.checking(&session_id)
             || self.submitting(&session_id)
             || self.has_preparing_attachments(&session_id)
@@ -86,7 +86,7 @@ impl State {
             // The send before this one is not through yet: the text stays.
             if self.checking(&session_id)
                 || self.submitting(&session_id)
-                || self.handoff_locked(&session_id)
+                || self.session_locked(&session_id)
             {
                 return;
             }
@@ -304,7 +304,7 @@ impl State {
         let Some(session_id) = self.chat_id() else {
             return;
         };
-        if self.input_blocked(&session_id) || self.handoff_locked(&session_id) {
+        if self.input_blocked(&session_id) || self.session_locked(&session_id) {
             return;
         }
         let (Some(link), true) = (&self.link, self.online) else {
@@ -324,6 +324,7 @@ impl State {
             || !self.focused
             || !self.transcript_visible(false)
             || self.onboarding.open
+            || self.combine.dialog.is_some()
         {
             return;
         }

@@ -82,7 +82,7 @@ impl State {
         let role = self.session_role(&id);
         if self.session_private(&id) || role == Some(Role::Child) {
             FileIntake::NoBox
-        } else if role.is_none() || self.lost || self.handoff_locked(&id) {
+        } else if role.is_none() || self.lost || self.session_locked(&id) {
             FileIntake::Locked
         } else {
             FileIntake::Open
