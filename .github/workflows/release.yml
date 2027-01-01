@@ -3,7 +3,7 @@
 #
 #   Run workflow, "test" (default)  everything except publishing; files are kept
 #                                   as workflow artifacts for a few days
-#   Run workflow, patch/minor/major from main: bumps the version, and pushes the
+#   Run workflow, current/patch/minor/major from main: sets the version, and pushes the
 #                                   commit and tag only after all checks passed
 #   push of a v* tag                releases that tag (scripts/release.sh)
 name: release
@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: '"test" publishes nothing; the others bump the version and release'
+        description: '"test" publishes nothing; "current" releases the version in VERSION; the others raise it first'
         type: choice
-        options: [test, patch, minor, major]
+        options: [test, current, patch, minor, major]
         default: test
 
 permissions:
