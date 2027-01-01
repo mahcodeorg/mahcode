@@ -456,11 +456,11 @@ impl State {
         self.drive_pending_send(session_id, None);
     }
 
-    pub(super) fn stop_locked_upload(&mut self, session_id: &str) {
+    pub(in crate::ui) fn stop_locked_upload(&mut self, session_id: &str) {
         let Some(pending) = self.pending_send.remove(session_id) else {
             return;
         };
-        use super::send::LOCKED_SEND;
+        use crate::ui::send::LOCKED_SEND;
         let entry = self.attachments.entry(session_id.to_owned()).or_default();
         if !entry.errors.iter().any(|error| error == LOCKED_SEND) {
             entry.errors.push(LOCKED_SEND.into());
