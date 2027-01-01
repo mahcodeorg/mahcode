@@ -263,6 +263,7 @@ impl State {
         self.diff_ui.clear();
         self.rail.reset();
         self.pictures.reset();
+        self.downloads = Default::default();
         self.viewer = None;
         self.process_log = None;
         self.child_stack.clear();

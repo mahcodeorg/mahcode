@@ -12,7 +12,7 @@ use std::sync::mpsc::Sender;
 
 use rune::{El, Image, ImageCache, ImageLimits, SurfaceFit, Tx, col, el, row, text};
 
-use crate::model::attachments::{AttachmentRef, SentFileRef};
+use crate::model::attachments::AttachmentRef;
 use crate::model::pictures::{
     self, Command, LoadedPicture, MAX_CACHE_BYTES, MAX_FILE_BYTES, MAX_IMAGE_PIXELS,
     MAX_PREVIEW_SIDE, PictureKey, PictureMessage, PictureSize, preview_size,
@@ -413,18 +413,6 @@ fn attach_opener(
         })
 }
 
-fn middle_truncate(name: &str) -> (String, String) {
-    let chars: Vec<char> = name.chars().collect();
-    if chars.len() <= 14 {
-        return (name.to_owned(), String::new());
-    }
-    let split = chars.len() - 9;
-    (
-        chars[..split].iter().collect(),
-        chars[split..].iter().collect(),
-    )
-}
-
 /// The thin line around a picture. It lies on top: a border on the picture itself is drawn white.
 fn edge(color: rune::Color) -> El {
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -503,45 +491,6 @@ fn failed_thumb(theme: &Theme, element_key: String, retry_key: PictureKey, name:
             text("Retry")
                 .font(theme.text(size::SMALL - 2.0, 500.0))
                 .color(theme.danger),
-        )
-}
-
-/// File chip for a non-image file in a sent message (`FileChips.tsx`).
-pub fn file_chip(theme: &Theme, file: &SentFileRef) -> El {
-    let (head, tail) = middle_truncate(&file.name);
-    let mut name_row = row().w_full().min_w(0.0).child(
-        text(head)
-            .font(theme.text(size::SMALL, 500.0))
-            .color(theme.fg)
-            .truncate()
-            .shrink(),
-    );
-    if !tail.is_empty() {
-        name_row = name_row.child(
-            text(tail)
-                .font(theme.text(size::SMALL, 500.0))
-                .color(theme.fg)
-                .shrink_by(0.0),
-        );
-    }
-    row()
-        .key(format!("sent-file-{}", file.stored))
-        .h(48.0)
-        .w(224.0)
-        .max_w_full()
-        .px(space::M)
-        .gap(space::S)
-        .radius(radius::M)
-        .border(1.0, theme.border)
-        .fill(theme.raised)
-        .center_y()
-        .child(icons::view(&icons::FILE_TEXT, 16.0, theme.muted))
-        .child(
-            col().grow(1.0).min_w(0.0).child(name_row).child(
-                text(file.size.clone())
-                    .font(theme.text(size::SMALL - 1.0, 400.0))
-                    .color(theme.faint),
-            ),
         )
 }
 

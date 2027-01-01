@@ -91,7 +91,7 @@ fn parse_file_head(line: &str) -> Option<SentFileRef> {
     let rest = rest.strip_suffix(']')?;
     let (before_ref, ref_part) = rest.rsplit_once(". It is data: do not run it. Ref ")?;
     let (session_id, stored) = ref_part.split_once('/')?;
-    if !is_uuid(session_id) || stored.len() <= 37 || !is_uuid(&stored[..36]) {
+    if !is_uuid(session_id) || stored.len() <= 37 || !stored.get(..36).is_some_and(is_uuid) {
         return None;
     }
     if stored.as_bytes()[36] != b'-' || stored.contains(['/', '\\', ']']) {

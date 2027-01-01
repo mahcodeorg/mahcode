@@ -90,7 +90,7 @@ fn edge(color: Color) -> El {
         .border(1.0, color)
 }
 
-fn middle_truncate(name: &str) -> (String, String) {
+pub fn middle_truncate(name: &str) -> (String, String) {
     let chars: Vec<char> = name.chars().collect();
     if chars.len() <= 14 {
         return (name.to_owned(), String::new());
@@ -99,6 +99,66 @@ fn middle_truncate(name: &str) -> (String, String) {
     let head: String = chars[..split].iter().collect();
     let tail: String = chars[split..].iter().collect();
     (head, tail)
+}
+
+pub(super) fn file_name(theme: &Theme, name: &str) -> El {
+    let (head, tail) = middle_truncate(name);
+    let mut name_row = row().w_full().min_w(0.0).child(
+        text(head)
+            .font(theme.text(size::SMALL, 500.0))
+            .color(theme.fg)
+            .truncate()
+            .shrink(),
+    );
+    if !tail.is_empty() {
+        name_row = name_row.child(
+            text(tail)
+                .font(theme.text(size::SMALL, 500.0))
+                .color(theme.fg)
+                .shrink_by(0.0),
+        );
+    }
+    name_row
+}
+
+pub(super) fn file_icon(name: &str) -> &'static rune::Icon {
+    let lower = name.to_ascii_lowercase();
+    let image_name = lower.strip_suffix(".bin").unwrap_or(&lower);
+    if matches!(
+        image_name.rsplit_once('.').map(|(_, ext)| ext),
+        Some(
+            "heic"
+                | "heif"
+                | "svg"
+                | "bmp"
+                | "tif"
+                | "tiff"
+                | "ico"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "webp"
+        )
+    ) {
+        return &icons::IMAGE;
+    }
+    match lower.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("pdf" | "doc" | "docx" | "docm" | "odt" | "rtf" | "txt" | "md" | "pages") => {
+            &icons::FILE_TEXT
+        }
+        Some("xls" | "xlsx" | "xlsm" | "ods" | "csv" | "tsv" | "numbers") => &icons::FILE_TABLE,
+        Some("ppt" | "pptx" | "pptm" | "odp" | "key") => &icons::PRESENTATION,
+        Some("zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "7z" | "rar") => &icons::FILE_ARCHIVE,
+        Some("mp3" | "wav" | "m4a" | "ogg" | "flac" | "aac") => &icons::FILE_AUDIO,
+        Some("mp4" | "mov" | "webm" | "mkv" | "avi" | "m4v") => &icons::FILE_VIDEO,
+        Some(
+            "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "go" | "java" | "kt" | "swift" | "c" | "h"
+            | "cpp" | "hpp" | "cs" | "rb" | "php" | "sh" | "sql" | "html" | "css" | "json" | "yaml"
+            | "yml" | "toml" | "xml",
+        ) => &icons::BRACES,
+        _ => &icons::FILE,
+    }
 }
 
 fn progress_bar(theme: &Theme, id: &str, left: f32, width: f32, progress: f32) -> El {
@@ -116,22 +176,7 @@ fn progress_bar(theme: &Theme, id: &str, left: f32, width: f32, progress: f32) -
 }
 
 fn preparing_chip(a: &ComposerAttachment, theme: &Theme) -> El {
-    let (head, tail) = middle_truncate(&a.name);
-    let mut name_row = row().w_full().min_w(0.0).child(
-        text(head)
-            .font(theme.text(size::SMALL, 500.0))
-            .color(theme.fg)
-            .truncate()
-            .shrink(),
-    );
-    if !tail.is_empty() {
-        name_row = name_row.child(
-            text(tail)
-                .font(theme.text(size::SMALL, 500.0))
-                .color(theme.fg)
-                .shrink_by(0.0),
-        );
-    }
+    let name_row = file_name(theme, &a.name);
     let remove_id = a.id.clone();
     row()
         .key(format!("att-prep-{}", a.id))
@@ -244,22 +289,7 @@ fn thumbnail(s: &State, a: &ComposerAttachment, theme: &Theme) -> El {
 fn file_chip(a: &ComposerAttachment, theme: &Theme) -> El {
     let failed = matches!(a.phase, UploadPhase::Failed(_));
     let uploading = matches!(a.phase, UploadPhase::Uploading);
-    let (head, tail) = middle_truncate(&a.name);
-    let mut name_row = row().w_full().min_w(0.0).child(
-        text(head)
-            .font(theme.text(size::SMALL, 500.0))
-            .color(theme.fg)
-            .truncate()
-            .shrink(),
-    );
-    if !tail.is_empty() {
-        name_row = name_row.child(
-            text(tail)
-                .font(theme.text(size::SMALL, 500.0))
-                .color(theme.fg)
-                .shrink_by(0.0),
-        );
-    }
+    let name_row = file_name(theme, &a.name);
 
     let subtitle = match &a.phase {
         UploadPhase::Preparing => "Preparing…".to_owned(),
@@ -289,7 +319,7 @@ fn file_chip(a: &ComposerAttachment, theme: &Theme) -> El {
         .fill(theme.raised)
         .center_y()
         .child(icons::view(
-            &icons::FILE_TEXT,
+            file_icon(&a.name),
             16.0,
             if failed { theme.danger } else { theme.muted },
         ))

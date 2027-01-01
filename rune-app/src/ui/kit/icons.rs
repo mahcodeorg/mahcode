@@ -70,6 +70,13 @@ icons! {
     CHIP = r#"<rect x="4" y="4" width="8" height="8" rx="1.500"/><path d="M6.500 4V2M9.500 4V2M6.500 14V12M9.500 14V12M4 6.500H2M4 9.500H2M14 6.500H12M14 9.500H12"/>"#;
     EXTERNAL = r#"<path d="M9 3H13V7M13 3L7.500 8.500M11.500 9.500V12a1 1 0 01-1 1H4a1 1 0 01-1-1V5.500a1 1 0 011-1H6.500"/>"#;
     SETTINGS = r#"<circle cx="8" cy="8" r="2.1"/><circle cx="8" cy="8" r="4.6"/><path stroke-width="2" d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/>"#;
+    DOWNLOAD = r#"<path d="M8 2.5v7m-3-3 3 3 3-3M3 11v2.5h10V11"/>"#;
+    FILE = r#"<path d="M4 2.5h5.2L12.5 5.8V13a1 1 0 01-1 1h-7a1 1 0 01-1-1V3.5a1 1 0 011-1zM9 2.5V6h3.5"/>"#;
+    FILE_TABLE = r#"<rect x="3" y="3" width="10" height="10" rx="1"/><path d="M3 6.5h10M3 10h10M7 6.5V13"/>"#;
+    PRESENTATION = r#"<rect x="2.5" y="3" width="11" height="7.5" rx="1"/><path d="M8 10.5v3m-2.5 0L8 12l2.5 1.5"/>"#;
+    FILE_ARCHIVE = r#"<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M8 3v6m-1 0h2v2H7z"/>"#;
+    FILE_AUDIO = r#"<path d="M6 11V4l6-1.5v7M6 11c0 2-4 3-4 1s4-3 4-1zm6-1.5c0 2-4 3-4 1s4-3 4-1z"/>"#;
+    FILE_VIDEO = r#"<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M7 6l3 2-3 2z"/>"#;
     FILE_TEXT = r#"<path d="M4 2.5h5.2L12.5 5.8V13a1 1 0 01-1 1h-7a1 1 0 01-1-1V3.5a1 1 0 011-1z"/><path d="M9 2.5V6h3.5M5.5 8.5h5M5.5 11h3.5"/>"#;
     FILE_PLUS = r#"<path d="M4 2.5h5.2L12.5 5.8V13a1 1 0 01-1 1h-7a1 1 0 01-1-1V3.5a1 1 0 011-1z"/><path d="M9 2.5V6h3.5M8 8v4M6 10h4"/>"#;
     FILE_DIFF = r#"<path d="M4 2.5h5.2L12.5 5.8V13a1 1 0 01-1 1h-7a1 1 0 01-1-1V3.5a1 1 0 011-1z"/><path d="M9 2.5V6h3.5M8 7.5v3M6.5 9h3M6.5 12h3"/>"#;

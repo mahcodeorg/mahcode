@@ -12,6 +12,7 @@ pub mod composer_attachments;
 pub mod composer_menu;
 mod copy;
 pub mod draft;
+pub(crate) mod file_download;
 pub mod frame;
 pub mod gallery;
 pub mod handoff;
@@ -70,6 +71,7 @@ pub const PINNED_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x7069_6e73_796e_
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut dirty = s.sync_server_error();
+    dirty |= file_download::poll(s);
     dirty |= s.expire_toast(clock, tx);
     dirty |= s.poll_copy(clock, tx);
     dirty |= s.diff_ui.poll(clock);
