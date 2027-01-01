@@ -187,7 +187,7 @@ impl SidebarUi {
 }
 
 impl State {
-    /// Switches the left menu's tab and lets go of anything the old list was showing.
+    /// Leaves the phone's selection mode; true when something was still selected.
     pub(in crate::ui) fn end_touch_session_selection(&mut self) -> bool {
         if !std::mem::take(&mut self.combine.touch_selection)
             || self.sidebar.session_selection.selected.is_empty()
@@ -198,6 +198,7 @@ impl State {
         true
     }
 
+    /// Switches the left menu's tab and lets go of anything the old list was showing.
     pub fn set_sidebar_tab(&mut self, tab: Tab) {
         if self.sidebar.tab == tab {
             return;
