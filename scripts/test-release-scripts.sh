@@ -138,7 +138,7 @@ cd "$(dirname "$0")/.."
 case "$1" in
 bump)
     IFS=. read -r a b c <VERSION
-    echo "$a.$((b + 1)).0" >VERSION
+    [[ "$2" == current ]] || echo "$a.$((b + 1)).0" >VERSION
     echo "$(($(cat BUILD_NUMBER) + 1))" >BUILD_NUMBER
     ;;
 esac
@@ -150,7 +150,7 @@ VERSION
     git -C "$tmp/repo" add -A
     git -C "$tmp/repo" commit -q -m first
     git -C "$tmp/repo" remote add origin "$tmp/origin.git"
-    git -C "$tmp/repo" push -q origin main
+    git -C "$tmp/repo" push -q origin main main:refs/tags/v1.0.0
     cd "$tmp/repo"
     base="$(git rev-parse HEAD)"
 }
@@ -222,6 +222,19 @@ ok "a red, running or missing ci stops the release"
 git push -q origin "$base:refs/tags/v1.1.0"
 ! run prepare || die "existing tag"
 ok "an existing tag stops the release"
+new_project
+git push -q origin ":refs/tags/v1.0.0"
+! run prepare || die "skipped an unreleased version"
+says "Choose 'current'" || die "message"
+[[ "$(git rev-parse HEAD)" == "$base" ]] || die "committed"
+ok "a version that is not released yet cannot be skipped"
+GITHUB_REF=refs/heads/main run ./scripts/release-prepare.sh current "$tmp/state/b" || die "current"
+[[ "$(git show HEAD:VERSION) $(git show HEAD:BUILD_NUMBER)" == "1.0.0 8" ]] || die "current: version or build"
+ok "current keeps the version and raises the build number"
+new_project
+! GITHUB_REF=refs/heads/main run ./scripts/release-prepare.sh current "$tmp/state/b" || die "released twice"
+says "already exists" || die "message"
+ok "current cannot release a version twice"
 ready
 [[ "$(origin main)" == "$base" && -z "$(origin v1.1.0)" ]] || die "prepare pushed something"
 git clone -q --depth 1 "file://$tmp/origin.git" "$tmp/other"

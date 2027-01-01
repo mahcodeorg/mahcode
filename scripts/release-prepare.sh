@@ -4,15 +4,17 @@
 # Nothing is pushed: the other jobs build and test the bundled commit, and
 # release-publish.sh pushes it after they pass.
 #
-# Usage: release-prepare.sh <minor|patch|major> <bundle file>
+# Usage: release-prepare.sh <minor|patch|major|current> <bundle file>
+# "current" releases the version that VERSION already names (test builds carry the
+# number of the release they lead to). The others raise a VERSION that is released.
 # Needs GH_TOKEN and GITHUB_REPOSITORY. Run on a checkout of the commit to
 # release.
 set -euo pipefail
 
-[[ $# -eq 2 ]] || { echo "usage: $0 <minor|patch|major> <bundle file>" >&2; exit 2; }
+[[ $# -eq 2 ]] || { echo "usage: $0 <minor|patch|major|current> <bundle file>" >&2; exit 2; }
 bump="$1"
 bundle="$2"
-case "$bump" in minor | patch | major) ;; *) echo "error: unknown bump '$bump'" >&2; exit 2 ;; esac
+case "$bump" in minor | patch | major | current) ;; *) echo "error: unknown bump '$bump'" >&2; exit 2 ;; esac
 
 fail() {
     echo "::error title=Cannot release::$1" >&2
@@ -34,6 +36,10 @@ ci="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=
     fail "the ci workflow is not green for ${base:0:8} (${ci:-no run}). Wait for it, or fix main, then start again."
 
 ./scripts/version.sh check
+current="v$(tr -d '[:space:]' <VERSION)"
+if [[ "$bump" != current && -z "$(git ls-remote --tags origin "refs/tags/$current")" ]]; then
+    fail "$current is not released yet, so '$bump' would skip it. Choose 'current'."
+fi
 ./scripts/version.sh bump "$bump"
 version="$(tr -d '[:space:]' <VERSION)"
 build="$(tr -d '[:space:]' <BUILD_NUMBER)"

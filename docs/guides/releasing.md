@@ -14,15 +14,35 @@ gh workflow run release.yml --ref <branch>
 It does everything except publishing: no tag, release, container push or version change. Download
 the files from the run's `publish-files` artifact (kept 3 days).
 
+## Version numbers
+
+mahcode follows [semver](https://semver.org). One number covers the server and all apps. Count from
+the **last released** version and take the highest rule that applies:
+
+- **major:** something people have or use stops working or is replaced: an app is swapped for another
+  one, a command, API route, config key, stored data or a supported system is removed or changes
+  incompatibly.
+- **minor:** a new feature, everything old keeps working.
+- **patch:** only fixes.
+
+**Test builds carry the number of the release they lead to, never one that is already released.**
+Before the first test build after a release, raise `VERSION` by the rules above, run
+`./scripts/version.sh sync` and commit it to `main`; leave `BUILD_NUMBER` alone. Raise it again if a
+later change needs a higher step (2.0.1 becomes 2.1.0 when a feature comes in). Further test builds of
+the same release differ only in the build number, for example 2.0.0 (21.3) and 2.0.0 (21.4): Apple
+does not accept suffixes such as `-beta.1`.
+
 ## Release
 
 Either way:
 
-- **Button:** **Actions → release → Run workflow** on `main`, choose **patch**, **minor** or
-  **major** (`gh workflow run release.yml --ref main -f release=minor`). The `ci` workflow of the
+- **Button:** **Actions → release → Run workflow** on `main`, choose **current** when `VERSION` was
+  already raised for this release, otherwise **patch**, **minor** or **major**
+  (`gh workflow run release.yml --ref main -f release=current`). A version that is not released yet
+  cannot be skipped. The `ci` workflow of the
   newest `main` commit must have passed. The run makes the version commit, tests and builds that
   exact commit, and pushes it and its tag only after everything passed.
-- **From a checkout:** `./scripts/release.sh [minor|patch|major]` commits, tags and pushes; the
+- **From a checkout:** `./scripts/release.sh [minor|patch|major|current]` commits, tags and pushes; the
   `v*` tag starts the same checks and publishing.
 
 What happens, in order:
