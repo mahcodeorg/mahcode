@@ -10,6 +10,7 @@ pub fn screen(state: State, size: (f32, f32), dark: bool) -> Runtime<State> {
     let mut rt = App::new(spec)
         .init(move || state)
         .headless_runtime(size, Env::new(dark, 1.0));
+    rt.set_system_reduced_motion(true);
     settle(&mut rt);
     rt
 }
@@ -49,6 +50,7 @@ fn combine_pictures() {
         ("dark", 1200, 800, true),
         ("light", 1200, 800, false),
         ("phone", 390, 844, true),
+        ("phone-large", 390, 844, true),
     ] {
         for surface in ["dialog", "progress", "failure", "sidebar"] {
             let (mut state, _requests) = super::setup();
@@ -56,13 +58,18 @@ fn combine_pictures() {
                 "dialog" => state.open_combine_dialog(),
                 "failure" => {
                     let mut job = super::job("failed", 1);
-                    job["error"] = serde_json::json!("The summary model timed out. Resume to try again.");
+                    job["error"] =
+                        serde_json::json!("The summary model timed out. Resume to try again.");
                     super::updated(&mut state, job);
                 }
                 _ => super::updated(&mut state, super::job("summarizing", 1)),
             }
             let mut rt = screen(state, (width as f32, height as f32), dark);
-            if name == "phone" && surface == "sidebar" {
+            if name == "phone-large" {
+                rt.set_system_text_scale(1.4);
+                settle(&mut rt);
+            }
+            if name.starts_with("phone") && surface == "sidebar" {
                 rt.update(|s, tx| s.open_drawer(tx));
                 settle(&mut rt);
             }
@@ -73,7 +80,12 @@ fn combine_pictures() {
                 _ => "combine-jobs",
             };
             assert!(rt.presented(key).is_some(), "{name} {surface} needs {key}");
-            save(&rt, width, height, &directory.join(format!("{surface}-{name}.png")));
+            save(
+                &rt,
+                width,
+                height,
+                &directory.join(format!("{surface}-{name}.png")),
+            );
         }
     }
 }

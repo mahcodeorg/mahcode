@@ -212,8 +212,11 @@ impl State {
         &mut self,
         session_id: &str,
         ordered_ids: &[String],
-        modifiers: crate::model::sidebar::selection::ClickModifiers,
+        mut modifiers: crate::model::sidebar::selection::ClickModifiers,
     ) {
+        if self.combine.touch_selection && !self.sidebar.session_selection.selected.is_empty() {
+            modifiers.ctrl = true;
+        }
         if let Some(next) = crate::model::sidebar::selection::apply_row_click_selection(
             &self.sidebar.session_selection,
             session_id,
@@ -222,6 +225,7 @@ impl State {
             self.managed_session_id(),
         ) {
             self.sidebar.session_selection = next;
+            self.combine.touch_selection &= !self.sidebar.session_selection.selected.is_empty();
             return;
         }
         if !self.sidebar.session_selection.selected.is_empty() {
@@ -418,6 +422,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
                     &kit::icons::CLOSE,
                     "Clear selection",
                     |st: &mut State| {
+                        st.combine.touch_selection = false;
                         st.sidebar.session_selection =
                             crate::model::sidebar::selection::SelectionState::default();
                     },

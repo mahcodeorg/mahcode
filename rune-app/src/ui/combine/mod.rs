@@ -1,8 +1,10 @@
 //! Selection, daemon job reconciliation, and result navigation.
 
+mod dialog;
 mod view;
 
-pub(in crate::ui) use view::{banner, card, dialog, toast, toolbar};
+pub(in crate::ui) use dialog::dialog;
+pub(in crate::ui) use view::{banner, card, toast, toolbar};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -18,6 +20,7 @@ use crate::model::wire::Event;
 #[derive(Default)]
 pub struct CombineUi {
     pub(super) dialog: Option<Dialog>,
+    pub(super) touch_selection: bool,
     jobs: BTreeMap<String, Job>,
     by_session: HashMap<String, String>,
     revisions: HashMap<String, u64>,
@@ -40,6 +43,7 @@ pub(super) struct Dialog {
 
 struct ResultLink {
     toast: u64,
+    seconds: f64,
     target: String,
     request: Option<u64>,
     source: Option<String>,
@@ -65,6 +69,13 @@ impl CombineUi {
             }
             self.jobs.insert(id.to_owned(), job);
         }
+    }
+
+    pub(super) fn toast_seconds(&self, id: u64) -> Option<f64> {
+        self.result
+            .as_ref()
+            .filter(|link| link.toast == id)
+            .map(|link| link.seconds)
     }
 
     pub fn job(&self, session_id: &str) -> Option<&Job> {
@@ -142,6 +153,14 @@ impl State {
         }
     }
 
+    pub(super) fn combine_navigation(&mut self) {
+        self.close_combine_dialog();
+        if let Some(result) = &mut self.combine.result {
+            result.request = None;
+            result.source = None;
+        }
+    }
+
     pub fn close_combine_dialog(&mut self) {
         if self
             .combine
@@ -209,6 +228,7 @@ impl State {
                     if result.is_ok() {
                         self.combine.dialog = None;
                         self.sidebar.session_selection = Default::default();
+                        self.combine.touch_selection = false;
                     } else if let Some(dialog) = &mut self.combine.dialog {
                         dialog.pending = None;
                         dialog.error = result.err();
@@ -339,7 +359,9 @@ impl State {
             && self.new_session_target().is_none()
             && !self.has_open_dialog()
             && !self.overlay_open()
-            && !self.drawer.is_open()
+            && !self.drawer.is_mounted()
+            && !self.overview.sheet.is_mounted()
+            && !self.onboarding.open
     }
 
     fn finish_combine(&mut self, job: Job) {
@@ -349,6 +371,7 @@ impl State {
         self.remove_combine(&job.job_id);
         let count = job.total.max(job.session_ids.len());
         let mut message = format!("Combined {count} sessions");
+        let seconds = if job.error.is_some() { 20.0 } else { 6.0 };
         if let Some(error) = job.error {
             message.push_str(&format!(". {error}"));
         }
@@ -362,6 +385,7 @@ impl State {
                 .map(|_| self.ask_combine(Query::Target(target.clone())));
             self.combine.result = Some(ResultLink {
                 toast: self.toast_seq,
+                seconds,
                 target,
                 request,
                 source,

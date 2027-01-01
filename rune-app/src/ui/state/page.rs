@@ -16,7 +16,7 @@ pub enum ActivePage {
 impl State {
     /// Closes whichever page covers the chat; true when one did.
     pub(in crate::ui) fn close_pages(&mut self) -> bool {
-        self.close_combine_dialog();
+        self.combine_navigation();
         std::mem::replace(&mut self.active_page, ActivePage::Chat) != ActivePage::Chat
     }
 }

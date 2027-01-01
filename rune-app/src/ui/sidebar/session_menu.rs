@@ -31,6 +31,7 @@ impl State {
             .selected
             .contains(&session_id)
             && !self.sidebar.session_selection.selected.is_empty()
+            && !self.combine.touch_selection
         {
             self.sidebar.session_selection = SelectionState::default();
         }
@@ -260,6 +261,36 @@ pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
         },
     ));
 
+    if s.drawer.window_width() < crate::ui::NARROW && s.sidebar.tab == super::Tab::Projects {
+        let sid = session.id.clone();
+        let selecting =
+            s.combine.touch_selection && !s.sidebar.session_selection.selected.is_empty();
+        let selected = s.sidebar.session_selection.selected.contains(&sid);
+        let label = if !selecting {
+            "Select sessions"
+        } else if selected {
+            "Deselect session"
+        } else {
+            "Select session"
+        };
+        entries.push(MenuEntry::item(
+            "sess-menu-item-select",
+            label,
+            None,
+            move |st: &mut State, tx: &mut Tx| {
+                st.close_session_menu(tx, true);
+                st.combine.touch_selection = true;
+                st.click_session_row(
+                    &sid,
+                    &[],
+                    crate::model::sidebar::selection::ClickModifiers {
+                        ctrl: true,
+                        ..Default::default()
+                    },
+                );
+            },
+        ));
+    }
     if bulk {
         entries.push(
             MenuEntry::item(

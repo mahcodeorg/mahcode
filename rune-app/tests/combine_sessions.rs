@@ -24,6 +24,34 @@ const ROUTE: &str = "/api/sessions/combine";
 fn setup() -> (State, Receiver<Request>) {
     let (sender, receiver) = mpsc::channel();
     let mut state = State::new("combine fixture".into(), sender);
+    use mahcode_app::model::sidebar::{api, types};
+    state.apply_sidebar(
+        &api::Want::Projects,
+        Ok(api::Data::Projects(vec![types::Project {
+            id: "garden".into(),
+            name: "Greenhouse".into(),
+            path: "/work/greenhouse".into(),
+            ..Default::default()
+        }])),
+    );
+    state.apply_sidebar(
+        &api::Want::Workspaces("garden".into()),
+        Ok(api::Data::Workspaces(vec![
+            types::Workspace {
+                id: "spring".into(),
+                project_id: "garden".into(),
+                name: "Spring".into(),
+                ..Default::default()
+            },
+            types::Workspace {
+                id: "summer".into(),
+                project_id: "garden".into(),
+                name: "Summer".into(),
+                kind: types::WorkspaceKind::Managed,
+                ..Default::default()
+            },
+        ])),
+    );
     let session = |id: &str, title: &str, workspace: &str, private| Session {
         id: id.into(),
         project_id: "garden".into(),
@@ -43,7 +71,11 @@ fn setup() -> (State, Receiver<Request>) {
     state.apply(Reply::Bots(Ok(Vec::new())));
 
     state.open_listed("seed");
-    state.sidebar.session_selection.selected.extend(["seed".into(), "soil".into()]);
+    state
+        .sidebar
+        .session_selection
+        .selected
+        .extend(["seed".into(), "soil".into()]);
     (state, receiver)
 }
 
@@ -65,7 +97,9 @@ fn updated(state: &mut State, data: Value) {
 }
 
 fn request(receiver: &Receiver<Request>, predicate: impl Fn(&Query) -> bool) -> Request {
-    receiver.try_iter().find(|r| matches!(r, Request::Combine { query, .. } if predicate(query)))
+    receiver
+        .try_iter()
+        .find(|r| matches!(r, Request::Combine { query, .. } if predicate(query)))
         .expect("combine request")
 }
 
@@ -79,15 +113,21 @@ fn response(request: Request, line: &str, code: &str, data: Value) -> (Reply, Ve
         let mut stream = loop {
             match listener.accept() {
                 Ok((stream, _)) => break stream,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < until => {
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < until =>
+                {
                     thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) => panic!("fixture accept: {error}"),
             }
         };
         stream.set_nonblocking(false).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        stream.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         let mut reader = BufReader::new(&mut stream);
         let mut first = String::new();
         assert_ne!(reader.read_line(&mut first).unwrap(), 0);
@@ -122,21 +162,37 @@ fn start_progress_and_cancel_use_daemon_routes_and_unlock_sources() {
     state.open_combine_dialog();
     state.start_combine();
     let start = request(&requests, |q| matches!(q, Query::Start(_)));
-    let (reply, body) = response(start, &format!("POST {ROUTE}"), "201 Created", job("summarizing", 0));
+    let (reply, body) = response(
+        start,
+        &format!("POST {ROUTE}"),
+        "201 Created",
+        job("summarizing", 0),
+    );
     updated(&mut state, job("summarizing", 1));
     state.apply(reply);
     let payload: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(payload["session_ids"], json!(["seed", "soil"]));
     assert_eq!(payload["delete_sources"], true);
     assert_eq!(payload["save_memory"], true);
-    assert!(payload.get("model").is_none(), "private utility selection belongs to the daemon");
+    assert!(
+        payload.get("model").is_none(),
+        "private utility selection belongs to the daemon"
+    );
     assert!(state.session_locked("seed") && state.session_locked("soil"));
-    assert_eq!(state.combine.job("seed").unwrap().label(false), "Summarizing 1/2…");
+    assert_eq!(
+        state.combine.job("seed").unwrap().label(false),
+        "Summarizing 1/2…"
+    );
 
     let mut screen = pictures::screen(state, (1200.0, 800.0), true);
     screen.click("combine-progress-cancel");
     let cancel = request(&requests, |q| matches!(q, Query::Cancel(_)));
-    let (reply, _) = response(cancel, &format!("POST {ROUTE}/garden-job/cancel"), "200 OK", json!({"cancelled": true}));
+    let (reply, _) = response(
+        cancel,
+        &format!("POST {ROUTE}/garden-job/cancel"),
+        "200 OK",
+        json!({"cancelled": true}),
+    );
     screen.update(|s, _| s.apply(reply));
     assert!(!screen.state.session_locked("seed") && !screen.state.session_locked("soil"));
 }
@@ -145,16 +201,31 @@ fn start_progress_and_cancel_use_daemon_routes_and_unlock_sources() {
 fn too_few_sources_cannot_submit_and_a_start_refusal_stays_in_the_dialog() {
     let (mut state, requests) = setup();
     state.sidebar.session_selection.selected.remove("seed");
-    assert_eq!(state.combine_eligibility(), Err("Select at least 2 sessions to combine"));
+    assert_eq!(
+        state.combine_eligibility(),
+        Err("Select at least 2 sessions to combine")
+    );
     state.open_combine_dialog();
     state.start_combine();
-    assert!(!requests.try_iter().any(|r| matches!(r, Request::Combine { .. })));
-    state.sidebar.session_selection.selected.insert("seed".into());
+    assert!(
+        !requests
+            .try_iter()
+            .any(|r| matches!(r, Request::Combine { .. }))
+    );
+    state
+        .sidebar
+        .session_selection
+        .selected
+        .insert("seed".into());
     state.open_combine_dialog();
     state.start_combine();
     let start = request(&requests, |q| matches!(q, Query::Start(_)));
-    let (reply, _) = response(start, &format!("POST {ROUTE}"), "409 Conflict",
-        json!({"error": "Choose a utility model first"}));
+    let (reply, _) = response(
+        start,
+        &format!("POST {ROUTE}"),
+        "409 Conflict",
+        json!({"error": "Choose a utility model first"}),
+    );
     state.apply(reply);
     let screen = pictures::screen(state, (390.0, 844.0), true);
     assert!(screen.presented("combine-settings").is_some());
@@ -176,10 +247,18 @@ fn another_client_failure_can_be_resumed_and_reconnect_reconciles_the_list() {
     assert!(screen.presented("combine-jobs").is_some());
     screen.click("combine-failure-resume");
     let resume = request(&requests, |q| matches!(q, Query::Resume(_)));
-    let (reply, _) = response(resume, &format!("POST {ROUTE}/garden-job/resume"), "200 OK", job("synthesizing", 2));
+    let (reply, _) = response(
+        resume,
+        &format!("POST {ROUTE}/garden-job/resume"),
+        "200 OK",
+        job("synthesizing", 2),
+    );
     screen.update(|s, _| s.apply(reply));
     assert!(screen.state.session_locked("seed"));
-    screen.update(|s, _| { s.live(Incoming::Down); s.live(Incoming::Up); });
+    screen.update(|s, _| {
+        s.live(Incoming::Down);
+        s.live(Incoming::Up);
+    });
     let list = request(&requests, |q| *q == Query::List);
     let (reply, _) = response(list, &format!("GET {ROUTE}"), "200 OK", json!([]));
     screen.update(|s, _| s.apply(reply));
@@ -200,13 +279,22 @@ fn result_does_not_cover_another_page_and_can_be_opened_as_private() {
     let mut screen = pictures::screen(state, (1200.0, 800.0), true);
     screen.click("combine-open-result");
     let target = request(&requests, |q| matches!(q, Query::Target(_)));
-    let (reply, _) = response(target, "GET /api/sessions/result", "200 OK", json!({
-        "id": "result", "project_id": "garden", "title": "Combined garden notes", "private": true
-    }));
+    let (reply, _) = response(
+        target,
+        "GET /api/sessions/result",
+        "200 OK",
+        json!({
+            "id": "result", "project_id": "garden", "title": "Combined garden notes", "private": true
+        }),
+    );
     screen.update(|s, _| s.apply(reply));
     assert_eq!(screen.state.active_page, ActivePage::Chat);
     assert_eq!(screen.state.chat_id().as_deref(), Some("result"));
-    assert!(!requests.try_iter().any(|r| matches!(r, Request::Messages { session_id, .. } if session_id == "result")));
+    assert!(
+        !requests
+            .try_iter()
+            .any(|r| matches!(r, Request::Messages { session_id, .. } if session_id == "result"))
+    );
 }
 
 #[test]
@@ -215,7 +303,12 @@ fn restart_restores_a_job_and_switch_clears_the_job_and_dialog() {
     let (mut state, requests) = setup();
     state.live(Incoming::Up);
     let list = request(&requests, |q| *q == Query::List);
-    let (reply, _) = response(list, &format!("GET {ROUTE}"), "200 OK", json!([job("summarizing", 1)]));
+    let (reply, _) = response(
+        list,
+        &format!("GET {ROUTE}"),
+        "200 OK",
+        json!([job("summarizing", 1)]),
+    );
     state.open_combine_dialog();
     state.apply(reply);
     assert!(state.session_locked("seed"));
@@ -228,4 +321,59 @@ fn restart_restores_a_job_and_switch_clears_the_job_and_dialog() {
     state.switch_server_anyway("other");
     assert!(!state.session_locked("seed"));
     assert!(!state.has_open_dialog());
+}
+
+#[test]
+fn phone_row_menu_can_select_two_sessions_then_open_the_dialog() {
+    use mahcode_app::ui::kit::MenuAnchor;
+    let (mut state, _) = setup();
+    state.sidebar.session_selection.selected.clear();
+    let mut screen = pictures::screen(state, (390.0, 844.0), true);
+    screen.update(|s, tx| {
+        s.open_drawer(tx);
+        s.open_session_menu("seed".into(), MenuAnchor::Point([30.0, 160.0]), None);
+    });
+    screen.frame(0.1);
+    screen.click("sess-menu-item-select");
+    assert!(
+        screen
+            .state
+            .sidebar
+            .session_selection
+            .selected
+            .contains("seed")
+    );
+    screen.update(|s, _| s.click_session_row("soil", &[], Default::default()));
+    assert_eq!(screen.state.combine_eligibility(), Ok(()));
+    screen.frame(0.1);
+    screen.click("combine-selection");
+    screen.frame(0.1);
+    assert!(screen.presented("combine-dialog").is_some());
+}
+
+#[test]
+fn completion_in_front_opens_the_result_only_if_the_source_stays_in_front() {
+    for move_away in [false, true] {
+        let (mut state, requests) = setup();
+        let mut done = job("done", 2);
+        done["target_session_id"] = json!("result");
+        updated(&mut state, done);
+        let target = request(&requests, |q| matches!(q, Query::Target(_)));
+        if move_away {
+            state.open_listed("soil");
+        }
+        let (reply, _) = response(
+            target,
+            "GET /api/sessions/result",
+            "200 OK",
+            json!({
+                "id": "result", "project_id": "garden", "title": "Combined garden notes"
+            }),
+        );
+        state.apply(reply);
+        assert_eq!(
+            state.chat_id().as_deref(),
+            Some(if move_away { "soil" } else { "result" })
+        );
+    }
 }
