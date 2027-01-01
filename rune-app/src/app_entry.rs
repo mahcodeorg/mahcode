@@ -49,10 +49,15 @@ fn parse_settings_section(name: &str) -> Option<SettingsSection> {
     }
 }
 
-/// On Android, `127.0.0.1:4040` has no local daemon, so first start opens pairing when no
-/// non-local server has been configured yet.
-pub fn should_open_pairing_on_start(is_android: bool, server_list: &ServerList) -> bool {
-    is_android
+/// Whether `os` (as in `std::env::consts::OS`) is a phone or tablet system.
+pub fn is_phone_os(os: &str) -> bool {
+    matches!(os, "android" | "ios")
+}
+
+/// On a phone, `127.0.0.1:4040` has no local daemon, so first start shows the welcome screen
+/// and opens pairing when no non-local server has been configured yet.
+pub fn should_open_pairing_on_start(is_phone: bool, server_list: &ServerList) -> bool {
+    is_phone
         && server_list
             .servers
             .iter()
@@ -216,7 +221,7 @@ pub fn run() {
     let mut state = State::new(source.name(), send);
     state.headless = headless;
     let open_pairing =
-        !headless && should_open_pairing_on_start(cfg!(target_os = "android"), &servers);
+        !headless && should_open_pairing_on_start(is_phone_os(std::env::consts::OS), &servers);
     state.servers = servers;
     state.servers_path = servers_path;
     state.active_server_id = active_server_id;
@@ -326,6 +331,11 @@ pub fn run() {
             &mut state,
             ui::automations::AutomationRoute::New { from: None },
         );
+    }
+
+    #[cfg(target_os = "ios")]
+    {
+        state.qr_scanner = Some(Arc::new(ui::qr_scanner_ios::IosScanner));
     }
 
     #[cfg(any(target_os = "ios", target_os = "macos"))]

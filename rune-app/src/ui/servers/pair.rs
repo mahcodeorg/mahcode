@@ -8,8 +8,9 @@ use super::super::kit::{
     self, Dialog, Look, STAGE_IN_SECS, Theme, icons, radius, size, space, spinner_ring,
 };
 use super::super::{PairStep, State};
-use super::form;
+use super::{form, scan};
 use crate::model::auth::now_ms;
+use crate::model::qr_scan::ScanProblem;
 use crate::model::relay::{format_sas, parse_pairing_link};
 
 pub const DIALOG_KEY: &str = "pair-dialog";
@@ -150,7 +151,7 @@ fn footer_bar(theme: &Theme) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
 }
 
-fn enter_body(s: &State, theme: &Theme, narrow: bool) -> El {
+fn enter_body(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> El {
     let flow = s.pairing.as_ref().expect("pairing open");
     let command_chip = row()
         .px(space::XS)
@@ -169,6 +170,12 @@ fn enter_body(s: &State, theme: &Theme, narrow: bool) -> El {
             .color(theme.muted)
     };
     // Word by word, so the sentence breaks at the edge and not after the command.
+    let scanner = s.qr_scanner.is_some();
+    let rest = if scanner {
+        "on the computer, then scan its QR code or paste the pairing link."
+    } else {
+        "on the computer, then paste the pairing link it shows."
+    };
     let intro = row()
         .w_full()
         .gap(space::XS)
@@ -176,11 +183,7 @@ fn enter_body(s: &State, theme: &Theme, narrow: bool) -> El {
         .flex_wrap()
         .child(intro_word("Run"))
         .child(command_chip)
-        .children(
-            "on the computer, then paste the pairing link it shows."
-                .split(' ')
-                .map(intro_word),
-        );
+        .children(rest.split(' ').map(intro_word));
 
     let mut link_input = text_input(&flow.link_input, theme.mono(size::SMALL))
         .key(LINK_KEY)
@@ -210,17 +213,17 @@ fn enter_body(s: &State, theme: &Theme, narrow: bool) -> El {
         link_input = link_input.autofocus();
     }
 
-    let mut body = col()
-        .w_full()
-        .gap(space::L)
-        .child(intro)
-        .child(form::labelled_field(
-            theme,
-            "Pairing link",
-            area_box(theme, flow.link_input.focused, link_input),
-            None,
-            None,
-        ));
+    let mut body = col().w_full().gap(space::L).child(intro);
+    if scanner {
+        body = body.child(scan::button(theme, flow.is_scanning(), reduced_motion));
+    }
+    body = body.child(form::labelled_field(
+        theme,
+        "Pairing link",
+        area_box(theme, flow.link_input.focused, link_input),
+        None,
+        None,
+    ));
 
     if let Some(err) = &flow.error {
         body = body.child(
@@ -232,6 +235,9 @@ fn enter_body(s: &State, theme: &Theme, narrow: bool) -> El {
                 .wrap()
                 .w_full(),
         );
+        if scanner && ScanProblem::needs_settings(err) {
+            body = body.child(scan::settings_button(theme));
+        }
     }
     body
 }
@@ -488,7 +494,7 @@ pub fn dialog(s: &State, theme: &Theme, narrow: bool, reduced_motion: bool) -> O
                     |st: &mut State| st.close_pairing(),
                 ))
                 .child(cont);
-            (enter_body(s, theme, narrow), foot)
+            (enter_body(s, theme, narrow, reduced_motion), foot)
         }
         PairStep::Confirm(link) => {
             let empty = flow.device_name.text.trim().is_empty();

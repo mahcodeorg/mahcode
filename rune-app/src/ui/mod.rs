@@ -27,6 +27,8 @@ pub mod process_log;
 mod prompts;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 pub mod push_apple;
+#[cfg(target_os = "ios")]
+pub mod qr_scanner_ios;
 mod send;
 pub mod servers;
 pub mod session_card;
@@ -301,8 +303,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 
     if !s.bots_loaded {
-        let show_welcome =
-            crate::app_entry::should_open_pairing_on_start(cfg!(target_os = "android"), &s.servers);
+        let show_welcome = crate::app_entry::should_open_pairing_on_start(
+            crate::app_entry::is_phone_os(std::env::consts::OS),
+            &s.servers,
+        );
         let auth_strip = (!show_welcome)
             .then(|| servers::auth_notice(s, &theme))
             .flatten();

@@ -167,6 +167,8 @@ mod prompts;
 mod prompts_review;
 #[path = "../push.rs"]
 mod push;
+#[path = "../qr_scan.rs"]
+mod qr_scan;
 #[path = "../rail_model.rs"]
 mod rail_model;
 #[path = "../rail_ui.rs"]

@@ -122,6 +122,10 @@ impl State {
     /// along; everything read from the daemon is read again, because answers still on their way
     /// belong to the old connection and are ignored.
     pub(super) fn open_server(&mut self, server: &Server, stay: bool) {
+        // A code scanned for the server being left does nothing; a reconnect keeps the camera.
+        if !stay {
+            self.cancel_qr_scan();
+        }
         // What a question holds goes back to its box, to be saved or taken along with the rest.
         self.drop_all_switches();
         // The last save is made here, not by the loader; from now on that one writes nothing.

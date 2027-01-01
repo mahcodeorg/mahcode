@@ -4,6 +4,7 @@ pub mod bar;
 pub mod form;
 pub mod manage;
 pub mod pair;
+pub mod scan;
 pub mod welcome;
 
 use std::fmt;

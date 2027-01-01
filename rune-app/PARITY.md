@@ -66,7 +66,8 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
 - [x] **31c. Attach menu on phones (mailbox #395):** on iOS and Android `+` opens "Attach" with Photos (the system photo library, pictures only, any number) and Files; on a computer it stays the file picker. Still open: "Take photo", because Rune (checked at `d139a5fbb`) has no camera API (see 31b-2). Web: `Composer.tsx`.
 - [ ] **31d. Pairing by QR code on phones (mailbox #406 to #408).**
   - [x] (1) `mahcode://pair` links open the pairing screen filled in, so the phone's own camera app can scan the code. Uses `App::on_open_url`, Android's `VIEW` filter, and the URL scheme on iOS and macOS. Web: `lib/deepLinks.ts`.
-  - [ ] (2) Trial a small native scanner bridge on Android and iOS, then add a phone-only “Scan QR” button. Closing the scanner is not an error. Reuse the web messages except the Google Play services one. Camera capture for attachments (31b-2, “Take photo” of 31c) uses the same bridge. Agree any required Rune changes in the mailbox first. Web: `QrScanButton.tsx`, `PairScreen.tsx`.
+  - [x] (2a) iOS: a “Scan QR code” button in the link step of the pairing window opens the app's own camera scanner (`ui/qr_scanner_ios.rs`, `AVCaptureSession` through `rune-objc`, no Rune change). A scanned link only fills the confirm step. Closing the scanner is not an error; web messages, except the Google Play services one. A fresh iPhone or iPad install shows the welcome screen, as on Android. The real camera is to be tried on a device. Web: `QrScanButton.tsx`, `PairScreen.tsx`.
+  - [ ] (2b) Android: the same button with a native scanner. Camera capture for attachments (31b-2, “Take photo” of 31c) can reuse the native camera part. Agree any required Rune changes in the mailbox first.
 
 ## In work or waiting
 

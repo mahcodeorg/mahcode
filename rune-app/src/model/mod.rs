@@ -57,6 +57,7 @@ pub mod prompt_history;
 #[cfg(test)]
 mod prompt_history_tests;
 pub mod push;
+pub mod qr_scan;
 pub mod rail;
 pub mod relay;
 pub mod rows;

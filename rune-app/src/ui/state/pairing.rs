@@ -4,6 +4,7 @@
 //! here; a link passed in externally only pre-fills the `Confirm` step and never connects on its
 //! own.
 
+use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use rune::TextEdit;
 
 use super::State;
 use crate::model::auth::now_ms;
+use crate::model::qr_scan::ScanEvent;
 use crate::model::relay::{
     PairingEvent, PairingHandle, PairingLink, PairingResult, parse_pairing_link, start_pairing,
 };
@@ -70,6 +72,12 @@ impl fmt::Debug for PairStep {
     }
 }
 
+/// A camera scan that has not ended. Dropping it closes the scanner, so it goes with the flow.
+struct QrScan {
+    attempt: Arc<()>,
+    _scanner: Box<dyn Any + Send>,
+}
+
 /// Active pairing flow state held on [`State::pairing`].
 /// `Debug` redacts both the pasted link text and the verification code.
 pub struct PairingFlow {
@@ -80,6 +88,7 @@ pub struct PairingFlow {
     pub from_manage: bool,
     attempt: Option<Arc<()>>,
     handle: Option<PairingHandle>,
+    scan: Option<QrScan>,
 }
 
 impl fmt::Debug for PairingFlow {
@@ -104,6 +113,11 @@ impl PairingFlow {
         };
         let secs = ((expires_at - now_ms) as f64 / 1000.0).ceil().max(0.0) as i64;
         Some(format!("{}:{:02}", secs / 60, secs % 60))
+    }
+
+    /// Whether the camera scanner is open or on its way.
+    pub fn is_scanning(&self) -> bool {
+        self.scan.is_some()
     }
 
     #[doc(hidden)]
@@ -201,6 +215,7 @@ impl State {
             from_manage,
             attempt: None,
             handle: None,
+            scan: None,
         };
         self.pairing = Some(flow);
         if prefilled {
@@ -213,6 +228,7 @@ impl State {
         let Some(flow) = self.pairing.as_mut() else {
             return;
         };
+        flow.scan = None;
         match parse_pairing_link(&flow.link_input.text, now_ms()) {
             Ok(link) => {
                 flow.error = None;
@@ -222,6 +238,60 @@ impl State {
                 flow.error = Some(err.message);
                 flow.step = PairStep::Enter;
             }
+        }
+    }
+
+    /// Opens the camera scanner over the link step. Nothing happens where there is no scanner
+    /// or while one is already open.
+    pub fn start_qr_scan(&mut self) {
+        let (Some(scanner), Some(updater)) = (self.qr_scanner.clone(), self.updater.clone()) else {
+            return;
+        };
+        let Some(flow) = self.pairing.as_mut() else {
+            return;
+        };
+        if flow.step != PairStep::Enter || flow.scan.is_some() {
+            return;
+        }
+        flow.error = None;
+        let attempt = Arc::new(());
+        let mine = Arc::clone(&attempt);
+        let open = scanner.scan(Box::new(move |event| {
+            updater.update(move |state, _| state.apply_scan_event(&mine, event));
+        }));
+        flow.scan = Some(QrScan {
+            attempt,
+            _scanner: open,
+        });
+    }
+
+    /// Closes the scanner, if one is open; what it still reports is ignored.
+    pub(super) fn cancel_qr_scan(&mut self) {
+        if let Some(flow) = self.pairing.as_mut() {
+            flow.scan = None;
+        }
+    }
+
+    /// A scanned link goes the way of a pasted one: the person still presses Pair.
+    fn apply_scan_event(&mut self, attempt: &Arc<()>, event: ScanEvent) {
+        let Some(flow) = self.pairing.as_mut() else {
+            return;
+        };
+        if !flow
+            .scan
+            .as_ref()
+            .is_some_and(|scan| Arc::ptr_eq(&scan.attempt, attempt))
+        {
+            return;
+        }
+        flow.scan = None;
+        match event {
+            ScanEvent::Scanned(text) => {
+                flow.link_input = TextEdit::new(text.into_string());
+                self.review_pairing_link();
+            }
+            ScanEvent::Closed => {}
+            ScanEvent::Problem(problem) => flow.error = Some(problem.message()),
         }
     }
 

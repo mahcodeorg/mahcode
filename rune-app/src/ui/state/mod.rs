@@ -705,6 +705,8 @@ pub struct State {
     pub connecting_to: Option<String>,
     /// Active relay pairing flow (survives `reset_for_server` so `Success` stays visible).
     pub pairing: Option<PairingFlow>,
+    /// The camera scanner of the pairing window, on the platforms that have one.
+    pub qr_scanner: Option<std::sync::Arc<dyn crate::model::qr_scan::QrScanner>>,
     pub(super) connect_seq: u64,
     pub(super) vault_worker: Option<servers::VaultWorker>,
     /// Updater used by `switch_server` to spawn the new connection's workers.
@@ -868,6 +870,7 @@ impl State {
             reopen_managed: None,
             connecting_to: None,
             pairing: None,
+            qr_scanner: None,
             connect_seq: 0,
             vault_worker: None,
             updater: None,

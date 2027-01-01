@@ -600,6 +600,9 @@ PY
     # Add the scheme to Rune's generated plist before either device or simulator signing.
     plutil -insert CFBundleURLTypes -json \
         "[{\"CFBundleURLName\":\"$APP_ID.pair\",\"CFBundleURLSchemes\":[\"mahcode\"]}]" "$app/Info.plist"
+    # For the QR scanner of the pairing window. Not in Cargo.toml: the Mac app has no camera use.
+    plutil -replace NSCameraUsageDescription -string \
+        "mahcode uses the camera to scan the pairing QR code." "$app/Info.plist"
     if [[ "$PLATFORM" == "ios" ]]; then
         ios_store_fixes "$app"
         [[ "$NO_SIGN" -eq 1 ]] || ios_sign_and_pack "$app" "$product"
