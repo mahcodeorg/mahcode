@@ -324,6 +324,7 @@ impl State {
             || !self.focused
             || !self.transcript_visible(false)
             || self.onboarding.open
+            || self.pairing.is_some()
         {
             return;
         }

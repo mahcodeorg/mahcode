@@ -369,7 +369,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 height,
                 narrow,
                 reduced_motion,
-            ));
+            ))
+            .children(servers::pair::dialog(s, &theme, narrow, reduced_motion));
         if let Some(toast) = &s.toast {
             root = root.child(kit::toast_layer(&theme, toast, |st: &mut State| {
                 st.dismiss_toast();
@@ -805,8 +806,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(overlay) = viewer::view(s, &theme, width, height, cx.safe_area(), reduced_motion) {
         root = root.child(overlay);
     }
-    root = root.children(status_bar::overlays(s, &theme, width, height, narrow));
-    root
+    root.children(status_bar::overlays(s, &theme, width, height, narrow))
+        .children(servers::pair::dialog(s, &theme, narrow, reduced_motion))
 }
 
 /// A phone with nothing open: the menu button over the empty pane.

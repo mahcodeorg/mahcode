@@ -421,7 +421,7 @@ build_macos() {
     local formats="app,app-zip" expected_dmg=0
     local args=(--manifest-path "$MANIFEST" --target aarch64-apple-darwin --target-dir "$TARGET_DIR"
         --name "$APP_NAME" --id "$APP_ID" --version "$VERSION" --build-version "$BUILD_NUMBER"
-        --min-macos "$MIN_MACOS" --icon "$STAGE/AppIcon.icns" --out-dir "$STAGE/bundle")
+        --min-macos "$MIN_MACOS" --scheme mahcode --icon "$STAGE/AppIcon.icns" --out-dir "$STAGE/bundle")
     [[ -z "$FEATURES" ]] || args+=(--features "$FEATURES")
     [[ "$PROFILE" == "release" ]] || args+=(--debug)
     if [[ -n "$MAC_PROFILE" ]]; then
@@ -592,13 +592,19 @@ PY
         args+=(--target device --no-sign --privacy-manifest "$STAGE/PrivacyInfo.xcprivacy")
     else
         product="$DEST/$BASE-ios-sim$SUFFIX.zip"
-        args+=(--target sim --sign - --icon "$STAGE/icon.png")
+        args+=(--target sim --no-sign --icon "$STAGE/icon.png")
     fi
     CARGO_TARGET_DIR="$TARGET_DIR" quiet_secrets "$ios_app" "${args[@]}"
 
+    local app="$STAGE/bundle/$APP_NAME.app"
+    # Add the scheme to Rune's generated plist before either device or simulator signing.
+    plutil -insert CFBundleURLTypes -json '[{"CFBundleURLSchemes":["mahcode"]}]' "$app/Info.plist"
     if [[ "$PLATFORM" == "ios" ]]; then
         ios_store_fixes "$STAGE/bundle/$APP_NAME.app"
-        [[ "$NO_SIGN" -eq 1 ]] || ios_sign_and_pack "$STAGE/bundle/$APP_NAME.app" "$product"
+        [[ "$NO_SIGN" -eq 1 ]] || ios_sign_and_pack "$app" "$product"
+    else
+        codesign --force --sign - --timestamp=none "$app"
+        codesign --verify --strict "$app"
     fi
 
     rm -rf "${DEST:?}/$APP_NAME.app"

@@ -397,3 +397,73 @@ fn revoked_relay_notice_shows_pair_again_link() {
     assert!(h.press("auth-pair-again"));
     assert!(h.has_key(pair::DIALOG_KEY));
 }
+
+#[test]
+fn pairing_url_can_arrive_before_the_first_frame_or_while_connected() {
+    let mut h = Harness::new("incoming-start", NARROW, |s| {
+        s.bots_loaded = false;
+        assert!(s.open_pairing_url(&valid_link("Studio computer", 300)));
+    });
+    assert!(h.has_key(pair::DIALOG_KEY));
+    assert!(h.tree_text().contains("Studio computer"));
+    h.rt.update(|s, _| {
+        assert_eq!(s.active_server_id.as_deref(), Some("s1"));
+        assert_eq!(s.servers.servers.len(), 2);
+        s.bots_loaded = true;
+        s.focused = false;
+        s.open_manage_servers();
+        assert!(s.open_pairing_url(&valid_link("Second computer", 300)));
+        assert!(s.online);
+    });
+    h.settle();
+    assert!(h.tree_text().contains("Second computer"));
+    assert!(!h.tree_text().contains("Studio computer"));
+    assert!(!format!("{:?}", h.rt.state.pairing).contains(TEST_CODE));
+
+    h.escape();
+    assert!(h.rt.state.servers_ui.manage_open);
+    h.rt.update(|s, _| {
+        s.servers_ui.manage_open = false;
+        s.open_memories_page();
+        s.onboarding.open = true;
+        assert!(s.open_pairing_url(&valid_link("Third computer", 300)));
+    });
+    h.settle();
+    assert!(h.tree_text().contains("Third computer"));
+    h.escape();
+    assert!(h.rt.state.onboarding.open);
+    assert_eq!(h.rt.state.active_page, ui::ActivePage::Memories);
+}
+
+#[test]
+fn pairing_url_preserves_parser_messages_and_ignores_other_destinations() {
+    let mut h = Harness::new("incoming-errors", NARROW, |_| {});
+    h.rt.update(|s, _| {
+        for url in [
+            "https://pair?relay=x",
+            "mahcode://other",
+            "mahcode://pairing",
+            "mahcode://pair#other",
+        ] {
+            assert!(!s.open_pairing_url(url));
+        }
+        assert!(s.pairing.is_none());
+        assert!(s.open_pairing_url(" MAHCODE://PAIR/ "));
+        let flow = s.pairing.as_ref().unwrap();
+        assert!(matches!(flow.step, PairStep::Enter));
+        assert_eq!(
+            flow.error.as_deref(),
+            Some("Not a mahcode pairing link (mahcode://pair?…).")
+        );
+
+        assert!(s.open_pairing_url(&valid_link("Expired", -5)));
+        let flow = s.pairing.as_ref().unwrap();
+        assert!(matches!(flow.step, PairStep::Enter));
+        assert_eq!(
+            flow.error.as_deref(),
+            Some("This pairing link has expired. Start a new pairing on your computer.")
+        );
+    });
+    h.settle();
+    assert!(h.tree_text().contains("This pairing link has expired"));
+}

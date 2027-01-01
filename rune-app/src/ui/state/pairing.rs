@@ -5,6 +5,7 @@
 //! own.
 
 use std::fmt;
+use std::sync::Arc;
 
 use rune::TextEdit;
 
@@ -77,7 +78,7 @@ pub struct PairingFlow {
     pub device_name: TextEdit,
     pub error: Option<String>,
     pub from_manage: bool,
-    attempt: u64,
+    attempt: Option<Arc<()>>,
     handle: Option<PairingHandle>,
 }
 
@@ -88,7 +89,6 @@ impl fmt::Debug for PairingFlow {
             .field("link_input", &"<redacted>")
             .field("device_name", &self.device_name.text)
             .field("error", &self.error)
-            .field("attempt", &self.attempt)
             .finish()
     }
 }
@@ -112,7 +112,7 @@ impl PairingFlow {
     }
 
     fn cancel_handle(&mut self) {
-        self.attempt = self.attempt.wrapping_add(1);
+        self.attempt = None;
         if let Some(handle) = self.handle.take() {
             handle.cancel();
         }
@@ -156,6 +156,29 @@ pub fn pairing_platform() -> &'static str {
 }
 
 impl State {
+    /// Handles pairing URLs delivered by the OS, including ones buffered during startup.
+    pub fn open_pairing_url(&mut self, url: &str) -> bool {
+        let url = url.trim();
+        let prefix = "mahcode://pair";
+        let Some((head, tail)) = url.split_at_checked(prefix.len()) else {
+            return false;
+        };
+        if !head.eq_ignore_ascii_case(prefix) || !(tail.is_empty() || tail.starts_with(['/', '?']))
+        {
+            return false;
+        }
+        let from_manage = self.servers_ui.manage_open
+            || self.pairing.as_ref().is_some_and(|flow| flow.from_manage);
+        if !self
+            .pairing
+            .as_ref()
+            .is_some_and(|flow| flow.link_input.text == url)
+        {
+            self.open_pairing_from(Some(url.to_owned()), from_manage);
+        }
+        true
+    }
+
     /// Opens the pairing flow. An `initial` link only fills in the `Confirm` step and never
     /// starts connecting automatically.
     pub fn open_pairing(&mut self, initial: Option<String>) {
@@ -172,17 +195,18 @@ impl State {
         if let Some(mut old) = self.pairing.take() {
             old.cancel_handle();
         }
+        let prefilled = initial.is_some();
         let flow = PairingFlow {
             step: PairStep::Enter,
-            link_input: TextEdit::new(initial.clone().unwrap_or_default()),
+            link_input: TextEdit::new(initial.unwrap_or_default()),
             device_name: TextEdit::new(default_device_name().to_owned()),
             error: None,
             from_manage,
-            attempt: 0,
+            attempt: None,
             handle: None,
         };
         self.pairing = Some(flow);
-        if initial.is_some() {
+        if prefilled {
             self.review_pairing_link();
         }
     }
@@ -235,14 +259,15 @@ impl State {
                 return;
             }
             flow.cancel_handle();
-            flow.attempt = flow.attempt.wrapping_add(1);
-            let attempt = flow.attempt;
+            let attempt = Arc::new(());
+            flow.attempt = Some(Arc::clone(&attempt));
             flow.error = None;
             flow.step = PairStep::Connecting(link.clone());
             (link, flow.device_name.text.clone(), attempt)
         };
 
         let link_for_events = link.clone();
+        let worker_attempt = Arc::clone(&attempt);
         let handle = start_pairing(
             link,
             device_name,
@@ -250,14 +275,13 @@ impl State {
             None,
             move |event| {
                 let link_ev = link_for_events.clone();
+                let attempt = Arc::clone(&worker_attempt);
                 updater.update(move |state, _| {
-                    state.apply_pairing_event(attempt, link_ev, event);
+                    state.apply_pairing_event(&attempt, link_ev, event);
                 });
             },
         );
-        if let Some(flow) = self.pairing.as_mut()
-            && flow.attempt == attempt
-        {
+        if let Some(flow) = self.pairing.as_mut() {
             flow.handle = Some(handle);
         } else {
             handle.cancel();
@@ -281,11 +305,15 @@ impl State {
         self.pairing.as_ref()?.seconds_left(now_ms)
     }
 
-    fn apply_pairing_event(&mut self, attempt: u64, link: PairingLink, event: PairingEvent) {
+    fn apply_pairing_event(&mut self, attempt: &Arc<()>, link: PairingLink, event: PairingEvent) {
         let Some(flow) = self.pairing.as_mut() else {
             return;
         };
-        if flow.attempt != attempt {
+        if !flow
+            .attempt
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(active, attempt))
+        {
             return;
         }
         match event {
@@ -297,10 +325,12 @@ impl State {
                 };
             }
             PairingEvent::Done(Ok(result)) => {
+                flow.attempt = None;
                 flow.handle = None;
                 self.finish_pairing(result);
             }
             PairingEvent::Done(Err(failure)) => {
+                flow.attempt = None;
                 flow.handle = None;
                 flow.step = PairStep::Failed {
                     message: failure.message,

@@ -333,8 +333,17 @@ pub fn run() {
         start_push(&mut state, app.handle());
     }
 
-    app.on_remote_notification_token(|state: &mut State, token, _| state.push_token(token))
-        .init(move || state)
-        .app_id(app_id::app_id())
-        .run();
+    // State already holds the saved servers when Rune drains its cold-launch URL inbox.
+    app.on_open_url(|state, url, _| {
+        let handled = state.open_pairing_url(url);
+        #[cfg(target_os = "macos")]
+        if handled && !state.headless {
+            rune_notify::bring_to_front();
+        }
+        let _ = handled;
+    })
+    .on_remote_notification_token(|state: &mut State, token, _| state.push_token(token))
+    .init(move || state)
+    .app_id(app_id::app_id())
+    .run();
 }

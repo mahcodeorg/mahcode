@@ -378,9 +378,6 @@ pub fn overlays(
     if let Some(remove) = manage::confirm_remove_dialog(s, theme) {
         out.push(remove);
     }
-    if let Some(pair) = pair::dialog(s, theme, narrow, reduced_motion) {
-        out.push(pair);
-    }
     if let Some(menu) = bar::menu_overlay(s, theme, reduced_motion) {
         out.push(menu);
     }
