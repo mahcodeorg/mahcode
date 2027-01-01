@@ -206,6 +206,8 @@ fn prompts_wait_for_unlock_and_make_a_source_ineligible() {
     assert_eq!(state.chats["seed"].permissions.len(), 1);
     removed(&mut state);
     state.answer_question("seed", "question");
+    // A card that has just moved ignores presses for half a second.
+    std::thread::sleep(std::time::Duration::from_millis(600));
     state.answer_permission("seed", "permission", PermissionDecision::Deny);
     let commands: Vec<_> = commands.try_iter().collect();
     assert!(
