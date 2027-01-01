@@ -5,7 +5,7 @@ set -euo pipefail
 # commit, tag vX.Y.Z, and push main + tag to origin.
 #
 # Usage:
-#   ./scripts/release.sh [minor|patch|major] [--dry-run]
+#   ./scripts/release.sh [minor|patch|major|current] [--dry-run]
 #   ./scripts/release.sh --help
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,10 +14,11 @@ BUILD_FILE="$PROJECT_ROOT/BUILD_NUMBER"
 
 usage() {
     cat <<'EOF'
-Usage: scripts/release.sh [minor|patch|major] [--dry-run]
+Usage: scripts/release.sh [minor|patch|major|current] [--dry-run]
 
 Arguments:
   minor|patch|major   Version component to bump (default: minor)
+  current             Release the version VERSION already names (not released yet)
   --dry-run           Print planned actions without modifying files or git state
   -h, --help          Show this help message
 EOF
@@ -27,7 +28,7 @@ BUMP_KIND=""
 DRY_RUN=0
 for arg in "$@"; do
     case "$arg" in
-        minor|patch|major)
+        minor|patch|major|current)
             if [[ -n "$BUMP_KIND" ]]; then
                 echo "error: bump kind specified multiple times" >&2
                 exit 2
@@ -59,6 +60,7 @@ case "$BUMP_KIND" in
     major) NEW_VER="$((maj + 1)).0.0" ;;
     minor) NEW_VER="${maj}.$((min + 1)).0" ;;
     patch) NEW_VER="${maj}.${min}.$((pat + 1))" ;;
+    current) NEW_VER="$CUR_VER" ;;
 esac
 NEW_BUILD="$((CUR_BUILD + 1))"
 TAG="v${NEW_VER}"
@@ -102,6 +104,12 @@ preflight() {
             echo "error: local main ($local_sha) is not up to date with origin/main ($remote_sha)" >&2
             exit 1
         fi
+    fi
+
+    if [[ "$BUMP_KIND" != "current" ]] &&
+        ! git rev-parse --verify "refs/tags/v${CUR_VER}" >/dev/null 2>&1; then
+        echo "error: v${CUR_VER} is not released yet, so '$BUMP_KIND' would skip it; use 'current'" >&2
+        exit 1
     fi
 
     if git rev-parse --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
