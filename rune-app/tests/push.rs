@@ -194,12 +194,12 @@ fn the_fields_of_a_notification_and_of_a_profile() {
     assert!(parse_tap(&fields("needs_input", "../../x")).is_none());
 
     let ios = b"\x30\x80<?xml version=\"1.0\"?><plist><dict><key>aps-environment</key>\n\t<string>development</string></dict></plist>\x00";
-    assert_eq!(profile_environment(ios), Ok("sandbox"));
+    assert_eq!(profile_environment(ios), Some("sandbox"));
     let mac = b"<?xml?><plist><dict><key>com.apple.developer.aps-environment</key><string>production</string></dict></plist>";
-    assert_eq!(profile_environment(mac), Ok("production"));
+    assert_eq!(profile_environment(mac), Some("production"));
     assert_eq!(
         profile_environment(b"<?xml?><plist><dict></dict></plist>"),
-        Err(())
+        None
     );
 }
 

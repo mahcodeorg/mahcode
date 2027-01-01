@@ -185,27 +185,23 @@ pub fn parse_tap(fields: &[(String, String)]) -> Option<PushTarget> {
     })
 }
 
-/// The APNs environment a provisioning profile is signed for: `Err` when the
+/// The APNs environment a provisioning profile is signed for: `None` when the
 /// profile carries no push entitlement. The profile is a property list inside a
 /// signed envelope.
-pub fn profile_environment(profile: &[u8]) -> Result<&'static str, ()> {
+pub fn profile_environment(profile: &[u8]) -> Option<&'static str> {
     let text = String::from_utf8_lossy(profile);
-    let start = text.find("<?xml").ok_or(())?;
-    let end = start + text[start..].find("</plist>").ok_or(())?;
+    let start = text.find("<?xml")?;
+    let end = start + text[start..].find("</plist>")?;
     let plist = &text[start..end];
     // iOS names it `aps-environment`, macOS `com.apple.developer.aps-environment`.
     let key = ["aps-environment</key>", "developer.aps-environment</key>"]
         .iter()
-        .find_map(|k| plist.find(k).map(|at| at + k.len()))
-        .ok_or(())?;
-    let value = plist[key..]
-        .trim_start()
-        .strip_prefix("<string>")
-        .ok_or(())?;
+        .find_map(|k| plist.find(k).map(|at| at + k.len()))?;
+    let value = plist[key..].trim_start().strip_prefix("<string>")?;
     match value.split('<').next() {
-        Some("production") => Ok("production"),
-        Some("development") => Ok("sandbox"),
-        _ => Err(()),
+        Some("production") => Some("production"),
+        Some("development") => Some("sandbox"),
+        _ => None,
     }
 }
 

@@ -6,6 +6,7 @@
 #![allow(unsafe_code)]
 
 use std::ffi::CStr;
+use std::panic::AssertUnwindSafe;
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
@@ -193,7 +194,7 @@ unsafe extern "C-unwind" fn did_receive(
     done: &Block<dyn Fn()>,
 ) {
     // A panic must not unwind into the system, and `done` must run.
-    let _ = std::panic::catch_unwind(|| {
+    let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: the centre passes a live `UNNotificationResponse`.
         let tapped = autoreleasepool(|| unsafe {
             if response.is_null() {
@@ -209,7 +210,7 @@ unsafe extern "C-unwind" fn did_receive(
         if let (Some(fields), Some(sink)) = (tapped, TAPS.get()) {
             (sink.lock().unwrap_or_else(PoisonError::into_inner))(fields);
         }
-    });
+    }));
     done.call(());
 }
 
@@ -220,7 +221,7 @@ unsafe extern "C-unwind" fn will_present(
     notification: *mut AnyObject,
     done: &Block<dyn Fn(usize)>,
 ) {
-    let options = std::panic::catch_unwind(|| {
+    let options = std::panic::catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: the centre passes a live `UNNotification`.
         let fields = autoreleasepool(|| unsafe { fields(notification) });
         let open = OPEN_SESSION.lock().unwrap_or_else(PoisonError::into_inner);
@@ -228,7 +229,7 @@ unsafe extern "C-unwind" fn will_present(
             k == "session_id" && open.as_deref().is_some_and(|o| o.eq_ignore_ascii_case(v))
         });
         if shown { 0 } else { BANNER }
-    })
+    }))
     .unwrap_or(BANNER);
     done.call((options,));
 }
@@ -314,7 +315,7 @@ fn read_info() -> PushInfo {
         "embedded.mobileprovision"
     };
     let environment = match std::fs::read(std::path::Path::new(&bundle).join(profile)) {
-        Ok(bytes) => profile_environment(&bytes).ok(),
+        Ok(bytes) => profile_environment(&bytes),
         // The App Store and TestFlight leave no profile on an iPhone; a Mac build
         // without one is not signed for push.
         Err(_) if cfg!(target_os = "ios") => Some("production"),

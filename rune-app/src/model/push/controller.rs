@@ -682,11 +682,12 @@ impl Controller {
             }
             Err(e) => {
                 // A refusal is an answer: no row was made. Silence or a 5xx says nothing.
-                if posted && (400..500).contains(&e.status) {
-                    if let Some(current) = self.store.servers.get_mut(&id) {
-                        current.unanswered = None;
-                        self.save();
-                    }
+                if posted
+                    && (400..500).contains(&e.status)
+                    && let Some(current) = self.store.servers.get_mut(&id)
+                {
+                    current.unanswered = None;
+                    self.save();
                 }
                 let message = if e.status == 404 {
                     OLD_SERVER_MESSAGE.to_owned()
