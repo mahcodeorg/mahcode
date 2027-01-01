@@ -737,7 +737,6 @@ pub struct ChildRef {
 
 impl State {
     pub fn close_overlays(&mut self) {
-        self.downloads.cancel();
         self.attach_menu = None;
         self.session_card.close_overlays();
         self.close_all_child_overlays(None);

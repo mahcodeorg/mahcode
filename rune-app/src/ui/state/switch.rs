@@ -174,7 +174,11 @@ impl State {
         self.probes.remove(&server.id);
 
         let (kept_prefs, kept_dark) = (self.app_prefs.clone(), self.dark);
+        let downloads = stay.then(|| std::mem::take(&mut self.downloads));
         self.reset_for_server(server.name.clone());
+        if let Some(downloads) = downloads {
+            self.downloads = downloads;
+        }
         self.attachments = attachments;
         self.reopen = reopen;
         self.reopen_managed = reopen_managed;

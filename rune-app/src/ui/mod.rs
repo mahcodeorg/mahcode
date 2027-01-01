@@ -71,7 +71,6 @@ pub const PINNED_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x7069_6e73_796e_
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut dirty = s.sync_server_error();
-    dirty |= file_download::poll(s);
     dirty |= s.expire_toast(clock, tx);
     dirty |= s.poll_copy(clock, tx);
     dirty |= s.diff_ui.poll(clock);
@@ -235,9 +234,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         })
     };
     if s.bots_loaded && s.onboarding.open {
-        return onboarding::view(s, &theme, width, height, strip_h, reduced_motion);
+        return onboarding::view(s, &theme, width, height, strip_h, reduced_motion)
+            .key(file_download::SHARE_ANCHOR);
     }
     let mut root = col()
+        .key(file_download::SHARE_ANCHOR)
         .w_full()
         .h_full()
         .fill(theme.canvas)

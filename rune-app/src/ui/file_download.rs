@@ -1,13 +1,11 @@
 //! Download state for sent message chips and the system save interaction.
 
-use std::io;
-
 use rune::{El, Tx, col, row, text};
 use uuid::Uuid;
 
 use crate::connection::Updater;
 use crate::model::attachments::SentFileRef;
-use crate::model::file_download::{self, StagedFile};
+use crate::model::file_download;
 use crate::model::source::Source;
 
 use super::composer_attachments::{file_icon, file_name};
@@ -17,8 +15,11 @@ use super::{ActivePage, State};
 const CAN_SAVE: bool = cfg!(any(
     target_os = "linux",
     target_os = "macos",
-    target_os = "ios"
+    target_os = "ios",
+    target_os = "android"
 ));
+
+pub(super) const SHARE_ANCHOR: &str = "app-window";
 
 #[derive(Default)]
 pub(crate) struct Downloads {
@@ -28,19 +29,12 @@ pub(crate) struct Downloads {
 
 struct Pending {
     id: Uuid,
-    session: String,
     key: String,
-    name: String,
 }
 
 impl Downloads {
     pub(crate) fn connect(&mut self, source: Source, updater: Updater) {
-        self.pending = None;
         self.connection = Some((source, updater));
-    }
-
-    pub(crate) fn cancel(&mut self) {
-        self.pending = None;
     }
 }
 
@@ -56,39 +50,27 @@ fn current_session(state: &State) -> Option<&str> {
 }
 
 fn still_waiting(state: &State, id: Uuid) -> bool {
-    state.downloads.pending.as_ref().is_some_and(|pending| {
-        pending.id == id && current_session(state) == Some(pending.session.as_str())
-    })
-}
-
-pub(super) fn poll(state: &mut State) -> bool {
-    let stale = state
+    state
         .downloads
         .pending
         .as_ref()
-        .is_some_and(|pending| !still_waiting(state, pending.id));
-    if stale {
-        state.downloads.cancel();
-    }
-    stale
+        .is_some_and(|pending| pending.id == id)
 }
 
-fn finish(state: &mut State, id: Uuid, result: Result<(), String>) {
-    if !still_waiting(state, id) {
-        return;
+fn finish(state: &mut State, id: Uuid, name: &str, result: Result<(), String>) {
+    if still_waiting(state, id) {
+        state.downloads.pending = None;
     }
-    if let Some(pending) = state.downloads.pending.take()
-        && let Err(error) = result
-    {
+    if let Err(error) = result {
         state.show_toast(
-            format!("Could not download {}: {error}", pending.name),
+            format!("Could not download {name}: {error}"),
             ToastTone::Error,
         );
     }
 }
 
-fn start(state: &mut State, session: &str, key: &str, file: &SentFileRef) {
-    if state.downloads.pending.is_some() || current_session(state) != Some(session) {
+fn start(state: &mut State, key: &str, file: &SentFileRef) {
+    if state.downloads.pending.is_some() {
         return;
     }
     let Some((source, updater)) = state.downloads.connection.clone() else {
@@ -97,9 +79,7 @@ fn start(state: &mut State, session: &str, key: &str, file: &SentFileRef) {
     let id = Uuid::new_v4();
     state.downloads.pending = Some(Pending {
         id,
-        session: session.to_owned(),
         key: key.to_owned(),
-        name: file.name.clone(),
     });
     let file = file.clone();
     std::thread::spawn(move || {
@@ -111,11 +91,10 @@ fn start(state: &mut State, session: &str, key: &str, file: &SentFileRef) {
             }
             match (result, tx) {
                 (Ok(bytes), Some(tx)) => {
-                    let name = file_download::suggested_name(&file.name).to_owned();
-                    save(tx, id, name, bytes, save_updater);
+                    save(tx, id, file.name, bytes, save_updater);
                 }
-                (Err(error), _) => finish(state, id, Err(error)),
-                (Ok(_), None) => finish(state, id, Ok(())),
+                (Err(error), _) => finish(state, id, &file.name, Err(error)),
+                (Ok(_), None) => finish(state, id, &file.name, Ok(())),
             }
             true
         });
@@ -124,84 +103,65 @@ fn start(state: &mut State, session: &str, key: &str, file: &SentFileRef) {
 
 #[cfg(not(target_os = "ios"))]
 fn save(tx: &mut Tx, id: Uuid, name: String, bytes: Vec<u8>, updater: Updater) {
+    let suggested = file_download::suggested_name(&name);
     let options = rune::FileDialogOptions {
-        title: "Save file".into(),
-        file_name: Some(name.clone()),
+        title: format!("Save {suggested}"),
+        file_name: Some(suggested.to_owned()),
         ..Default::default()
     };
-    tx.save_file(options, move |state: &mut State, result, _| {
+    #[cfg(target_os = "android")]
+    let pick = Tx::pick_save_file;
+    #[cfg(not(target_os = "android"))]
+    let pick = Tx::save_file;
+    pick(tx, options, move |state: &mut State, result, _| {
         if !still_waiting(state, id) {
             return;
         }
         let target = match result {
             Ok(Some(target)) => target,
-            Ok(None) => return finish(state, id, Ok(())),
-            Err(error) => return finish(state, id, Err(error.to_string())),
+            Ok(None) => return finish(state, id, &name, Ok(())),
+            Err(error) => return finish(state, id, &name, Err(error.to_string())),
         };
         std::thread::spawn(move || {
-            let result = stage_at_destination(&target, &name, &bytes);
-            updater.update_if(move |state, _| {
-                if !still_waiting(state, id) {
-                    return false;
-                }
-                let result =
-                    result.and_then(|(file, replace)| file.publish(&target, replace.as_ref()));
-                finish(state, id, result.map_err(|error| error.to_string()));
-                true
+            #[cfg(target_os = "android")]
+            let result = target.write_bytes(&bytes);
+            #[cfg(not(target_os = "android"))]
+            let result = file_download::save_selected(&target, &bytes);
+            // Once authorized, this write belongs to the chosen destination even
+            // if the app moves to another server before the worker finishes.
+            updater.update(move |state, _| {
+                finish(state, id, &name, result.map_err(|error| error.to_string()));
             });
         });
     });
 }
 
-#[cfg(not(target_os = "ios"))]
-fn stage_at_destination(
-    target: &std::path::Path,
-    name: &str,
-    bytes: &[u8],
-) -> io::Result<(StagedFile, Option<std::fs::Metadata>)> {
-    let replace = match target.symlink_metadata() {
-        Ok(meta) if meta.is_file() => Some(meta),
-        Ok(_) => return Err(io::Error::other("The destination is not a regular file")),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error),
-    };
-    let parent = target
-        .parent()
-        .ok_or_else(|| io::Error::other("Invalid save location"))?;
-    Ok((StagedFile::write(parent, name, bytes)?, replace))
-}
-
 #[cfg(target_os = "ios")]
 fn save(_: &mut Tx, id: Uuid, name: String, bytes: Vec<u8>, updater: Updater) {
     std::thread::spawn(move || {
-        let result = (|| {
-            let dir = crate::model::store::state_dir()
-                .ok_or_else(|| io::Error::other("No app storage directory"))?;
-            std::fs::create_dir_all(&dir)?;
-            StagedFile::write(&dir, &name, &bytes)
-        })();
+        let result = file_download::StagedFile::write(&name, &bytes);
         updater.update_if(move |state, tx| {
             if !still_waiting(state, id) {
                 return false;
             }
             match (result, tx) {
                 (Ok(file), Some(tx)) => {
-                    let anchor = state.downloads.pending.as_ref().unwrap().key.clone();
                     tx.share(
                         rune::Share::new().file(file.path()),
-                        anchor,
+                        SHARE_ANCHOR,
                         move |state: &mut State, result, _| {
                             drop(file);
                             finish(
                                 state,
                                 id,
+                                &name,
                                 result.map(|_| ()).map_err(|error| error.to_string()),
                             );
                         },
                     );
                 }
-                (Err(error), _) => finish(state, id, Err(error.to_string())),
-                (Ok(_), None) => finish(state, id, Ok(())),
+                (Err(error), _) => finish(state, id, &name, Err(error.to_string())),
+                (Ok(_), None) => finish(state, id, &name, Ok(())),
             }
             true
         });
@@ -249,7 +209,12 @@ pub(super) fn chip(
     let indicator = if busy {
         kit::spinner_ring(theme, 14.0, theme.faint, !theme.avatar_motion)
     } else {
-        icons::view(&icons::DOWNLOAD, 14.0, theme.faint)
+        let ink = if active.is_some() {
+            theme.faint.alpha(0.35)
+        } else {
+            theme.faint
+        };
+        icons::view(&icons::DOWNLOAD, 14.0, ink)
     };
     chip = chip
         .role("button")
@@ -262,11 +227,10 @@ pub(super) fn chip(
                 .child(indicator),
         );
     if active.is_some() {
-        return chip.disabled(true);
+        return chip.disabled(true).hit();
     }
-    let session = session.to_owned();
     let file = file.clone();
     kit::focusable(chip, theme)
         .hover(theme.fg.alpha(0.07))
-        .on_press(move |state: &mut State| start(state, &session, &key, &file))
+        .on_press(move |state: &mut State| start(state, &key, &file))
 }

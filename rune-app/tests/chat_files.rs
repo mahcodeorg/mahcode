@@ -278,6 +278,16 @@ fn ignores_a_late_download_from_another_server() {
     let (mut rt, updates) = window(&fixture, (1200.0, 800.0), true, false, false);
     press(&mut rt);
     let pending = fixture.part(0);
+    switch_server(&mut rt, &other);
+    respond(pending, "200 OK", b"old-daemon");
+    let late = updates.recv_timeout(WAIT).unwrap();
+    rt.update(move |state, tx| late(state, Some(tx)));
+    settle(&mut rt);
+    assert!(rt.file_dialog_json().is_none());
+    assert!(rt.state.toast.is_none());
+}
+
+fn switch_server(rt: &mut Runtime<State>, other: &Fixture) {
     rt.update(|state, _| {
         let server = Server {
             id: "other".into(),
@@ -294,48 +304,10 @@ fn ignores_a_late_download_from_another_server() {
             ui::SwitchOutcome::Switched
         ));
     });
-    respond(pending, "200 OK", b"old-daemon");
-    let late = updates.recv_timeout(WAIT).unwrap();
-    rt.update(move |state, tx| late(state, Some(tx)));
-    settle(&mut rt);
-    assert!(rt.file_dialog_json().is_none());
-    assert!(rt.state.toast.is_none());
 }
 
-#[test]
-fn closing_the_chat_discards_its_pending_save() {
-    let fixture = Fixture::new();
-    let (mut rt, updates) = window(&fixture, (1200.0, 800.0), true, false, false);
-    press(&mut rt);
-    respond(fixture.part(0), "200 OK", b"garden");
-    until(&mut rt, &updates, |rt| rt.file_dialog_json().is_some());
-    rt.update(|state, _| state.deselect());
-    let target = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(uuid::Uuid::new_v4().to_string());
-    rt.resolve_file_dialog(Some(target.clone())).unwrap();
-    settle(&mut rt);
-    assert!(updates.try_recv().is_err());
-    assert!(!target.exists());
-    assert!(rt.state.toast.is_none());
-}
-
-#[test]
-fn staging_does_not_replace_a_changed_destination() {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(uuid::Uuid::new_v4().to_string());
-    std::fs::create_dir_all(&dir).unwrap();
-    let target = dir.join("inventory.pdf");
-    let staged = file_download::StagedFile::write(&dir, NAME, b"downloaded").unwrap();
-    std::fs::write(&target, b"created while staging").unwrap();
-    assert!(staged.publish(&target, None).is_err());
-    let before = target.symlink_metadata().unwrap();
-    let staged = file_download::StagedFile::write(&dir, NAME, b"downloaded").unwrap();
-    let replacement = dir.join("replacement.pdf");
-    std::fs::write(&replacement, b"another file").unwrap();
-    std::fs::rename(replacement, &target).unwrap();
-    assert!(staged.publish(&target, Some(&before)).is_err());
-    assert_eq!(std::fs::read(&target).unwrap(), b"another file");
-    assert_eq!(dir.read_dir().unwrap().count(), 1);
-    std::fs::remove_dir_all(dir).unwrap();
-}
+#[path = "chat_files/saving.rs"]
+mod saving;
 
 #[test]
 fn hostile_names_and_middle_truncation() {

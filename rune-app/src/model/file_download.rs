@@ -1,8 +1,11 @@
-//! Bounded relay-compatible downloads and private staging for sent files.
+//! Bounded relay-compatible downloads and saving sent files.
 
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "ios")]
+use std::os::unix::fs::DirBuilderExt;
+use std::path::Path;
+#[cfg(target_os = "ios")]
+use std::path::PathBuf;
 
 use super::api::{Client, attachment_path};
 use super::attachments::SentFileRef;
@@ -86,54 +89,88 @@ fn read_part(client: &Client, path: &str, bytes: &mut Vec<u8>) -> Result<(), Str
     Ok(())
 }
 
-/// Owns a private staging directory. Dropping it removes even an incomplete write.
-pub struct StagedFile {
+/// Writes to the file granted by the system Save dialog, which confirms replacements.
+pub fn save_selected(target: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true);
+    match target.symlink_metadata() {
+        Ok(meta) if meta.is_file() => {
+            let mut file = options.open(target)?;
+            if !file.metadata()?.is_file() {
+                return Err(io::Error::other("The destination is not a regular file"));
+            }
+            file.set_len(0)?;
+            file.write_all(bytes)?;
+            file.sync_all()
+        }
+        Ok(_) => Err(io::Error::other("The destination is not a regular file")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let mut file = options.create_new(true).open(target)?;
+            let result = file.write_all(bytes).and_then(|()| file.sync_all());
+            drop(file);
+            if result.is_err() {
+                std::fs::remove_file(target)?;
+            }
+            result
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) struct StagedFile {
     dir: PathBuf,
     path: PathBuf,
 }
 
+#[cfg(target_os = "ios")]
 impl StagedFile {
-    pub fn write(parent: &Path, name: &str, bytes: &[u8]) -> io::Result<Self> {
-        let dir = parent.join(format!(".mahcode-download-{}", uuid::Uuid::new_v4()));
+    const PREFIX: &str = ".mahcode-download-";
+
+    pub(crate) fn write(name: &str, bytes: &[u8]) -> io::Result<Self> {
+        let parent = std::env::temp_dir();
+        Self::clean_old(&parent);
+        let dir = parent.join(format!("{}{}", Self::PREFIX, uuid::Uuid::new_v4()));
         std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
         let staged = Self {
             path: dir.join(suggested_name(name)),
             dir,
         };
-        let mut output = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&staged.path)?;
-        output.write_all(bytes)?;
-        output.sync_all()?;
+        std::fs::write(&staged.path, bytes)?;
         Ok(staged)
     }
 
-    #[cfg(target_os = "ios")]
-    pub fn path(&self) -> &Path {
-        &self.path
+    fn clean_old(parent: &Path) {
+        use std::time::Duration;
+
+        let Ok(entries) = parent.read_dir() else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_prefix(Self::PREFIX))
+                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+                && entry.metadata().is_ok_and(|meta| {
+                    meta.is_dir()
+                        && meta.modified().is_ok_and(|time| {
+                            time.elapsed()
+                                .is_ok_and(|age| age >= Duration::from_secs(86_400))
+                        })
+                })
+            {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
     }
 
-    /// Keep a file that arrived while staging. The overwrite case comes from the
-    /// system save dialog, which has already asked about the existing destination.
-    pub fn publish(self, target: &Path, replace: Option<&std::fs::Metadata>) -> io::Result<()> {
-        let Some(original) = replace else {
-            return std::fs::hard_link(&self.path, target);
-        };
-        let current = target.symlink_metadata()?;
-        if !current.is_file()
-            || current.dev() != original.dev()
-            || current.ino() != original.ino()
-            || current.ctime() != original.ctime()
-            || current.ctime_nsec() != original.ctime_nsec()
-        {
-            return Err(io::Error::other("The destination changed while saving"));
-        }
-        std::fs::rename(&self.path, target)
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
     }
 }
 
+#[cfg(target_os = "ios")]
 impl Drop for StagedFile {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
