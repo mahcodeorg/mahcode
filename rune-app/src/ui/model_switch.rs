@@ -291,6 +291,9 @@ impl State {
         let Some(session_id) = self.chat_id() else {
             return;
         };
+        if self.session_locked(&session_id) {
+            return;
+        }
         let Some(switch) = self.open_chat().and_then(|c| c.switch.as_mut()) else {
             return;
         };

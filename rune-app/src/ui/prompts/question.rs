@@ -12,6 +12,7 @@ pub(super) fn card(
     draft: Option<&QuestionDraft>,
     theme: &Theme,
     narrow: bool,
+    locked: bool,
 ) -> El {
     let shades = theme.shades(Tone::Accent);
     let pad = if narrow { space::M } else { space::L };
@@ -22,7 +23,7 @@ pub(super) fn card(
     let free_text_edit = draft.map(|d| &d.free_text);
     let free_text_str = free_text_edit.map_or("", |e| e.text.as_str());
     let answer = compose_answer(&q.options, &selected, free_text_str);
-    let can_submit = !answer.trim().is_empty();
+    let can_submit = !locked && !answer.trim().is_empty();
 
     let header = row()
         .w_full()
@@ -115,6 +116,7 @@ pub(super) fn card(
                 .hover_fill(theme.canvas)
                 .role(if q.multi { "checkbox" } else { "radio" })
                 .label(option.label.clone())
+                .disabled(locked)
                 .on_press(move |s: &mut State| s.toggle_question_option(&sid, &cid, index))
                 .child(indicator)
                 .child(body);
@@ -140,6 +142,7 @@ pub(super) fn card(
         .max_h(100.0)
         .return_inserts_newline(true)
         .indent_with_tab(false)
+        .read_only(locked)
         .on_edit(move |s: &mut State| s.question_edit(&sid_edit, &call_id_edit));
     if narrow {
         input = input.on_focus_within_change(move |_: &mut State, focused, tx: &mut Tx| {

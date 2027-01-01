@@ -542,10 +542,10 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
     let ago = format_ago(Some(last_at(session)), cx.now_ms);
     let combine = s.combine.job(&session.id);
     let activity = if let Some(job) = combine {
-        Some(if job.needs_attention() {
-            "Combine paused"
-        } else {
-            "Combining"
+        Some(match job.status.as_str() {
+            "failed" => "Failed",
+            "paused" => "Paused",
+            _ => "Combining…",
         })
     } else if session.handing_off {
         Some("Handing off")

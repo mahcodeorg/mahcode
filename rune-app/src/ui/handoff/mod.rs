@@ -215,6 +215,10 @@ impl State {
         let Some(dialog) = self.handoff.dialog.as_ref() else {
             return;
         };
+        if self.combine.job(&dialog.session_id).is_some() {
+            self.close_handoff_dialog();
+            return;
+        }
         let (Some(model), Some(section)) = (dialog.selected.clone(), dialog.section) else {
             return;
         };

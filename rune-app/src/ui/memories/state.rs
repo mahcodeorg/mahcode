@@ -32,6 +32,7 @@ impl State {
     /// Opens the full-pane Memories page and loads reflection settings, runs, and memories.
     pub fn open_memories_page(&mut self) {
         self.reset_drawer();
+        self.invalidate_combine_result();
         self.active_page = ActivePage::Memories;
         self.overview.sheet.close_now();
         self.telemetry.close();

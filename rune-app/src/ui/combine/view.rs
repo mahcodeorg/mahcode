@@ -15,17 +15,32 @@ pub(in crate::ui) fn toolbar(s: &State, theme: &Theme) -> Option<El> {
         return None;
     }
     let eligibility = s.combine_eligibility();
+    let button = kit::small_button(
+        theme,
+        "combine-selection",
+        None,
+        "Combine",
+        Look::Quiet,
+        State::open_combine_dialog,
+    );
+    Some(match eligibility {
+        Ok(()) => button,
+        Err(reason) => row()
+            .key("combine-selection-help")
+            .help(reason)
+            .child(button.label(reason).disabled(true)),
+    })
+}
+
+pub(in crate::ui) fn phone_selection_reason(s: &State, theme: &Theme) -> Option<El> {
+    (s.sidebar.session_selection.selected.len() >= 2).then_some(())?;
+    let reason = s.combine_eligibility().err()?;
     Some(
-        kit::small_button(
-            theme,
-            "combine-selection",
-            None,
-            "Combine",
-            Look::Quiet,
-            State::open_combine_dialog,
-        )
-        .label(eligibility.err().unwrap_or("Combine selected sessions"))
-        .disabled(eligibility.is_err()),
+        line(theme, reason, theme.muted)
+            .key("combine-selection-reason")
+            .w_full()
+            .px(space::M)
+            .pb(space::XS),
     )
 }
 
@@ -225,7 +240,9 @@ pub(in crate::ui) fn toast(s: &State, theme: &Theme) -> Option<El> {
                     item.tone,
                     State::dismiss_toast,
                 )
-                .min_w(0.0),
+                .min_w(0.0)
+                .w(0.0)
+                .grow(1.0),
             )
             .child(
                 kit::small_button(

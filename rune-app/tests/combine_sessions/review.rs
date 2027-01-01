@@ -58,20 +58,20 @@ fn eligibility_names_unsent_work_running_bots_and_other_projects() {
 
 #[test]
 fn resend_and_queued_sends_remain_unsent_in_a_background_locked_chat() {
-    for queued in [false, true] {
+    for send_state in [
+        SendState::Failed("Earlier failure".into()),
+        SendState::Queued,
+        SendState::Sending,
+    ] {
         let (mut state, _) = setup();
         let commands = connect(&mut state);
         state.open_listed("soil");
-        state.outbox.items.push(outgoing(if queued {
-            SendState::Queued
-        } else {
-            SendState::Failed("Earlier failure".into())
-        }));
+        state.outbox.items.push(outgoing(send_state.clone()));
         updated(&mut state, job("summarizing", 0));
-        if queued {
-            state.apply(Reply::Bots(Ok(Vec::new())));
-        } else {
-            state.resend("message");
+        match send_state {
+            SendState::Queued => state.apply(Reply::Bots(Ok(Vec::new()))),
+            SendState::Failed(_) => state.resend("message"),
+            _ => {}
         }
         assert!(!input_sent(&commands));
         let message = state.outbox.get("message").unwrap();
@@ -318,8 +318,8 @@ fn deleted_source_updates_the_dialog_and_displays_the_reason() {
     state.open_combine_dialog();
     event(&mut state, "session_deleted", json!({"session_id":"soil"}));
     let rt = pictures::screen(state, (390.0, 844.0), true);
-    let words: Vec<_> = rt
-        .elements()
+    let elements = rt.elements();
+    let words: Vec<_> = elements
         .iter()
         .filter_map(|element| element.text.as_deref())
         .collect();

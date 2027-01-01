@@ -5,6 +5,8 @@ use crate::model::outbox::{Outgoing, SendState};
 use crate::model::wire::Command;
 use rune::{ScrollPos, ScrollSource, Tx};
 
+pub(super) const LOCKED_SEND: &str = "Message not sent because this session is locked.";
+
 const OFFLINE: &str = "Not connected to mahcode";
 
 impl State {
@@ -146,6 +148,10 @@ impl State {
         let Some(session_id) = self.outbox.get(id).map(|m| m.session_id.clone()) else {
             return;
         };
+        if self.session_locked(&session_id) {
+            self.dispatch(id);
+            return;
+        }
         let model = self.session_model(&session_id);
         let fresh = self.take_fresh(&session_id);
         let (Some(model), true, false) = (model, online, fresh) else {
@@ -168,18 +174,24 @@ impl State {
     /// Puts an outbox message on the wire, or says why it cannot go.
     pub(super) fn dispatch(&mut self, id: &str) {
         let online = self.online && self.link.is_some();
+        let locked = self
+            .outbox
+            .get(id)
+            .is_some_and(|m| self.session_locked(&m.session_id));
         self.previewing.remove(id);
         self.forget_held(id);
         let Some(message) = self.outbox.get_mut(id) else {
             return;
         };
-        message.state = if online {
+        message.state = if locked {
+            SendState::Failed(LOCKED_SEND.into())
+        } else if online {
             SendState::Sending
         } else {
             SendState::Failed(OFFLINE.into())
         };
         let (command, session_id) = (message.command(), message.session_id.clone());
-        if let (true, Some(link)) = (online, &self.link) {
+        if let (true, Some(link)) = (online && !locked, &self.link) {
             link(command);
         }
         self.rebuild(&session_id);
@@ -191,6 +203,10 @@ impl State {
         let Some(session_id) = self.outbox.get(id).map(|m| m.session_id.clone()) else {
             return;
         };
+        if self.session_locked(&session_id) {
+            self.dispatch(id);
+            return;
+        }
         if self.checking(&session_id)
             || self.submitting(&session_id)
             || self.has_pending_send(&session_id)
@@ -285,17 +301,39 @@ impl State {
         if !self.online {
             return;
         }
-        let due = self
-            .outbox
-            .items
-            .iter()
-            .find(|m| m.state == SendState::Queued && !self.running(&m.session_id));
+        let due = self.outbox.items.iter().find(|m| {
+            m.state == SendState::Queued
+                && (self.session_locked(&m.session_id) || !self.running(&m.session_id))
+        });
         if let Some(id) = due.map(|m| m.id.clone()) {
             if let Some(message) = self.outbox.get_mut(&id) {
                 message.steer = false;
             }
             // The daemon had it already: nothing is asked a second time.
             self.dispatch(&id);
+        }
+    }
+
+    /// A combine started elsewhere can lock a session with work still in flight.
+    pub(super) fn stop_sends_for_combine(&mut self, session_id: &str) {
+        self.stop_locked_upload(session_id);
+        // Restore a checked or held submission and its original files to its own draft.
+        self.drop_switch(session_id);
+        let mut changed = false;
+        for message in &mut self.outbox.items {
+            if message.session_id == session_id
+                && matches!(
+                    message.state,
+                    SendState::Sending | SendState::Queued | SendState::Steering
+                )
+            {
+                message.state = SendState::Failed(LOCKED_SEND.into());
+                changed = true;
+            }
+        }
+        if changed {
+            self.rebuild(session_id);
+            self.save();
         }
     }
 

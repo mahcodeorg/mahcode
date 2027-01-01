@@ -89,3 +89,34 @@ fn combine_pictures() {
         }
     }
 }
+
+#[test]
+fn long_warning_keeps_open_visible_at_phone_width() {
+    let directory = std::env::var_os("MAHCODE_COMBINE_PICTURES");
+    for (name, scale) in [("phone", 1.0), ("phone-large", 1.4)] {
+        let (mut state, _requests) = super::setup();
+        state.active_page = mahcode_app::ui::ActivePage::Memories;
+        let mut job = super::job("done", 2);
+        job["target_session_id"] = serde_json::json!("result");
+        job["error"] = serde_json::json!(
+            "The source sessions were kept because another tool was still using their worktrees. Open the combined session to read the summary, then return to the source sessions when their work finishes."
+        );
+        super::updated(&mut state, job);
+        let mut rt = screen(state, (390.0, 844.0), true);
+        rt.set_system_text_scale(scale);
+        settle(&mut rt);
+        let (open, _) = rt.presented("combine-open-result").unwrap();
+        let (message, _) = rt.presented("combine-result-message").unwrap();
+        assert!(open[0] + open[2] <= 390.0 && open[0] >= message[0] + message[2]);
+        if let Some(directory) = &directory {
+            let directory = Path::new(directory);
+            std::fs::create_dir_all(directory).unwrap();
+            save(
+                &rt,
+                390,
+                844,
+                &directory.join(format!("open-warning-{name}.png")),
+            );
+        }
+    }
+}

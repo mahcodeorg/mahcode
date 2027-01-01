@@ -269,7 +269,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 return true;
             }
             if ev.key == rune::Key::Escape && s.drawer.is_open() && !s.overlay_open() {
-                s.close_drawer(tx);
+                s.back_drawer(tx);
                 return true;
             }
             if (ev.mods.cmd || ev.mods.ctrl)

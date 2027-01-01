@@ -1,17 +1,18 @@
 //! Selection, daemon job reconciliation, and result navigation.
 
 mod dialog;
+mod result;
 mod view;
 
 pub(in crate::ui) use dialog::dialog;
-pub(in crate::ui) use view::{banner, card, toast, toolbar};
+pub(in crate::ui) use view::{banner, card, phone_selection_reason, toast, toolbar};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rune::TextEdit;
 
 use super::kit::ToastTone;
-use super::{ActivePage, Request, State};
+use super::{Request, State};
 use crate::model::combine::{Answer, Job, Query, Start};
 use crate::model::overview::api::Want;
 use crate::model::overview::types::Session;
@@ -29,7 +30,8 @@ pub struct CombineUi {
     listed: bool,
     finished: HashSet<String>,
     pending: HashMap<String, u64>,
-    result: Option<ResultLink>,
+    result: Option<result::ResultLink>,
+    deleted_source: Option<result::DeletedSource>,
 }
 
 pub(super) struct Dialog {
@@ -39,14 +41,6 @@ pub(super) struct Dialog {
     save_memory: bool,
     pending: Option<u64>,
     error: Option<String>,
-}
-
-struct ResultLink {
-    toast: u64,
-    seconds: f64,
-    target: String,
-    request: Option<u64>,
-    source: Option<String>,
 }
 
 impl CombineUi {
@@ -105,6 +99,31 @@ impl State {
             if self.bots.iter().any(|b| b.session_id == source.id) {
                 return Err("Bot backing sessions cannot be combined");
             }
+            if self.has_pending_send(&source.id)
+                || self.has_preparing_attachments(&source.id)
+                || self.submitting(&source.id)
+                || self.checking(&source.id)
+                || self.outbox.of(&source.id).next().is_some()
+                || self
+                    .chats
+                    .get(&source.id)
+                    .is_some_and(|chat| !chat.waiting.is_empty())
+            {
+                return Err(
+                    "Send or take back unsent messages and finish preparing attachments before combining",
+                );
+            }
+            if self
+                .chats
+                .get(&source.id)
+                .map_or(source.attention().is_some(), |chat| {
+                    chat.question.is_some()
+                        || !chat.permissions.is_empty()
+                        || chat.fallback_attention(source.attention().is_some())
+                })
+            {
+                return Err("Answer pending questions or permission requests before combining");
+            }
             if self.running(&source.id) {
                 return Err("Wait for running sessions to finish before combining");
             }
@@ -155,10 +174,7 @@ impl State {
 
     pub(super) fn combine_navigation(&mut self) {
         self.close_combine_dialog();
-        if let Some(result) = &mut self.combine.result {
-            result.request = None;
-            result.source = None;
-        }
+        self.invalidate_combine_result();
     }
 
     pub fn close_combine_dialog(&mut self) {
@@ -286,11 +302,12 @@ impl State {
 
     fn accept_combine_job(&mut self, ticket: u64, mut job: Job) {
         let id = job.job_id.clone();
-        if self
-            .combine
-            .revisions
-            .get(&id)
-            .is_some_and(|&rev| rev > ticket)
+        if self.combine.finished.contains(&id)
+            || self
+                .combine
+                .revisions
+                .get(&id)
+                .is_some_and(|&rev| rev > ticket)
         {
             return;
         }
@@ -306,7 +323,7 @@ impl State {
             job.queued = old.queued;
         }
         self.combine.revisions.insert(id.clone(), ticket);
-        self.combine.set_job(&id, Some(job));
+        self.install_combine_job(&id, job);
     }
 
     pub(in crate::ui) fn combine_event(&mut self, event: Event) {
@@ -318,7 +335,7 @@ impl State {
                     let id = job.job_id.clone();
                     let revision = self.combine.next();
                     self.combine.revisions.insert(id.clone(), revision);
-                    self.combine.set_job(&id, Some(job));
+                    self.install_combine_job(&id, job);
                 }
             }
             Event::SessionCombineRemoved { job_id } => self.remove_combine(&job_id),
@@ -337,102 +354,40 @@ impl State {
         }
     }
 
+    fn install_combine_job(&mut self, id: &str, job: Job) {
+        let newly_locked: Vec<_> = job
+            .session_ids
+            .iter()
+            .filter(|source| self.combine.job(source).is_none())
+            .cloned()
+            .collect();
+        self.combine.set_job(id, Some(job));
+        for session in newly_locked {
+            self.stop_sends_for_combine(&session);
+        }
+    }
+
+    pub(in crate::ui) fn prune_combine_sources(&mut self, exists: &dyn Fn(&str) -> bool) {
+        if let Some(dialog) = &mut self.combine.dialog {
+            dialog.ids.retain(|id| exists(id));
+        }
+    }
+
     fn update_combine_notice(&mut self, id: &str, update: impl FnOnce(&mut Job)) {
         if let Some(job) = self.combine.jobs.get_mut(id) {
             update(job);
             // The list route does not carry live queue or retry notices.
-        } else {
+        } else if !self.combine.finished.contains(id) {
             self.refresh_combine();
         }
     }
 
     fn remove_combine(&mut self, id: &str) {
+        self.take_deleted_source(id);
+        self.combine.finished.insert(id.to_owned());
         let revision = self.combine.next();
         self.combine.revisions.insert(id.to_owned(), revision);
         self.combine.set_job(id, None);
         self.request(Want::Sessions);
-    }
-
-    fn combine_source_in_front(&self, id: &str) -> bool {
-        self.chat_id().as_deref() == Some(id)
-            && self.active_page == ActivePage::Chat
-            && self.new_session_target().is_none()
-            && !self.has_open_dialog()
-            && !self.overlay_open()
-            && !self.drawer.is_mounted()
-            && !self.overview.sheet.is_mounted()
-            && !self.onboarding.open
-    }
-
-    fn finish_combine(&mut self, job: Job) {
-        if !self.combine.finished.insert(job.job_id.clone()) {
-            return;
-        }
-        self.remove_combine(&job.job_id);
-        let count = job.total.max(job.session_ids.len());
-        let mut message = format!("Combined {count} sessions");
-        let seconds = if job.error.is_some() { 20.0 } else { 6.0 };
-        if let Some(error) = job.error {
-            message.push_str(&format!(". {error}"));
-        }
-        self.show_toast(message, ToastTone::Info);
-        if let Some(target) = job.target_session_id {
-            let source = self
-                .chat_id()
-                .filter(|id| job.session_ids.contains(id) && self.combine_source_in_front(id));
-            let request = source
-                .as_ref()
-                .map(|_| self.ask_combine(Query::Target(target.clone())));
-            self.combine.result = Some(ResultLink {
-                toast: self.toast_seq,
-                seconds,
-                target,
-                request,
-                source,
-            });
-        }
-    }
-
-    fn open_combine_result(&mut self) {
-        let Some(link) = self.combine.result.as_ref().filter(|link| {
-            self.toast
-                .as_ref()
-                .is_some_and(|toast| toast.id == link.toast)
-        }) else {
-            return;
-        };
-        let request = self.ask_combine(Query::Target(link.target.clone()));
-        let link = self.combine.result.as_mut().unwrap();
-        link.request = Some(request);
-        link.source = None;
-    }
-
-    fn combine_target(&mut self, ticket: u64, id: &str, result: Result<Answer, String>) {
-        let Some(link) = self
-            .combine
-            .result
-            .as_mut()
-            .filter(|link| link.request == Some(ticket) && link.target == id)
-        else {
-            return;
-        };
-        link.request = None;
-        let source = link.source.take();
-        if let Ok(Answer::Target(session)) = result {
-            if session.id == id {
-                self.overview.store.upsert_session(*session);
-                if source
-                    .as_deref()
-                    .is_none_or(|source| self.combine_source_in_front(source))
-                {
-                    self.open_listed(id);
-                    self.dismiss_toast();
-                }
-            }
-        } else if source.is_none()
-            && let Err(error) = result
-        {
-            self.show_toast(error, ToastTone::Error);
-        }
     }
 }

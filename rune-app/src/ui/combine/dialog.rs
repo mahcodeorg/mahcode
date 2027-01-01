@@ -9,6 +9,11 @@ pub(in crate::ui) fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El
     let dialog = s.combine.dialog.as_ref()?;
     let count = dialog.ids.len();
     let pending = dialog.pending.is_some();
+    let eligibility = s.combine_sources(&dialog.ids);
+    let error = dialog
+        .error
+        .as_deref()
+        .or_else(|| eligibility.as_ref().err().copied());
     let heading = format!("Combine {count} sessions");
     let placeholder = format!("Combined session ({count} sessions)");
     let sessions: Vec<_> = dialog
@@ -136,7 +141,7 @@ pub(in crate::ui) fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El
                 }
             },
         ))
-        .children(dialog.error.as_ref().map(|error| {
+        .children(error.map(|error| {
             let mut notice = col()
                 .w_full()
                 .px(space::L)
@@ -183,7 +188,7 @@ pub(in crate::ui) fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El
                 Look::Accent,
                 State::start_combine,
             )
-            .disabled(pending || s.combine_sources(&dialog.ids).is_err()),
+            .disabled(pending || eligibility.is_err()),
         );
     Some(kit::sheet_dialog_tx(
         theme,
