@@ -335,18 +335,23 @@ impl State {
         }
     }
 
+    pub(in crate::ui) fn remove_deleted_session_record(&mut self, session_id: &str) {
+        self.overview.store.remove_session(session_id);
+        self.session_actions
+            .recent_deleted
+            .insert(session_id.to_owned());
+        self.session_actions.clear_recent_after = self.session_actions.clear_recent_after.max(1);
+    }
+
     pub(in crate::ui) fn finalize_session_delete(&mut self, session_id: &str) {
         self.on_session_deleted(session_id, false);
         self.forget_session(session_id);
-        self.overview.store.remove_session(session_id);
+        self.remove_deleted_session_record(session_id);
         self.sidebar.session_selection.selected.remove(session_id);
         if self.sidebar.session_selection.anchor.as_deref() == Some(session_id) {
             self.sidebar.session_selection.anchor = None;
         }
-        self.session_actions
-            .recent_deleted
-            .insert(session_id.to_owned());
-        self.mark_post_ok_refresh();
+        self.request(Want::Sessions);
     }
 
     pub(super) fn on_session_renamed(

@@ -862,6 +862,7 @@ impl State {
             Event::SessionDeleted { session_id } => {
                 let combine = self.combine_before_delete(&session_id);
                 self.on_session_deleted(&session_id, true);
+                self.remove_deleted_session_record(&session_id);
                 self.forget_session_overlay_for(&session_id);
                 self.combine_after_delete(combine);
                 after.sessions = true;

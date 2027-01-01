@@ -144,5 +144,5 @@ fn parses_sessions_with_sidebar_fields() {
     assert!(list[0].compacting);
     assert_eq!(list[0].context_tokens, Some(42000));
     assert_eq!(list[0].context_window, Some(200000));
-    assert_eq!(list[0].message_count, 14);
+    assert_eq!(list[0].message_count, Some(14));
 }

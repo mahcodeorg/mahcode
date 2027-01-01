@@ -2,6 +2,7 @@
 
 pub mod bot_dialog;
 pub mod bot_sessions;
+pub(super) mod detail;
 pub mod drag;
 pub mod empty;
 mod flat_list;
@@ -97,6 +98,8 @@ pub struct SidebarUi {
     pub session_dialog: Option<session_dialogs::SessionDialog>,
     /// Session row currently hovered by the pointer.
     pub hovered_session: Option<String>,
+    pub(super) detail: Option<detail::Intent>,
+    detail_pen: bool,
     /// Session row that currently has keyboard focus within.
     pub focused_session: Option<String>,
     /// Session whose `...` button opened a dialog, for focus return on close.
@@ -550,7 +553,12 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .on_scroll_offset_state(|st: &mut State, _, tx| st.measure_drag(tx))
+                .on_pointer_move_local(detail::pointer_moved)
+                .on_scroll_offset_state(|st: &mut State, _, tx| {
+                    if !detail::sidebar_scrolled(st, tx) {
+                        st.measure_drag(tx);
+                    }
+                })
                 .child(list),
         )
     };

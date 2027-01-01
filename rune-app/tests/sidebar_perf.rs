@@ -63,7 +63,7 @@ fn synthetic_state(projects: usize, bots: usize, sessions: usize) -> State {
             title: Some(format!("Task thread {i:03}")),
             status: if i % 9 == 0 { "running" } else { "idle" }.into(),
             unread: i % 13 == 0,
-            message_count: 3,
+            message_count: Some(3),
             context_tokens: Some(15_000),
             context_window: Some(200_000),
             created_at: "2026-12-01T10:00:00Z".into(),

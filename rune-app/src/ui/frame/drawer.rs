@@ -164,6 +164,7 @@ impl State {
         if self.drawer.open || self.drawer.gesture.is_some() {
             return;
         }
+        crate::ui::sidebar::detail::close(self, tx);
         let clock = tx.clock();
         let (window_width, reduced_motion) = self.drawer.window.get();
         self.drawer.text_selected = false;
@@ -181,6 +182,7 @@ impl State {
         if !self.drawer.open || self.drawer.gesture.is_some() {
             return;
         }
+        crate::ui::sidebar::detail::close(self, tx);
         self.end_touch_session_selection();
         self.sidebar.menu = None;
         self.sidebar.bot_dialog.take_if(|f| !f.pending);

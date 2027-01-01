@@ -192,10 +192,12 @@ pub fn run() {
 
     let mut app_spec = spec(app_id::display_name(), ui::view);
     app_spec.poll = Some(ui::poll);
-    let app = App::new(app_spec).chrome(rune::Chrome {
-        drag_regions: true,
-        ..rune::Chrome::DEFAULT
-    });
+    let app = App::new(app_spec)
+        .on_key_capture(ui::detail_key_capture)
+        .chrome(rune::Chrome {
+            drag_regions: true,
+            ..rune::Chrome::DEFAULT
+        });
     state.updater = Some(connection::Updater::from_handle(app.handle()));
 
     // Local-only wake hooks and image preparation live for the whole app lifetime.

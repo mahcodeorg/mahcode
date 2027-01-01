@@ -68,6 +68,11 @@ pub const LAYOUT_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x6c61_7973_796e_
 /// Key for debounced `pinned_tabs` PUTs.
 pub const PINNED_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x7069_6e73_796e_u64);
 
+/// A hover card can have no focused element, so Escape is handled before key routing.
+pub fn detail_key_capture(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    ev.key == rune::Key::Escape && sidebar::detail::close(s, tx)
+}
+
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut dirty = s.sync_server_error();
@@ -89,6 +94,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     dirty |= process_log::poll(s, clock, tx);
     dirty |= viewer::poll(s, clock, tx);
     dirty |= s.poll_drawer(clock, tx);
+    dirty |= sidebar::detail::poll(s, clock, tx);
     if s.drawer.window_width() >= NARROW && s.overview.sheet.is_mounted() {
         s.overview.sheet.close_now();
         dirty = true;
@@ -241,7 +247,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(theme.canvas)
-        .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused))
+        .on_window_focus(|s: &mut State, focused, tx| {
+            if !focused {
+                sidebar::detail::close(s, tx);
+            }
+            s.set_focused(focused);
+        })
         .on_key_preview(move |s: &mut State, ev, tx| {
             if ev.key == rune::Key::Escape
                 && !s.child_stack.is_empty()
@@ -810,7 +821,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(overlay);
     }
     root = root.children(status_bar::overlays(s, &theme, width, height, narrow));
-    root
+    root.children(sidebar::detail::view(s, &theme, cx))
 }
 
 /// A phone with nothing open: the menu button over the empty pane.

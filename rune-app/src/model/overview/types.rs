@@ -96,8 +96,8 @@ pub struct Session {
     #[serde(deserialize_with = "nullable")]
     pub unread: bool,
     pub marked_unread: Option<bool>,
-    #[serde(deserialize_with = "nullable")]
-    pub message_count: u64,
+    pub message_count: Option<u64>,
+    pub ttl_seconds: Option<u64>,
     pub context_tokens: Option<u64>,
     pub context_window: Option<u64>,
     #[serde(deserialize_with = "nullable")]

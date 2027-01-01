@@ -221,24 +221,38 @@ pub fn group_digits(value: u64) -> String {
 /// `relativeTime` of the web.
 pub fn relative_time(iso: &str, now_ms: i64) -> Option<String> {
     let then = chrono::DateTime::parse_from_rfc3339(iso).ok()?;
-    let seconds = ((now_ms - then.timestamp_millis()).max(0) + 500) / 1000;
+    Some(relative_time_with_date(
+        then.timestamp_millis(),
+        now_ms,
+        || {
+            then.with_timezone(&chrono::Local)
+                .format("%b %-d")
+                .to_string()
+        },
+    ))
+}
+
+pub(crate) fn relative_time_with_date(
+    then_ms: i64,
+    now_ms: i64,
+    date: impl FnOnce() -> String,
+) -> String {
+    let seconds = ((now_ms - then_ms).max(0) + 500) / 1000;
     if seconds < 45 {
-        return Some("just now".to_owned());
+        return "just now".to_owned();
     }
     let minutes = (seconds + 30) / 60;
     if minutes < 60 {
-        return Some(format!("{minutes}m ago"));
+        return format!("{minutes}m ago");
     }
     let hours = (minutes + 30) / 60;
     if hours < 24 {
-        return Some(format!("{hours}h ago"));
+        return format!("{hours}h ago");
     }
     let days = (hours + 12) / 24;
-    Some(if days < 7 {
+    if days < 7 {
         format!("{days}d ago")
     } else {
-        then.with_timezone(&chrono::Local)
-            .format("%b %-d")
-            .to_string()
-    })
+        date()
+    }
 }

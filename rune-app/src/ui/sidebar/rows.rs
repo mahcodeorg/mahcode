@@ -62,7 +62,7 @@ fn gauge_tone(level: GaugeLevel) -> GaugeTone {
     }
 }
 
-fn family_slug(family: ModelFamily) -> &'static str {
+pub(super) fn family_slug(family: ModelFamily) -> &'static str {
     match family {
         ModelFamily::Claude => "claude",
         ModelFamily::Gemini => "gemini",
@@ -87,7 +87,7 @@ fn pill(s: &State, model_id: Option<&str>) -> Option<(String, &'static str)> {
 }
 
 /// The window the daemon reports, else the model catalog's.
-fn gauge(
+pub(super) fn gauge(
     models: &[Model],
     tokens: Option<u64>,
     reported: Option<u64>,
@@ -428,6 +428,7 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
             }
         })
         .on_secondary_press(move |st: &mut State, p, tx| {
+            super::detail::close(st, tx);
             let ret = tx
                 .focused()
                 .map(str::to_owned)
@@ -594,6 +595,7 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
             reduced_motion: cx.reduced_motion,
         },
         move |st: &mut State, tx: &mut Tx| {
+            super::detail::close(st, tx);
             let mods = tx.mods();
             st.click_session_row(
                 &session_id,
@@ -606,6 +608,7 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
             );
         },
     );
+    inner = inner.on_pressing_change(super::detail::pressing);
     if !(cx.narrow && cx.touch) {
         inner = inner
             .drag_payload(crate::ui::tabs::SessionDragPayload {
@@ -628,6 +631,7 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
             .label(format!("Actions for {title}"))
             .cursor(Cursor::Pointer)
             .hover_fill(theme.raised)
+            .on_pressing_change(super::detail::pressing)
             .on_press(move |st: &mut State, _tx: &mut Tx| {
                 st.open_session_menu(
                     btn_sid.clone(),
@@ -644,26 +648,50 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
     let lp_id = session.id.clone();
     let sec_focus_key = row_key.clone();
     let lp_focus_key = row_key;
+    let wrap_key = format!("sess-wrap-{}", session.id);
 
-    el().key(format!("sess-wrap-{}", session.id))
+    el().key(wrap_key)
         .w_full()
         .min_w(0.0)
-        .on_hover_change(move |st: &mut State, hovered, _tx| {
+        .on_hover_change(move |st: &mut State, hovered, tx| {
             if hovered {
                 st.sidebar.hovered_session = Some(hover_id.clone());
+                let hover_key = format!("sess-wrap-{hover_id}");
+                if tx.is_hovered(&hover_key) {
+                    super::detail::arm(
+                        st,
+                        &hover_id,
+                        &hover_key,
+                        super::detail::Trigger::Mouse,
+                        tx,
+                    );
+                }
             } else if st.sidebar.hovered_session.as_deref() == Some(hover_id.as_str()) {
                 st.sidebar.hovered_session = None;
+                super::detail::leave(st, &hover_id, super::detail::Trigger::Mouse, tx);
             }
         })
-        .on_focus_within_change(move |st: &mut State, focused, _tx| {
+        .on_focus_within_change(move |st: &mut State, focused, tx| {
             if focused {
                 st.sidebar.focused_session = Some(focus_id.clone());
                 st.sidebar.session_dialog_opener = None;
+                if tx.focus_visible() {
+                    let anchor = format!("sess-wrap-{focus_id}");
+                    super::detail::arm(
+                        st,
+                        &focus_id,
+                        &anchor,
+                        super::detail::Trigger::Keyboard,
+                        tx,
+                    );
+                }
             } else if st.sidebar.focused_session.as_deref() == Some(focus_id.as_str()) {
                 st.sidebar.focused_session = None;
+                super::detail::leave(st, &focus_id, super::detail::Trigger::Keyboard, tx);
             }
         })
         .on_secondary_press(move |st: &mut State, p, tx| {
+            super::detail::close(st, tx);
             let ret = tx
                 .focused()
                 .map(str::to_owned)

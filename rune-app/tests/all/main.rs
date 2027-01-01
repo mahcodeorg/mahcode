@@ -199,6 +199,8 @@ mod servers_ui;
 mod session_card;
 #[path = "../session_chat.rs"]
 mod session_chat;
+#[path = "../session_detail_hover.rs"]
+mod session_detail_hover;
 #[path = "../session_entry_points.rs"]
 mod session_entry_points;
 #[path = "../session_menu.rs"]

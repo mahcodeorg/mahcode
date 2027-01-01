@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod bot_sessions;
+pub mod detail;
 pub mod model_info;
 pub mod order;
 pub mod selection;
