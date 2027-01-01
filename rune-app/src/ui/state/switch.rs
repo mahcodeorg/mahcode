@@ -290,6 +290,7 @@ impl State {
         self.composer_more = None;
         self.attach_menu = None;
         self.session_permissions.clear();
+        self.combine = Default::default();
         self.handoff = Default::default();
         self.branches = Default::default();
         self.actions = None;

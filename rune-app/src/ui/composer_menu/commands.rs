@@ -29,7 +29,7 @@ pub fn is_open(s: &State) -> bool {
     };
     if s.session_private(&sid)
         || s.input_blocked(&sid)
-        || s.handoff_locked(&sid)
+        || s.session_locked(&sid)
         || s.session_role(&sid) == Some(Role::Child)
         || !s.attachments_of(&sid).is_empty()
     {

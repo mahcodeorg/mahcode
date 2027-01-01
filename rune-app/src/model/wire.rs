@@ -302,6 +302,22 @@ pub enum Event {
         #[serde(default)]
         override_current: bool,
     },
+    SessionCombineUpdated {
+        #[serde(flatten)]
+        job: super::combine::Job,
+    },
+    SessionCombineRemoved {
+        job_id: String,
+    },
+    SessionCombineRetry {
+        job_id: String,
+        #[serde(flatten)]
+        retry: super::compaction::ModelRetry,
+    },
+    SessionCombineQueued {
+        job_id: String,
+        waiting: bool,
+    },
     SessionHandoffFinished {
         session_id: String,
     },

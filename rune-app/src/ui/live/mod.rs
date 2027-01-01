@@ -140,6 +140,7 @@ impl State {
         self.auth = AuthState::Ok;
         let back = std::mem::take(&mut self.lost);
         self.watch();
+        self.refresh_combine();
         for chat in self.chats.values_mut() {
             if let Some(q) = &mut chat.question {
                 q.offline_error = false;
@@ -683,6 +684,10 @@ impl State {
             ev @ (Event::StepProgress { .. }
             | Event::WatchdogStatus { .. }
             | Event::ProjectCompactionSettings { .. }) => self.telemetry_event(&ev),
+            event @ (Event::SessionCombineUpdated { .. }
+            | Event::SessionCombineRemoved { .. }
+            | Event::SessionCombineRetry { .. }
+            | Event::SessionCombineQueued { .. }) => self.combine_event(event),
             Event::SessionHandoffStarted {
                 session_id,
                 model,
@@ -855,8 +860,10 @@ impl State {
                 self.refresh_open_session_permission(&session_id);
             }
             Event::SessionDeleted { session_id } => {
+                let combine = self.combine_before_delete(&session_id);
                 self.on_session_deleted(&session_id, true);
                 self.forget_session_overlay_for(&session_id);
+                self.combine_after_delete(combine);
                 after.sessions = true;
                 after.bots |= self.bot_of(&session_id).is_some();
             }

@@ -22,6 +22,7 @@ impl State {
         self.app_settings.open = false;
         self.reset_drawer();
         self.overview.list_open = false;
+        self.invalidate_combine_result();
         self.active_page = ActivePage::Automations;
         self.overview.sheet.close_now();
         self.telemetry.close();

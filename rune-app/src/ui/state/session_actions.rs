@@ -299,6 +299,7 @@ impl State {
     }
 
     pub fn bulk_delete_sessions(&mut self, session_ids: &[String]) {
+        self.end_touch_session_selection();
         let ids: Vec<String> = session_ids
             .iter()
             .filter(|id| self.overview.store.session(id).is_some())

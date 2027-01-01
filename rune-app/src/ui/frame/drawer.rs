@@ -150,6 +150,7 @@ impl State {
     /// Puts the drawer away at once, with the row menu and fork dialog it may hold: they live in
     /// the drawer on a phone, and left in the state they would block every swipe.
     pub fn reset_drawer(&mut self) {
+        self.end_touch_session_selection();
         self.drawer.reset();
         self.sidebar.menu = None;
         // A dialog waiting for its reply stays, to show what came of it.
@@ -180,6 +181,7 @@ impl State {
         if !self.drawer.open || self.drawer.gesture.is_some() {
             return;
         }
+        self.end_touch_session_selection();
         self.sidebar.menu = None;
         self.sidebar.bot_dialog.take_if(|f| !f.pending);
         self.sidebar.options_open = false;
@@ -189,6 +191,12 @@ impl State {
         let pw = swipe::panel_width(window_width);
         self.drawer.slide_to(false, pw, 1.0, clock, reduced_motion);
         self.arm_settle(tx);
+    }
+
+    pub(in crate::ui) fn back_drawer(&mut self, tx: &mut Tx) {
+        if !self.end_touch_session_selection() {
+            self.close_drawer(tx);
+        }
     }
 
     fn arm_settle(&mut self, tx: &mut Tx) {
@@ -201,6 +209,7 @@ impl State {
     pub fn overlay_open(&self) -> bool {
         self.app_settings.open
             || self.picker.open
+            || self.combine.dialog.is_some()
             || self.handoff.dialog.is_some()
             || self.branches.open.is_some()
             || self.permission_picker.open
@@ -314,6 +323,9 @@ impl State {
                     Direction::Closing => !go,
                 };
                 self.drawer.text_selected = false;
+                if !open {
+                    self.end_touch_session_selection();
+                }
                 self.drawer.slide_to(open, held.width, f, tx.clock(), false);
                 self.arm_settle(tx);
             }
@@ -426,7 +438,7 @@ pub fn layer(
             .on_drag(|s: &mut State, drag, tx| s.drawer_swipe(drag, tx, Direction::Closing))
             .on_key(|s: &mut State, ev, tx| {
                 if ev.key == Key::Escape {
-                    s.close_drawer(tx);
+                    s.back_drawer(tx);
                     return true;
                 }
                 false

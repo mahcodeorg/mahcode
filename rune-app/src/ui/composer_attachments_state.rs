@@ -82,7 +82,7 @@ impl State {
         let role = self.session_role(&id);
         if self.session_private(&id) || role == Some(Role::Child) {
             FileIntake::NoBox
-        } else if role.is_none() || self.lost || self.handoff_locked(&id) {
+        } else if role.is_none() || self.lost || self.session_locked(&id) {
             FileIntake::Locked
         } else {
             FileIntake::Open
@@ -161,7 +161,7 @@ impl State {
         let Some(session_id) = self.attach_key() else {
             return;
         };
-        if handles.is_empty() {
+        if handles.is_empty() || self.combine.job(&session_id).is_some() {
             return;
         }
         match self.file_intake() {
@@ -390,6 +390,9 @@ impl State {
         let Some(session_id) = self.chat_id() else {
             return;
         };
+        if self.session_locked(&session_id) {
+            return;
+        }
         let Some(entry) = self.attachments.get_mut(&session_id) else {
             return;
         };
@@ -428,7 +431,9 @@ impl State {
     }
 
     pub(crate) fn start_send_with_attachments(&mut self, session_id: &str, text: String) {
-        if self.pending_send.contains_key(session_id) || self.has_preparing_attachments(session_id)
+        if self.session_locked(session_id)
+            || self.pending_send.contains_key(session_id)
+            || self.has_preparing_attachments(session_id)
         {
             return;
         }
@@ -451,7 +456,40 @@ impl State {
         self.drive_pending_send(session_id, None);
     }
 
+    pub(in crate::ui) fn stop_locked_upload(&mut self, session_id: &str) {
+        let Some(pending) = self.pending_send.remove(session_id) else {
+            return;
+        };
+        use crate::ui::send::LOCKED_SEND;
+        let entry = self.attachments.entry(session_id.to_owned()).or_default();
+        if !entry.errors.iter().any(|error| error == LOCKED_SEND) {
+            entry.errors.push(LOCKED_SEND.into());
+        }
+        let current = if self.chat_id().as_deref() == Some(session_id) {
+            &self.draft.text
+        } else {
+            self.drafts.get(session_id).map_or("", String::as_str)
+        };
+        if !pending.text.is_empty() && current.trim() != pending.text {
+            let text = if current.is_empty() {
+                pending.text
+            } else {
+                format!("{}\n{current}", pending.text)
+            };
+            if self.chat_id().as_deref() == Some(session_id) {
+                self.draft = rune::TextEdit::new(text);
+            } else {
+                self.drafts.insert(session_id.to_owned(), text);
+            }
+        }
+        self.save();
+    }
+
     fn drive_pending_send(&mut self, session_id: &str, tx: Option<&mut Tx>) {
+        if self.session_locked(session_id) {
+            self.stop_locked_upload(session_id);
+            return;
+        }
         let Some(pending) = self.pending_send.get(session_id).cloned() else {
             return;
         };

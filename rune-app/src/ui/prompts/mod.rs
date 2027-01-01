@@ -21,6 +21,7 @@ pub(super) fn cards(s: &State, session_id: &str, theme: &Theme, narrow: bool) ->
             theme,
             narrow,
             count > 1,
+            s.session_locked(session_id) || s.session_locked(&prompt.session_id),
         ));
     }
     if let Some(q) = &chat.question {
@@ -32,6 +33,7 @@ pub(super) fn cards(s: &State, session_id: &str, theme: &Theme, narrow: bool) ->
                 .filter(|d| d.call_id == q.call_id),
             theme,
             narrow,
+            s.session_locked(session_id),
         ));
     }
     match out.len() {
@@ -92,6 +94,9 @@ impl State {
 
     /// Toggles an option in the current question draft for `session_id` if `call_id` still matches.
     pub fn toggle_question_option(&mut self, session_id: &str, call_id: &str, index: usize) {
+        if self.session_locked(session_id) {
+            return;
+        }
         let Some(chat) = self.chats.get_mut(session_id) else {
             return;
         };
@@ -120,6 +125,9 @@ impl State {
     /// Sends the composed answer for `session_id`'s pending question if `call_id` matches.
     /// Keeps the card and draft if offline; clears them only when sent.
     pub fn answer_question(&mut self, session_id: &str, call_id: &str) {
+        if self.session_locked(session_id) {
+            return;
+        }
         let Some(chat) = self.chats.get_mut(session_id) else {
             return;
         };
@@ -180,6 +188,9 @@ impl State {
             return;
         };
         let owner_session = prompt.session_id.clone();
+        if self.session_locked(session_id) || self.session_locked(&owner_session) {
+            return;
+        }
         if !self.online || self.link.is_none() {
             for chat in self.chats.values_mut() {
                 for p in &mut chat.permissions {

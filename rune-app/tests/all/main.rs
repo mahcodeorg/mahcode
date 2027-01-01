@@ -31,6 +31,8 @@ mod bot_order;
 mod bot_sessions;
 #[path = "../branch_picker/mod.rs"]
 mod branch_picker;
+#[path = "../combine_sessions.rs"]
+mod combine_sessions;
 #[path = "../compaction_and_context.rs"]
 mod compaction_and_context;
 #[path = "../compaction_perf.rs"]

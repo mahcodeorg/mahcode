@@ -132,8 +132,9 @@ impl State {
                 false
             }
             _ => {
-                self.toast_due = Some((id, clock + TOAST_SECONDS));
-                tx.wake_at(clock + TOAST_SECONDS);
+                let due = clock + self.combine.toast_seconds(id).unwrap_or(TOAST_SECONDS);
+                self.toast_due = Some((id, due));
+                tx.wake_at(due);
                 false
             }
         }

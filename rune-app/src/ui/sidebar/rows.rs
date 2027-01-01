@@ -540,7 +540,14 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
         model_id,
     );
     let ago = format_ago(Some(last_at(session)), cx.now_ms);
-    let activity = if session.handing_off {
+    let combine = s.combine.job(&session.id);
+    let activity = if let Some(job) = combine {
+        Some(match job.status.as_str() {
+            "failed" => "Failed",
+            "paused" => "Paused",
+            _ => "Combining…",
+        })
+    } else if session.handing_off {
         Some("Handing off")
     } else if session.summarizing {
         Some("Summarizing")
@@ -549,7 +556,9 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
     } else {
         None
     };
-    let state = if activity.is_some() {
+    let state = if combine.is_some_and(|job| job.needs_attention()) {
+        RingState::Failed
+    } else if activity.is_some() {
         RingState::Working
     } else {
         ring_state(session_ui_state(session, false))
