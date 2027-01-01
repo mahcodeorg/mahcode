@@ -10,10 +10,13 @@ pub(in crate::ui) fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El
     let count = dialog.ids.len();
     let pending = dialog.pending.is_some();
     let eligibility = s.combine_sources(&dialog.ids);
-    let error = dialog
-        .error
-        .as_deref()
-        .or_else(|| eligibility.as_ref().err().copied());
+    // While the start is in flight the job's own lock is expected, not an error. Too few
+    // sources outranks what the daemon said about an earlier try.
+    let blocked = eligibility.as_ref().err().copied().filter(|_| !pending);
+    let error = match dialog.error.as_deref() {
+        Some(error) if count >= 2 => Some(error),
+        _ => blocked,
+    };
     let heading = format!("Combine {count} sessions");
     let placeholder = format!("Combined session ({count} sessions)");
     let sessions: Vec<_> = dialog

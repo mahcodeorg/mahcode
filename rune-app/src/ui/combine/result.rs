@@ -46,14 +46,10 @@ impl State {
     pub(in crate::ui) fn combine_before_delete(&mut self, id: &str) -> Option<(String, bool)> {
         let front = self.combine_front();
         if let Some(candidate) = self.combine.deleted_source.take() {
-            let same_job = self
-                .combine
-                .job(id)
-                .is_some_and(|job| job.job_id == candidate.job_id);
-            return Some((
-                candidate.job_id,
-                same_job && front.is_some() && candidate.front == front,
-            ));
+            // Any later deletion, also of a source's child session or of an unrelated one,
+            // only moves the focus on its own: what counts is that the person has not.
+            let stayed = front.is_some() && candidate.front == front;
+            return Some((candidate.job_id, stayed));
         }
         let job = self.combine.job(id)?;
         (job.status == "cleaning_up" && front.as_ref().and_then(|f| f.0.as_deref()) == Some(id))

@@ -266,7 +266,6 @@ pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
             None,
             move |st: &mut State, tx: &mut Tx| {
                 st.close_session_menu(tx, true);
-                st.combine.touch_selection = true;
                 st.click_session_row(
                     &sid,
                     &[],
@@ -275,6 +274,7 @@ pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
                         ..Default::default()
                     },
                 );
+                st.combine.touch_selection = !st.sidebar.session_selection.selected.is_empty();
             },
         ));
     }

@@ -189,7 +189,9 @@ impl SidebarUi {
 impl State {
     /// Switches the left menu's tab and lets go of anything the old list was showing.
     pub(in crate::ui) fn end_touch_session_selection(&mut self) -> bool {
-        if !std::mem::take(&mut self.combine.touch_selection) {
+        if !std::mem::take(&mut self.combine.touch_selection)
+            || self.sidebar.session_selection.selected.is_empty()
+        {
             return false;
         }
         self.sidebar.session_selection = Default::default();
@@ -212,6 +214,7 @@ impl State {
         self.sidebar.focused_space = None;
         self.sidebar.hovered_session = None;
         self.sidebar.focused_session = None;
+        self.combine.touch_selection = false;
         self.sidebar.session_selection =
             crate::model::sidebar::selection::SelectionState::default();
     }
@@ -222,7 +225,9 @@ impl State {
         ordered_ids: &[String],
         mut modifiers: crate::model::sidebar::selection::ClickModifiers,
     ) {
-        if self.combine.touch_selection && !self.sidebar.session_selection.selected.is_empty() {
+        // An emptied selection (a source deleted elsewhere) has left the mode.
+        self.combine.touch_selection &= !self.sidebar.session_selection.selected.is_empty();
+        if self.combine.touch_selection {
             modifiers.ctrl = true;
         }
         if let Some(next) = crate::model::sidebar::selection::apply_row_click_selection(
