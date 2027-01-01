@@ -165,6 +165,10 @@ mod project_list;
 mod prompts;
 #[path = "../prompts_review.rs"]
 mod prompts_review;
+#[path = "../push.rs"]
+mod push;
+#[path = "../qr_scan.rs"]
+mod qr_scan;
 #[path = "../rail_model.rs"]
 mod rail_model;
 #[path = "../rail_ui.rs"]
@@ -245,6 +249,8 @@ mod space_dialogs;
 mod space_groups;
 #[path = "../space_menu.rs"]
 mod space_menu;
+#[path = "../state_dir.rs"]
+mod state_dir;
 #[path = "../status_bar.rs"]
 mod status_bar;
 #[path = "../status_bar_live.rs"]

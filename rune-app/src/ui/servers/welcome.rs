@@ -1,4 +1,4 @@
-//! Welcome screen shown on a fresh Android install before any remote server is configured.
+//! Welcome screen shown on a fresh phone or tablet install before any remote server is configured.
 
 use rune::{Align, El, col, el, row, text};
 

@@ -10,6 +10,8 @@ APP_DIR="$ROOT/rune-app"
 MANIFEST="$APP_DIR/Cargo.toml"
 APP_ID_RS="$APP_DIR/src/model/app_id.rs"
 ICON_SVG="$ROOT/macos/AppIcon.svg"
+# shellcheck source=scripts/macos-profile.sh
+source "$ROOT/scripts/macos-profile.sh"
 
 # The tool set the app is built with.
 RUST_VERSION="1.100.1"
@@ -41,7 +43,9 @@ Options:
 
 Signing comes only from the environment (never from arguments or files):
   macos    APPLE_SIGN_IDENTITY (default: ad-hoc), APPLE_NOTARY_PROFILE or
-           APPLE_NOTARY_KEY + APPLE_NOTARY_KEY_ID + APPLE_NOTARY_ISSUER_ID
+           APPLE_NOTARY_KEY + APPLE_NOTARY_KEY_ID + APPLE_NOTARY_ISSUER_ID,
+           APPLE_MACOS_PROVISIONING_PROFILE (path, needs APPLE_SIGN_IDENTITY): push
+           notifications; without it the app has none
   ios      APPLE_SIGN_IDENTITY and APPLE_PROVISIONING_PROFILE (path), both required
            unless --no-sign
   android  RUNE_ANDROID_KEYSTORE, RUNE_ANDROID_STORE_PASS, RUNE_ANDROID_KEY_ALIAS,
@@ -133,6 +137,16 @@ if [[ "$PLATFORM" == "ios" && "$NO_SIGN" -eq 0 ]]; then
     [[ -n "${APPLE_SIGN_IDENTITY:-}" && -n "${APPLE_PROVISIONING_PROFILE:-}" ]] ||
         die "a device build needs APPLE_SIGN_IDENTITY and APPLE_PROVISIONING_PROFILE in the environment. Use 'ios-sim' for the Simulator, or --no-sign."
     [[ -f "$APPLE_PROVISIONING_PROFILE" ]] || die "APPLE_PROVISIONING_PROFILE does not name a file"
+fi
+MAC_PROFILE=""
+if [[ "$PLATFORM" == "macos" && -n "${APPLE_MACOS_PROVISIONING_PROFILE:-}" ]]; then
+    MAC_PROFILE="$APPLE_MACOS_PROVISIONING_PROFILE"
+    [[ -f "$MAC_PROFILE" ]] || die "APPLE_MACOS_PROVISIONING_PROFILE does not name a file"
+    identity="${APPLE_SIGN_IDENTITY:-${RUNE_BUNDLE_SIGN_IDENTITY:-}}"
+    [[ -n "$identity" && "$identity" != "-" ]] ||
+        die "APPLE_MACOS_PROVISIONING_PROFILE needs APPLE_SIGN_IDENTITY"
+    require_push_profile "$MAC_PROFILE" "$APP_ID" ||
+        die "the macOS provisioning profile cannot be used for push notifications"
 fi
 
 # ---- tools ----------------------------------------------------------------------------------
@@ -304,6 +318,7 @@ quiet_secrets() {
     "$@" 2>&1 | python3 -I -S -u -c '
 import os, sys
 names = ("APPLE_SIGN_IDENTITY", "RUNE_BUNDLE_SIGN_IDENTITY", "APPLE_PROVISIONING_PROFILE",
+         "APPLE_MACOS_PROVISIONING_PROFILE",
          "APPLE_NOTARY_PROFILE", "APPLE_NOTARY_KEY", "APPLE_NOTARY_KEY_ID",
          "APPLE_NOTARY_ISSUER_ID", "RUNE_ANDROID_KEYSTORE", "RUNE_ANDROID_STORE_PASS",
          "RUNE_ANDROID_KEYSTORE_PASS", "RUNE_ANDROID_KEY_ALIAS", "RUNE_ANDROID_KEY_PASS")
@@ -352,6 +367,47 @@ PRODUCTS=()
 
 # ---- platforms ------------------------------------------------------------------------------
 
+# notarize <file>: sends it to Apple and waits.
+notarize() {
+    local auth=()
+    if [[ -n "${APPLE_NOTARY_PROFILE:-}" ]]; then
+        auth=(--keychain-profile "$APPLE_NOTARY_PROFILE")
+    else
+        auth=(--key "$APPLE_NOTARY_KEY" --key-id "${APPLE_NOTARY_KEY_ID:-}"
+            --issuer "${APPLE_NOTARY_ISSUER_ID:-}")
+    fi
+    quiet_secrets xcrun notarytool submit "$1" "${auth[@]}" --wait
+}
+
+# `rune bundle` signs by itself and has no place for a file in Contents, so an app with push is
+# signed again here, with the profile inside, and packaged after that.
+sign_with_push() {
+    local app="$STAGE/bundle/$APP_NAME.app" identity="${APPLE_SIGN_IDENTITY:-${RUNE_BUNDLE_SIGN_IDENTITY:-}}"
+    cp "$MAC_PROFILE" "$app/Contents/embedded.provisionprofile"
+    write_push_entitlements "$STAGE/push.entitlements"
+    quiet_secrets codesign --force --options runtime --timestamp \
+        --entitlements "$STAGE/push.entitlements" --sign "$identity" "$app"
+    quiet_secrets codesign --verify --strict "$app"
+
+    rm -f "$STAGE"/bundle/*.zip "$STAGE"/bundle/*.dmg
+    local zip="$STAGE/bundle/app.zip"
+    ditto -c -k --keepParent "$app" "$zip"
+    [[ -n "${APPLE_NOTARY_PROFILE:-}${APPLE_NOTARY_KEY:-}" ]] || return 0
+    notarize "$zip"
+    xcrun stapler staple "$app"
+    rm "$zip"
+    ditto -c -k --keepParent "$app" "$zip"
+
+    mkdir "$STAGE/dmg"
+    ditto "$app" "$STAGE/dmg/$APP_NAME.app"
+    ln -s /Applications "$STAGE/dmg/Applications"
+    local dmg="$STAGE/bundle/app.dmg"
+    hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGE/dmg" -format UDZO "$dmg"
+    quiet_secrets codesign --force --timestamp --sign "$identity" "$dmg"
+    notarize "$dmg"
+    xcrun stapler staple "$dmg"
+}
+
 build_macos() {
     export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
     local iconset="$STAGE/AppIcon.iconset" size
@@ -362,25 +418,31 @@ build_macos() {
     done
     iconutil -c icns "$iconset" -o "$STAGE/AppIcon.icns"
 
-    local formats="app,app-zip"
+    local formats="app,app-zip" expected_dmg=0
     local args=(--manifest-path "$MANIFEST" --target aarch64-apple-darwin --target-dir "$TARGET_DIR"
         --name "$APP_NAME" --id "$APP_ID" --version "$VERSION" --build-version "$BUILD_NUMBER"
-        --min-macos "$MIN_MACOS" --icon "$STAGE/AppIcon.icns" --out-dir "$STAGE/bundle")
+        --min-macos "$MIN_MACOS" --scheme mahcode --icon "$STAGE/AppIcon.icns" --out-dir "$STAGE/bundle")
     [[ -z "$FEATURES" ]] || args+=(--features "$FEATURES")
     [[ "$PROFILE" == "release" ]] || args+=(--debug)
-    if [[ -z "${APPLE_SIGN_IDENTITY:-}${RUNE_BUNDLE_SIGN_IDENTITY:-}" ]]; then
+    if [[ -n "$MAC_PROFILE" ]]; then
+        # Packaged and notarized by sign_with_push.
+        formats="app"
+        [[ -z "${APPLE_NOTARY_PROFILE:-}${APPLE_NOTARY_KEY:-}" ]] || expected_dmg=1
+    elif [[ -z "${APPLE_SIGN_IDENTITY:-}${RUNE_BUNDLE_SIGN_IDENTITY:-}" ]]; then
         args+=(--sign-identity -)
     elif [[ -n "${APPLE_NOTARY_PROFILE:-}${APPLE_NOTARY_KEY:-}" ]]; then
         args+=(--notarize)
         formats="app,app-zip,dmg"
+        expected_dmg=1
     fi
     quiet_secrets rune bundle "${args[@]}" --format "$formats"
+    [[ -z "$MAC_PROFILE" ]] || sign_with_push
 
     rm -rf "${DEST:?}/$APP_NAME.app"
     ditto "$STAGE/bundle/$APP_NAME.app" "$DEST/$APP_NAME.app"
     mv "$STAGE"/bundle/*.zip "$DEST/$MAC_ZIP"
     PRODUCTS+=("$DEST/$APP_NAME.app" "$DEST/$MAC_ZIP")
-    if [[ "$formats" == *dmg ]]; then
+    if [[ "$expected_dmg" -eq 1 ]]; then
         mv "$STAGE"/bundle/*.dmg "$DEST/$MAC_DMG"
         PRODUCTS+=("$DEST/$MAC_DMG")
     fi
@@ -530,13 +592,23 @@ PY
         args+=(--target device --no-sign --privacy-manifest "$STAGE/PrivacyInfo.xcprivacy")
     else
         product="$DEST/$BASE-ios-sim$SUFFIX.zip"
-        args+=(--target sim --sign - --icon "$STAGE/icon.png")
+        args+=(--target sim --no-sign --icon "$STAGE/icon.png")
     fi
     CARGO_TARGET_DIR="$TARGET_DIR" quiet_secrets "$ios_app" "${args[@]}"
 
+    local app="$STAGE/bundle/$APP_NAME.app"
+    # Add the scheme to Rune's generated plist before either device or simulator signing.
+    plutil -insert CFBundleURLTypes -json \
+        "[{\"CFBundleURLName\":\"$APP_ID.pair\",\"CFBundleURLSchemes\":[\"mahcode\"]}]" "$app/Info.plist"
+    # For the QR scanner of the pairing window. Not in Cargo.toml: the Mac app has no camera use.
+    plutil -replace NSCameraUsageDescription -string \
+        "mahcode uses the camera to scan the pairing QR code." "$app/Info.plist"
     if [[ "$PLATFORM" == "ios" ]]; then
-        ios_store_fixes "$STAGE/bundle/$APP_NAME.app"
-        [[ "$NO_SIGN" -eq 1 ]] || ios_sign_and_pack "$STAGE/bundle/$APP_NAME.app" "$product"
+        ios_store_fixes "$app"
+        [[ "$NO_SIGN" -eq 1 ]] || ios_sign_and_pack "$app" "$product"
+    else
+        codesign --force --sign - --timestamp=none "$app"
+        codesign --verify --strict "$app"
     fi
 
     rm -rf "${DEST:?}/$APP_NAME.app"

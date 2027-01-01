@@ -87,6 +87,11 @@ path = "tests/servers_switch.rs"
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "d139a5fbb6fb49b76dc804aecb3fb7d6dbf3589c", features = ["native-file-dialog"] }
 
+# Push notifications of the iPhone and Mac apps. Same URL and revision as `rune` above.
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "d139a5fbb6fb49b76dc804aecb3fb7d6dbf3589c" }
+rune-objc = { git = "https://github.com/anomalyco/rune", rev = "d139a5fbb6fb49b76dc804aecb3fb7d6dbf3589c" }
+
 [profile.dev]
 opt-level = 1
 [profile.dev.package."*"]

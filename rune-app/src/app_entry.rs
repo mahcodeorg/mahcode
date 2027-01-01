@@ -32,6 +32,7 @@ fn parse_settings_section(name: &str) -> Option<SettingsSection> {
     match name.trim().to_ascii_lowercase().as_str() {
         "general" => Some(SettingsSection::General),
         "appearance" => Some(SettingsSection::Appearance),
+        "notifications" => Some(SettingsSection::Notifications),
         "keyboard" => Some(SettingsSection::Keyboard),
         "models" => Some(SettingsSection::Models),
         "utility" => Some(SettingsSection::Utility),
@@ -48,10 +49,15 @@ fn parse_settings_section(name: &str) -> Option<SettingsSection> {
     }
 }
 
-/// On Android, `127.0.0.1:4040` has no local daemon, so first start opens pairing when no
-/// non-local server has been configured yet.
-pub fn should_open_pairing_on_start(is_android: bool, server_list: &ServerList) -> bool {
-    is_android
+/// Whether `os` (as in `std::env::consts::OS`) is a phone or tablet system.
+pub fn is_phone_os(os: &str) -> bool {
+    matches!(os, "android" | "ios")
+}
+
+/// On a phone, `127.0.0.1:4040` has no local daemon, so first start shows the welcome screen
+/// and opens pairing when no non-local server has been configured yet.
+pub fn should_open_pairing_on_start(is_phone: bool, server_list: &ServerList) -> bool {
+    is_phone
         && server_list
             .servers
             .iter()
@@ -138,6 +144,37 @@ fn spec<S: 'static>(title: &'static str, view: fn(&S, &mut Cx<S>) -> El) -> AppS
     spec
 }
 
+/// Notifications of the phone and Mac apps. Before the app has launched, so that the tap
+/// which started it is heard.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn start_push(state: &mut State, handle: rune::AppHandle<State>) {
+    use crate::model::push::{PUSH_FILE, worker};
+
+    let Some(updater) = state.updater.clone() else {
+        return;
+    };
+    let path = state
+        .servers_path
+        .as_deref()
+        .map(|p| p.with_file_name(PUSH_FILE));
+    let native = Arc::new(ui::push_apple::AppleNative::new(updater));
+    let vault = Arc::clone(&state.token_vault);
+    let tx = state.connect_push(native, vault, path, move |outcome| {
+        handle.update(move |state: &mut State, _| {
+            if matches!(outcome, worker::Outcome::Tap { .. }) {
+                #[cfg(target_os = "macos")]
+                rune_notify::bring_to_front();
+            }
+            state.apply_push(outcome);
+        });
+    });
+    ui::push_apple::listen_for_taps(move |fields| {
+        if let Some(target) = crate::model::push::parse_tap(&fields) {
+            let _ = tx.send(worker::Command::Tap(target));
+        }
+    });
+}
+
 /// Starts the Rune UI application.
 pub fn run() {
     // Scrolled content moves by whole pixels, as in a browser: between two pixels, thin card borders
@@ -184,7 +221,7 @@ pub fn run() {
     let mut state = State::new(source.name(), send);
     state.headless = headless;
     let open_pairing =
-        !headless && should_open_pairing_on_start(cfg!(target_os = "android"), &servers);
+        !headless && should_open_pairing_on_start(is_phone_os(std::env::consts::OS), &servers);
     state.servers = servers;
     state.servers_path = servers_path;
     state.active_server_id = active_server_id;
@@ -296,5 +333,27 @@ pub fn run() {
         );
     }
 
-    app.init(move || state).app_id(app_id::app_id()).run();
+    #[cfg(target_os = "ios")]
+    {
+        state.qr_scanner = Some(Arc::new(ui::qr_scanner_ios::IosScanner));
+    }
+
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    if !headless {
+        start_push(&mut state, app.handle());
+    }
+
+    // State already holds the saved servers when Rune drains its cold-launch URL inbox.
+    app.on_open_url(|state, url, _| {
+        let handled = state.open_pairing_url(url);
+        #[cfg(target_os = "macos")]
+        if handled && !state.headless {
+            rune_notify::bring_to_front();
+        }
+        let _ = handled;
+    })
+    .on_remote_notification_token(|state: &mut State, token, _| state.push_token(token))
+    .init(move || state)
+    .app_id(app_id::app_id())
+    .run();
 }

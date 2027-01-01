@@ -324,11 +324,23 @@ impl State {
             || !self.focused
             || !self.transcript_visible(false)
             || self.onboarding.open
+            || self.pairing.is_some()
         {
             return;
         }
         if let Some(bot) = self.bots.iter_mut().find(|b| b.session_id == session_id) {
             bot.unread = false;
+            self.ask(Request::MarkRead {
+                session_id: session_id.to_owned(),
+            });
+        } else if self.overview.store.session(session_id).is_some_and(|s| {
+            // A "mark as unread" by hand stays.
+            s.parent_session_id.is_none() && !s.private && s.marked_unread != Some(true)
+        }) {
+            // The daemon sends no notification for what has been read.
+            self.overview
+                .store
+                .set_session_unread(session_id, false, Some(false));
             self.ask(Request::MarkRead {
                 session_id: session_id.to_owned(),
             });
@@ -361,6 +373,14 @@ impl State {
         }
         if focused {
             self.mark_read_if_unread();
+            if let Some(id) = self.chat_id()
+                && self
+                    .chats
+                    .get(&id)
+                    .is_some_and(|c| c.question.is_some() || !c.permissions.is_empty())
+            {
+                self.mark_read(&id);
+            }
             self.status_bar_refocused();
         }
     }

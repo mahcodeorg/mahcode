@@ -25,6 +25,10 @@ pub mod permission_picker;
 pub mod preferences;
 pub mod process_log;
 mod prompts;
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+pub mod push_apple;
+#[cfg(target_os = "ios")]
+pub mod qr_scanner_ios;
 mod send;
 pub mod servers;
 pub mod session_card;
@@ -69,6 +73,7 @@ pub const PINNED_SYNC_WAKE: rune::WakeKey = rune::WakeKey::new(0x7069_6e73_796e_
 /// The frame hook: what happens with time alone.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut dirty = s.sync_server_error();
+    dirty |= s.poll_push();
     dirty |= s.expire_toast(clock, tx);
     dirty |= s.poll_copy(clock, tx);
     dirty |= s.diff_ui.poll(clock);
@@ -240,6 +245,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(theme.canvas)
         .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused))
         .on_key_preview(move |s: &mut State, ev, tx| {
+            if s.pairing.is_some() {
+                return false;
+            }
             if ev.key == rune::Key::Escape
                 && !s.child_stack.is_empty()
                 && s.viewer.is_none()
@@ -295,8 +303,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
 
     if !s.bots_loaded {
-        let show_welcome =
-            crate::app_entry::should_open_pairing_on_start(cfg!(target_os = "android"), &s.servers);
+        let show_welcome = crate::app_entry::should_open_pairing_on_start(
+            crate::app_entry::is_phone_os(std::env::consts::OS),
+            &s.servers,
+        );
         let auth_strip = (!show_welcome)
             .then(|| servers::auth_notice(s, &theme))
             .flatten();
@@ -366,7 +376,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 height,
                 narrow,
                 reduced_motion,
-            ));
+            ))
+            .children(servers::pair::dialog(s, &theme, narrow, reduced_motion));
         if let Some(toast) = &s.toast {
             root = root.child(kit::toast_layer(&theme, toast, |st: &mut State| {
                 st.dismiss_toast();
@@ -802,8 +813,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(overlay) = viewer::view(s, &theme, width, height, cx.safe_area(), reduced_motion) {
         root = root.child(overlay);
     }
-    root = root.children(status_bar::overlays(s, &theme, width, height, narrow));
-    root
+    root.children(status_bar::overlays(s, &theme, width, height, narrow))
+        .children(servers::pair::dialog(s, &theme, narrow, reduced_motion))
 }
 
 /// A phone with nothing open: the menu button over the empty pane.

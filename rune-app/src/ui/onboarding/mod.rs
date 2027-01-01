@@ -377,5 +377,10 @@ pub fn view(
             st.dismiss_toast();
         }));
     }
-    root
+    root.children(super::servers::pair::dialog(
+        s,
+        theme,
+        narrow,
+        reduced_motion,
+    ))
 }

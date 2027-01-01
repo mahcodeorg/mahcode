@@ -62,6 +62,7 @@ The script checks them first and names what is missing.
 Only from the environment; the values are blanked out of the build output.
 
 - **macOS:** ad-hoc unless `APPLE_SIGN_IDENTITY` is set. With `APPLE_NOTARY_PROFILE` (or `APPLE_NOTARY_KEY`, `…_KEY_ID`, `…_ISSUER_ID`) as well, the script **sends the build to Apple** for notarization and makes a `.dmg`.
+- **Push notifications:** a Mac build has them only with `APPLE_MACOS_PROVISIONING_PROFILE` (a profile with Push Notifications for the app id) next to the identity: the script puts the profile into the app, signs it with the `aps-environment` entitlement and packages it itself. An iPhone build takes the entitlement from its profile. Android has no push notifications.
 - **iPhone:** `APPLE_SIGN_IDENTITY` and `APPLE_PROVISIONING_PROFILE` (path of the `.mobileprovision`). Without both the script stops, unless `--no-sign` is given: that .app cannot be installed. A wildcard `keychain-access-groups` of the profile is not copied into the app. Nothing is uploaded.
 - **Android:** the debug key unless `RUNE_ANDROID_KEYSTORE`, `RUNE_ANDROID_STORE_PASS`, `RUNE_ANDROID_KEY_ALIAS` (and `RUNE_ANDROID_KEY_PASS`) are set.
 

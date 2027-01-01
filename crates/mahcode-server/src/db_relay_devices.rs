@@ -92,12 +92,17 @@ impl Database {
             )
             .optional()?;
         conn.execute("DELETE FROM relay_devices WHERE id = ?1", [id])?;
+        // A revoked phone must not keep getting pushes.
+        conn.execute("DELETE FROM push_devices WHERE relay_device_id = ?1", [id])?;
         Ok(device)
     }
 
     /// Delete every paired device.
     pub fn delete_all_relay_devices(&self) -> Result<(), ServerError> {
-        self.lock().execute("DELETE FROM relay_devices", [])?;
+        self.lock().execute_batch(
+            "DELETE FROM relay_devices;
+             DELETE FROM push_devices WHERE relay_device_id IS NOT NULL;",
+        )?;
         Ok(())
     }
 

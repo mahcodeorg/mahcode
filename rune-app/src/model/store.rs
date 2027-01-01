@@ -23,25 +23,41 @@ pub struct Saved {
     pub prefs: AppPrefs,
 }
 
-/// The app's state folder (`~/.local/state/mahcode-app` by default, or derived from the active
-/// app id; uses Android's internal files directory on Android).
+/// The app's state folder, named after the active app id (`mahcode-app` by default). An absolute
+/// `XDG_STATE_HOME` wins; Android uses its internal files directory; else see [`state_dir_for`].
 pub fn state_dir() -> Option<PathBuf> {
     let subdir = super::app_id::state_dir_name();
-    if let Some(xdg) = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-    {
-        return Some(xdg.join(subdir));
-    }
+    let xdg = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from);
     #[cfg(target_os = "android")]
-    if let Some(dir) = rune::android::files_dir() {
+    if !xdg.as_deref().is_some_and(Path::is_absolute)
+        && let Some(dir) = rune::android::files_dir()
+    {
         return Some(dir.join(subdir));
     }
-    let base = PathBuf::from(std::env::var_os("HOME")?).join(".local/state");
-    Some(base.join(subdir))
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    state_dir_for(std::env::consts::OS, xdg, home, subdir)
 }
 
-/// The file for the daemon at `url`, under the XDG state folder.
+/// [`state_dir`] without the environment: `<xdg>/<subdir>` for an absolute `xdg`, else under
+/// `home`: `Library/Application Support/<subdir>` on iOS (`$HOME` is the app's container there,
+/// and an iPhone refuses new folders at its top), `.local/state/<subdir>` elsewhere.
+pub fn state_dir_for(
+    os: &str,
+    xdg: Option<PathBuf>,
+    home: Option<PathBuf>,
+    subdir: &str,
+) -> Option<PathBuf> {
+    if let Some(xdg) = xdg.filter(|p| p.is_absolute()) {
+        return Some(xdg.join(subdir));
+    }
+    let base = match os {
+        "ios" => "Library/Application Support",
+        _ => ".local/state",
+    };
+    Some(home?.join(base).join(subdir))
+}
+
+/// The file for the daemon at `url`, in the state folder.
 ///
 /// Legacy `http://` addresses keep their existing filename (`127-0-0-1-4040.json`) so nobody loses
 /// drafts. `https://` keeps its scheme prefix so it never collides with `http://`.

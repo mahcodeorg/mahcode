@@ -13,6 +13,7 @@ mod layout_workspace;
 mod order;
 mod page;
 mod pairing;
+pub mod push;
 mod rebuild;
 mod replies;
 pub(in crate::ui) use replies::has_visible_running_subagent;
@@ -687,6 +688,8 @@ pub struct State {
     /// Session-only tokens for servers with `remember_token: false`.
     pub session_tokens: HashMap<String, Token>,
     /// Last background health-probe result for each non-active server.
+    /// Notifications, where the platform has them. App-wide: a server switch keeps it.
+    pub push: Option<push::PushUi>,
     pub probes: HashMap<String, Probe>,
     /// Optional background probe coordinator (never started automatically in headless mode).
     pub probe_worker: Option<ProbeWorker>,
@@ -702,6 +705,8 @@ pub struct State {
     pub connecting_to: Option<String>,
     /// Active relay pairing flow (survives `reset_for_server` so `Success` stays visible).
     pub pairing: Option<PairingFlow>,
+    /// The camera scanner of the pairing window, on the platforms that have one.
+    pub qr_scanner: Option<std::sync::Arc<dyn crate::model::qr_scan::QrScanner>>,
     pub(super) connect_seq: u64,
     pub(super) vault_worker: Option<servers::VaultWorker>,
     /// Updater used by `switch_server` to spawn the new connection's workers.
@@ -856,6 +861,7 @@ impl State {
             headless: true,
             token_vault: Arc::new(MemoryVault::new()),
             session_tokens: HashMap::new(),
+            push: None,
             probes: HashMap::new(),
             probe_worker: None,
             server_error: None,
@@ -864,6 +870,7 @@ impl State {
             reopen_managed: None,
             connecting_to: None,
             pairing: None,
+            qr_scanner: None,
             connect_seq: 0,
             vault_worker: None,
             updater: None,
