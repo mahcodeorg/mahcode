@@ -6,6 +6,12 @@
 
 ---
 
+### The web UI is removed; mahcode is the Rune app (2027-01-01, branch `mahcode/remove-frontend`)
+
+- Removed: `frontend/`, the Swift (`macos/`), WebKitGTK (`linux/`) and WebView2 (`windows/`) shells, the bundle embedded in the daemon, `mahcode web`, `MAHCODE_WEB_UI`, and the scripts and workflow steps that only served them. `/` is a static page; the API stays under `/api`. Tag `v1.12.0` is the last version with the web UI and stays the specification.
+- `release.yml` builds the macOS app with `scripts/rune-app-build.sh` under the same asset names. There is no Linux or Windows desktop asset any more.
+- Checks on GitHub (run 53062324092): workspace clippy and tests on Linux and macOS, Windows build and tests, `rune-app` on Linux, `--final` macOS app, `docker build`, Linux package install tests. `release.yml` itself was not run.
+
 ### Native app built with Rune, experimental (2026-12-29)
 
 - **`rune-app/`** is a native desktop app for the daemon. It is its own Rust project: not in the workspace, the gates, CI or the releases. How to run and test it: `rune-app/README.md`. The web app is its specification.
