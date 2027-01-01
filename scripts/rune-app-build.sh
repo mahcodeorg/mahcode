@@ -598,9 +598,10 @@ PY
 
     local app="$STAGE/bundle/$APP_NAME.app"
     # Add the scheme to Rune's generated plist before either device or simulator signing.
-    plutil -insert CFBundleURLTypes -json '[{"CFBundleURLSchemes":["mahcode"]}]' "$app/Info.plist"
+    plutil -insert CFBundleURLTypes -json \
+        "[{\"CFBundleURLName\":\"$APP_ID.pair\",\"CFBundleURLSchemes\":[\"mahcode\"]}]" "$app/Info.plist"
     if [[ "$PLATFORM" == "ios" ]]; then
-        ios_store_fixes "$STAGE/bundle/$APP_NAME.app"
+        ios_store_fixes "$app"
         [[ "$NO_SIGN" -eq 1 ]] || ios_sign_and_pack "$app" "$product"
     else
         codesign --force --sign - --timestamp=none "$app"

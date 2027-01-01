@@ -243,6 +243,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(theme.canvas)
         .on_window_focus(|s: &mut State, focused, _| s.set_focused(focused))
         .on_key_preview(move |s: &mut State, ev, tx| {
+            if s.pairing.is_some() {
+                return false;
+            }
             if ev.key == rune::Key::Escape
                 && !s.child_stack.is_empty()
                 && s.viewer.is_none()

@@ -192,9 +192,6 @@ impl State {
         if from_manage {
             self.servers_ui.manage_open = false;
         }
-        if let Some(mut old) = self.pairing.take() {
-            old.cancel_handle();
-        }
         let prefilled = initial.is_some();
         let flow = PairingFlow {
             step: PairStep::Enter,
@@ -216,8 +213,7 @@ impl State {
         let Some(flow) = self.pairing.as_mut() else {
             return;
         };
-        let raw = flow.link_input.text.clone();
-        match parse_pairing_link(&raw, now_ms()) {
+        match parse_pairing_link(&flow.link_input.text, now_ms()) {
             Ok(link) => {
                 flow.error = None;
                 flow.step = PairStep::Confirm(link);
@@ -267,7 +263,6 @@ impl State {
         };
 
         let link_for_events = link.clone();
-        let worker_attempt = Arc::clone(&attempt);
         let handle = start_pairing(
             link,
             device_name,
@@ -275,7 +270,7 @@ impl State {
             None,
             move |event| {
                 let link_ev = link_for_events.clone();
-                let attempt = Arc::clone(&worker_attempt);
+                let attempt = Arc::clone(&attempt);
                 updater.update(move |state, _| {
                     state.apply_pairing_event(&attempt, link_ev, event);
                 });
@@ -290,11 +285,10 @@ impl State {
 
     /// Cancels any in-flight pairing attempt and closes the pairing flow.
     pub fn close_pairing(&mut self) {
-        let reopen_manage = self.pairing.take().is_some_and(|mut flow| {
-            let succeeded = matches!(flow.step, PairStep::Success { .. });
-            flow.cancel_handle();
-            flow.from_manage && !succeeded
-        });
+        let reopen_manage = self
+            .pairing
+            .take()
+            .is_some_and(|flow| flow.from_manage && !matches!(flow.step, PairStep::Success { .. }));
         if reopen_manage {
             self.servers_ui.manage_open = true;
         }

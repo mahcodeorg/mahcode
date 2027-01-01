@@ -412,7 +412,11 @@ fn pairing_url_can_arrive_before_the_first_frame_or_while_connected() {
         s.bots_loaded = true;
         s.focused = false;
         s.open_manage_servers();
-        assert!(s.open_pairing_url(&valid_link("Second computer", 300)));
+        let url = valid_link("Second computer", 300);
+        assert!(s.open_pairing_url(&url));
+        s.pairing.as_mut().unwrap().device_name.text = "My phone".into();
+        assert!(s.open_pairing_url(&url));
+        assert_eq!(s.pairing.as_ref().unwrap().device_name.text, "My phone");
         assert!(s.online);
     });
     h.settle();
