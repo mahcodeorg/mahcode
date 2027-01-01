@@ -198,7 +198,7 @@ fn prompts_wait_for_unlock_and_make_a_source_ineligible() {
         detail: None,
         offline_error: false,
     });
-    assert!(state.combine_eligibility().unwrap_err().contains("answer"));
+    assert!(state.combine_eligibility().unwrap_err().contains("Answer"));
     updated(&mut state, job("summarizing", 0));
     state.answer_question("seed", "question");
     state.answer_permission("seed", "permission", PermissionDecision::Deny);
@@ -339,8 +339,12 @@ fn desktop_status_and_phone_ineligibility_are_readable() {
             .iter()
             .any(|e| e.text.as_deref() == Some("Failed"))
     );
-    assert!(rt.elements().iter().any(|e| e.text.as_deref()
-        == Some("Combining sessions… chat is locked until it finishes or is cancelled")));
+    // The placeholder is not an element's text, only the accessibility tree has it.
+    assert!(
+        rt.accessibility_json()
+            .to_string()
+            .contains("Combining sessions… chat is locked until it finishes or is cancelled")
+    );
 
     let (mut state, _) = setup();
     state.overview.store.session_mut("soil").unwrap().project_id = "elsewhere".into();
