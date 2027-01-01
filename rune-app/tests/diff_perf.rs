@@ -4,6 +4,10 @@
 //! - 20 open cards of 60 rows each
 //!
 //! Reports average and p95 frame time over 300 frames while scrolling.
+//!
+//! The limit is on wall time, so the test is ignored in the full suite, where the tests that run
+//! beside it slow it down. CI runs it alone in a step of its own. By hand, in `rune-app/`:
+//! `cargo test --test all -- --ignored --exact diff_perf::diff_scroll_perf_debug --nocapture`
 
 use std::time::{Duration, Instant};
 
@@ -137,6 +141,7 @@ fn measure_scroll(label: &str, state: BenchState) -> (Duration, Duration) {
 }
 
 #[test]
+#[ignore = "times frames: run it alone, see the top of this file"]
 fn diff_scroll_perf_debug() {
     measure_scroll(
         "1 card x 60 rows",
