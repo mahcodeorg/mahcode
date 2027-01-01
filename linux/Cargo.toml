@@ -2,7 +2,7 @@
 
 [package]
 name = "mahcode-gui"
-version = "2.0.2"
+version = "2.0.3"
 edition = "2024"
 description = "Thin native Linux WebKitGTK client for mahcode"
 license = "MIT OR Apache-2.0"
