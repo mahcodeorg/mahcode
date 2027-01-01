@@ -428,7 +428,6 @@ pub fn bot_row_el(s: &State, bot: &Bot, cx: &Ctx<'_>, section: Option<&str>) -> 
             }
         })
         .on_secondary_press(move |st: &mut State, p, tx| {
-            super::detail::close(st, tx);
             let ret = tx
                 .focused()
                 .map(str::to_owned)
@@ -649,9 +648,12 @@ pub fn session_row_el(s: &State, session: &Session, cx: &Ctx<'_>) -> El {
     let sec_focus_key = row_key.clone();
     let lp_focus_key = row_key;
     let wrap_key = format!("sess-wrap-{}", session.id);
+    let mut wrap = el().key(wrap_key);
+    if super::detail::is_anchored_to(s, &session.id) {
+        wrap = wrap.on_unmount(super::detail::row_gone);
+    }
 
-    el().key(wrap_key)
-        .w_full()
+    wrap.w_full()
         .min_w(0.0)
         .on_hover_change(move |st: &mut State, hovered, tx| {
             if hovered {

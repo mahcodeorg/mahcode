@@ -1,6 +1,6 @@
 //! Facts shown in a session's sidebar detail card.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, Utc};
 
 use super::time::parse_timestamp_ms;
 use crate::model::overview::types::Session;
@@ -23,13 +23,14 @@ impl Fact {
     }
 
     fn timestamp(label: &'static str, stamp: DateTime<Utc>, now: i64) -> Self {
+        let local = stamp.with_timezone(&Local);
         Self {
             label,
-            value: stamp.format("%b %-d, %Y, %I:%M %p").to_string(),
+            value: local.format("%b %-d, %Y, %I:%M %p").to_string(),
             hint: Some(relative_time_with_date(
                 stamp.timestamp_millis(),
                 now,
-                || stamp.format("%b %-d").to_string(),
+                || local.format("%b %-d").to_string(),
             )),
         }
     }

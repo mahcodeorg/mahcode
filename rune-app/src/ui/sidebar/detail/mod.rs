@@ -73,6 +73,21 @@ pub(in crate::ui) fn close(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
+/// The anchor row left the tree: folded, filtered or removed. Rune keeps the last rect of a gone
+/// element for layout reads, so only the unmount tells.
+pub(super) fn row_gone(s: &mut State, tx: &mut Tx) {
+    if !close(s, tx) {
+        tx.live_only();
+    }
+}
+
+pub(super) fn is_anchored_to(s: &State, id: &str) -> bool {
+    s.sidebar
+        .detail
+        .as_ref()
+        .is_some_and(|intent| intent.id == id)
+}
+
 /// Rune includes hovering pens in its hover events. Track the device once at the list.
 pub(super) fn pointer_moved(s: &mut State, pointer: PointerEvent, tx: &mut Tx) {
     let pen = pointer.pointer_kind() == PointerKind::Pen;

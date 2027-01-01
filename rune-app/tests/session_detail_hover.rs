@@ -104,6 +104,15 @@ fn copy(rt: &Runtime<State>) -> String {
         .join("\n")
 }
 
+/// A date as the card shows it, in the time zone of the machine.
+fn local(iso: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(iso)
+        .unwrap()
+        .with_timezone(&chrono::Local)
+        .format("%b %-d, %Y, %I:%M %p")
+        .to_string()
+}
+
 #[test]
 fn delay_and_row_change() {
     let mut rt = runtime();
@@ -205,9 +214,9 @@ fn live_copy_and_optional_rows() {
         "opus 5.5",
         "96%",
         "Created",
-        "Dec 26, 2026, 02:00 PM",
+        &local("2026-12-26T14:00:00Z"),
         "Last message",
-        "Dec 26, 2026, 03:15 PM",
+        &local("2026-12-26T15:15:00Z"),
         "Lifetime",
         "and counting",
         "Messages",
@@ -432,4 +441,25 @@ fn one_wake_then_rest() {
     assert!(shown(&rt));
     assert!(!rt.step_headless(0.0));
     assert_eq!(rt.next_wake(), None);
+}
+
+#[test]
+fn row_drag_and_resize_open_nothing() {
+    let mut rt = runtime();
+    let (x, y) = rt.find(FIRST).unwrap();
+    let (other_x, other_y) = rt.find(SECOND).unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(other_x, other_y);
+    rt.frame(0.0);
+    rt.frame(0.500);
+    assert!(!shown(&rt), "card opened during a row drag");
+
+    let mut rt = runtime();
+    let (x, y) = rt.find("sidebar-resizer").unwrap();
+    let (row_x, row_y) = rt.find(FIRST).unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(row_x, row_y);
+    rt.frame(0.0);
+    rt.frame(0.500);
+    assert!(!shown(&rt), "card opened during a sidebar resize");
 }
