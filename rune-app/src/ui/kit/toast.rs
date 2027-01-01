@@ -68,7 +68,8 @@ pub fn toast<M>(
                 .font(theme.text(size::SMALL, 500.0))
                 .color(ink)
                 .wrap()
-                .min_w(0.0),
+                .min_w(0.0)
+                .shrink(),
         )
 }
 
