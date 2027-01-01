@@ -463,3 +463,18 @@ fn row_drag_and_resize_open_nothing() {
     rt.frame(0.500);
     assert!(!shown(&rt), "card opened during a sidebar resize");
 }
+
+/// A live list can make the row a child session, which the sidebar does not list.
+#[test]
+fn a_row_filtered_out_closes() {
+    let mut rt = runtime();
+    open(&mut rt, FIRST);
+    let mut sessions = fixture();
+    sessions[0].parent_session_id = Some("second".into());
+    rt.update(|s, _| s.apply_sidebar(&Want::Sessions, Ok(Data::Sessions(sessions))));
+    rt.frame(0.0);
+    assert!(rt.state.overview.store.session("first").is_some());
+    assert!(!shown(&rt));
+    rt.frame(0.500);
+    assert!(!shown(&rt));
+}

@@ -171,6 +171,8 @@ impl SidebarUi {
     }
 
     pub fn toggle_collapsed(&mut self, key: &str) {
+        // A folded group keeps its rows mounted at zero height, so no unmount tells the card.
+        self.detail = None;
         if !self.collapsed.remove(key) {
             self.collapsed.insert(key.to_owned());
         }
