@@ -38,6 +38,7 @@ pub mod diff;
 pub mod git;
 pub mod handoff;
 pub mod layout;
+pub mod legacy_servers;
 pub mod mail;
 pub mod mentions;
 #[cfg(test)]

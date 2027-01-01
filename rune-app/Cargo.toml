@@ -25,6 +25,7 @@ NSLocalNetworkUsageDescription = "mahcode connects to mahcode daemons you add on
 [package.metadata.rune.android]
 abis = ["arm64-v8a"]
 compile_sdk = 36
+sources = ["packaging/android/src"]
 
 [workspace]
 
@@ -96,3 +97,10 @@ rune-objc = { git = "https://github.com/anomalyco/rune", rev = "d139a5fbb6fb49b7
 opt-level = 1
 [profile.dev.package."*"]
 opt-level = 2
+
+[target.'cfg(target_os = "android")'.dependencies]
+rune-core = { git = "https://github.com/anomalyco/rune", rev = "d139a5fbb6fb49b76dc804aecb3fb7d6dbf3589c" }
+
+[[test]]
+name = "legacy_servers"
+path = "tests/legacy_servers.rs"

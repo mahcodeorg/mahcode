@@ -8,6 +8,7 @@ pub mod app_entry;
 #[cfg(test)]
 mod app_entry_tests;
 pub mod connection;
+mod legacy_servers;
 pub mod loader;
 pub mod model;
 pub mod ui;

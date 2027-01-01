@@ -20,15 +20,10 @@
             android:name="androidx.window.extensions"
             android:required="false" />
         <activity
-            android:name="dev.rune.RuneActivity"
+            android:name="dev.mahcode.migration.LegacyActivity"
             android:exported="true"
-            android:hardwareAccelerated="false"
-            android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustNothing"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection">
-            <meta-data
-                android:name="dev.rune.lib_name"
-                android:value="mahcode_app" />
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -39,6 +34,17 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mahcode" android:host="pair" />
             </intent-filter>
+        </activity>
+        <activity
+            android:name="dev.rune.RuneActivity"
+            android:exported="false"
+            android:hardwareAccelerated="false"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection">
+            <meta-data
+                android:name="dev.rune.lib_name"
+                android:value="mahcode_app" />
         </activity>
         <provider
             android:name="dev.rune.RuneClipboardProvider"

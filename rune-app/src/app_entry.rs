@@ -72,6 +72,11 @@ fn options(args: &[String], env_url: Option<String>, headless: bool) -> Options 
             .cloned()
     };
     let servers_path = if headless { None } else { servers::path() };
+    if value("--fixtures").is_none()
+        && let Some(path) = servers_path.as_deref()
+    {
+        crate::legacy_servers::import(path);
+    }
     let server_list = servers_path
         .as_deref()
         .map(servers::load)

@@ -69,6 +69,8 @@ The window as a whole must look like the web app: `layout/WorkspaceView.tsx`, `s
   - [x] (2a) iOS: a “Scan QR code” button in the link step of the pairing window opens the app's own camera scanner (`ui/qr_scanner_ios.rs`, `AVCaptureSession` through `rune-objc`, no Rune change). A scanned link only fills the confirm step. Closing the scanner is not an error; web messages, except the Google Play services one. A fresh iPhone or iPad install shows the welcome screen, as on Android. The real camera is to be tried on a device. Web: `QrScanButton.tsx`, `PairScreen.tsx`.
   - [ ] (2b) Android: the same button with a native scanner. Camera capture for attachments (31b-2, “Take photo” of 31c) can reuse the native camera part. Agree any required Rune changes in the mailbox first.
 
+- [x] **31e. Upgrade from the web shell:** carry saved direct and relay servers, credentials, and the active server over on macOS, iOS, and Android.
+
 ## In work or waiting
 
 - [x] Background processes in the overview, with a log viewer.

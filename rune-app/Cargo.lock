@@ -684,6 +684,7 @@ dependencies = [
  "polling",
  "rcgen",
  "rune",
+ "rune-core",
  "rune-kit",
  "rune-notify",
  "rune-objc",
