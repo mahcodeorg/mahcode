@@ -150,10 +150,8 @@ aur() {
     sha="$(awk -v f="$asset" '$2 == f { print $1; exit }' "$sums")"
     [[ -n "$sha" ]] || die "no checksum for $asset in $sums"
     list="'$sha' "
-    for asset in mahcode.service; do
-        cp "$SRC/$asset" "$OUT/$asset"
-        list+="'$(sha256sum "$OUT/$asset" | awk '{ print $1 }')' "
-    done
+    cp "$SRC/mahcode.service" "$OUT/mahcode.service"
+    list+="'$(sha256sum "$OUT/mahcode.service" | awk '{ print $1 }')' "
     sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256SUMS@/${list% }/" "$SRC/PKGBUILD.in" >"$OUT/PKGBUILD"
     {
         echo 'post_install() {'
