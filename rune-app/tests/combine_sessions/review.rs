@@ -1,6 +1,8 @@
 use super::*;
 use mahcode_app::model::outbox::{Outgoing, SendState};
+use mahcode_app::model::sidebar::selection::ClickModifiers;
 use mahcode_app::model::wire::{Command, PermissionDecision};
+use mahcode_app::ui::sidebar::Tab;
 use mahcode_app::ui::{PendingPermission, PendingQuestion};
 
 fn outgoing(state: SendState) -> Outgoing {
@@ -389,4 +391,68 @@ fn combine_menu_precedes_archive() {
     let (combine, _) = rt.presented("sess-menu-item-combine").unwrap();
     let (archive, _) = rt.presented("sess-menu-item-archive").unwrap();
     assert!(combine[1] < archive[1]);
+}
+
+#[test]
+fn a_child_deletion_between_source_deletions_keeps_auto_open() {
+    let (mut state, requests) = setup();
+    updated(&mut state, job("cleaning_up", 2));
+    // The daemon deletes a source's whole tree and announces every session of it.
+    for id in ["seed", "soil-child", "soil"] {
+        event(&mut state, "session_deleted", json!({"session_id":id}));
+    }
+    let mut done = job("done", 2);
+    done["target_session_id"] = json!("result");
+    updated(&mut state, done);
+    request(&requests, |q| matches!(q, Query::Target(_)));
+}
+
+#[test]
+fn a_sidebar_tab_change_ends_touch_selection() {
+    let (mut state, _) = setup();
+    state.sidebar.session_selection.selected.clear();
+    let mut rt = pictures::screen(state, (390.0, 844.0), true);
+    rt.update(|s, tx| {
+        s.open_drawer(tx);
+        s.open_session_menu(
+            "seed".into(),
+            mahcode_app::ui::kit::MenuAnchor::Point([30.0, 160.0]),
+            None,
+        );
+    });
+    rt.frame(0.1);
+    rt.click("sess-menu-item-select");
+    rt.frame(0.1);
+    assert!(rt.state.sidebar.session_selection.selected.contains("seed"));
+    rt.update(|s, _| {
+        s.set_sidebar_tab(Tab::Bots);
+        s.set_sidebar_tab(Tab::Projects);
+        let order = ["seed".to_owned(), "soil".to_owned()];
+        let ctrl = ClickModifiers {
+            ctrl: true,
+            ..Default::default()
+        };
+        s.click_session_row("seed", &order, ctrl);
+        s.click_session_row("soil", &order, ClickModifiers::default());
+        assert!(s.sidebar.session_selection.selected.is_empty());
+        assert_eq!(s.chat_id().as_deref(), Some("soil"));
+    });
+}
+
+#[test]
+fn a_starting_dialog_does_not_call_its_own_lock_an_error() {
+    let (mut state, _) = setup();
+    state.open_combine_dialog();
+    state.start_combine();
+    updated(&mut state, job("summarizing", 0));
+    let rt = pictures::screen(state, (390.0, 844.0), true);
+    let elements = rt.elements();
+    assert!(
+        elements
+            .iter()
+            .any(|e| e.text.as_deref() == Some("Starting…"))
+    );
+    assert!(!elements.iter().any(|e| {
+        e.text.as_deref() == Some("One or more selected sessions are currently locked")
+    }));
 }
