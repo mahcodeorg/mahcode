@@ -149,7 +149,7 @@ impl Harness {
             state.qr_scanner = Some(camera.clone());
         }
         state.open_pairing(None);
-        let mut spec = AppSpec::without_init("qr-scan-test", PHONE, ui::view);
+        let mut spec = AppSpec::without_init("pairing-test", PHONE, ui::view);
         spec.poll = Some(ui::poll);
         let app = App::new(spec);
         state.updater = Some(Updater::from_handle(app.handle()));
