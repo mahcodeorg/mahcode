@@ -257,7 +257,8 @@ fn entry(ses: &BotContextSession, change: &BotContextChange, theme: &Theme) -> E
         );
     } else if can_undo {
         let undo_id = change.id.clone();
-        let mut undo_btn = kit::small_button(
+        let undo_btn = kit::small_button_unless(
+            ses.history.busy_id.is_some(),
             theme,
             &format!("ctx-undo-{}", change.id),
             None,
@@ -265,9 +266,6 @@ fn entry(ses: &BotContextSession, change: &BotContextChange, theme: &Theme) -> E
             Look::Quiet,
             move |s: &mut State| s.undo_context_change(undo_id.clone()),
         );
-        if ses.history.busy_id.is_some() {
-            undo_btn = undo_btn.disabled(true).opacity(0.45);
-        }
         head_row = head_row.child(col().pr(space::S).pt(space::S).child(undo_btn));
     }
 

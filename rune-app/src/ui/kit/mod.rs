@@ -43,7 +43,8 @@ mod toast;
 
 pub use activity_line::{ActivityLine, activity_line};
 pub use basics::{
-    Look, badge, button, centered_note, chip, dot, focusable, icon_button, small_button, status,
+    Look, badge, button, centered_note, chip, disabled_small_button, dot, focusable, icon_button,
+    small_button, small_button_unless, status,
 };
 pub use calendar::{Calendar, calendar, days_in_month, first_weekday_monday};
 pub use card::{Card, card_title, clamped, footer, stamp};

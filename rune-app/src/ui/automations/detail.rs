@@ -96,7 +96,8 @@ pub fn view(s: &State, id: &str, theme: &Theme, narrow: bool) -> El {
             .h(32.0),
         )
         .child(
-            kit::small_button(
+            kit::small_button_unless(
+                running_now,
                 theme,
                 "auto-detail-run",
                 Some(&icons::PLAY),
@@ -104,8 +105,7 @@ pub fn view(s: &State, id: &str, theme: &Theme, narrow: bool) -> El {
                 Look::Accent,
                 move |st: &mut State| run_now(st, run_id.clone()),
             )
-            .h(32.0)
-            .disabled(running_now),
+            .h(32.0),
         );
 
     let mut rows = col()

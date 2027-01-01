@@ -317,61 +317,35 @@ fn folder_access(
                 );
             }
             let mut actions = row().gap(space::S).flex_wrap();
-            actions = actions.child(
-                kit::small_button(
-                    theme,
-                    &format!("prefs-access-allow-{}", req.id),
-                    None,
-                    "Allow",
-                    Look::Accent,
-                    move |s: &mut State| {
-                        s.preferences
-                            .session
-                            .as_mut()
-                            .unwrap()
-                            .permissions
-                            .access_busy = true;
-                        s.preferences.send(Command::AnswerAccessRequest {
-                            bot_id: b_allow.clone(),
-                            request_id: req_id_allow.clone(),
-                            answer: "allow",
-                        });
-                    },
-                )
-                .disabled(ps.access_busy),
-            );
+            actions = actions.child(kit::small_button_unless(
+                ps.access_busy,
+                theme,
+                &format!("prefs-access-allow-{}", req.id),
+                None,
+                "Allow",
+                Look::Accent,
+                move |s: &mut State| {
+                    s.preferences
+                        .session
+                        .as_mut()
+                        .unwrap()
+                        .permissions
+                        .access_busy = true;
+                    s.preferences.send(Command::AnswerAccessRequest {
+                        bot_id: b_allow.clone(),
+                        request_id: req_id_allow.clone(),
+                        answer: "allow",
+                    });
+                },
+            ));
             if req.write {
-                actions = actions.child(
-                    kit::small_button(
-                        theme,
-                        &format!("prefs-access-ro-{}", req.id),
-                        None,
-                        "Read only",
-                        Look::Quiet,
-                        move |s: &mut State| {
-                            s.preferences
-                                .session
-                                .as_mut()
-                                .unwrap()
-                                .permissions
-                                .access_busy = true;
-                            s.preferences.send(Command::AnswerAccessRequest {
-                                bot_id: b_ro.clone(),
-                                request_id: req_id_ro.clone(),
-                                answer: "read_only",
-                            });
-                        },
-                    )
-                    .disabled(ps.access_busy),
-                );
-            }
-            actions = actions.child(
-                kit::small_button(
+                actions = actions.child(kit::small_button_unless(
+                    ps.access_busy,
                     theme,
-                    &format!("prefs-access-deny-{}", req.id),
+                    &format!("prefs-access-ro-{}", req.id),
                     None,
-                    "Deny",
-                    Look::Danger,
+                    "Read only",
+                    Look::Quiet,
                     move |s: &mut State| {
                         s.preferences
                             .session
@@ -380,14 +354,34 @@ fn folder_access(
                             .permissions
                             .access_busy = true;
                         s.preferences.send(Command::AnswerAccessRequest {
-                            bot_id: b_deny.clone(),
-                            request_id: req_id_deny.clone(),
-                            answer: "deny",
+                            bot_id: b_ro.clone(),
+                            request_id: req_id_ro.clone(),
+                            answer: "read_only",
                         });
                     },
-                )
-                .disabled(ps.access_busy),
-            );
+                ));
+            }
+            actions = actions.child(kit::small_button_unless(
+                ps.access_busy,
+                theme,
+                &format!("prefs-access-deny-{}", req.id),
+                None,
+                "Deny",
+                Look::Danger,
+                move |s: &mut State| {
+                    s.preferences
+                        .session
+                        .as_mut()
+                        .unwrap()
+                        .permissions
+                        .access_busy = true;
+                    s.preferences.send(Command::AnswerAccessRequest {
+                        bot_id: b_deny.clone(),
+                        request_id: req_id_deny.clone(),
+                        answer: "deny",
+                    });
+                },
+            ));
             section = section.child(card.child(actions));
         }
     }
@@ -552,31 +546,29 @@ fn folder_access(
                 .child(
                     row()
                         .gap(space::S)
-                        .child(
-                            kit::small_button(
-                                theme,
-                                "prefs-folder-submit",
-                                None,
-                                "Add",
-                                Look::Accent,
-                                move |s: &mut State| {
-                                    if !path_val.is_empty() {
-                                        s.preferences
-                                            .session
-                                            .as_mut()
-                                            .unwrap()
-                                            .permissions
-                                            .access_busy = true;
-                                        s.preferences.send(Command::AddFolder {
-                                            bot_id: add_bot.clone(),
-                                            path: path_val.clone(),
-                                            write,
-                                        });
-                                    }
-                                },
-                            )
-                            .disabled(ps.access_busy || ps.add_folder_path.text.trim().is_empty()),
-                        )
+                        .child(kit::small_button_unless(
+                            ps.access_busy || ps.add_folder_path.text.trim().is_empty(),
+                            theme,
+                            "prefs-folder-submit",
+                            None,
+                            "Add",
+                            Look::Accent,
+                            move |s: &mut State| {
+                                if !path_val.is_empty() {
+                                    s.preferences
+                                        .session
+                                        .as_mut()
+                                        .unwrap()
+                                        .permissions
+                                        .access_busy = true;
+                                    s.preferences.send(Command::AddFolder {
+                                        bot_id: add_bot.clone(),
+                                        path: path_val.clone(),
+                                        write,
+                                    });
+                                }
+                            },
+                        ))
                         .child(kit::small_button(
                             theme,
                             "prefs-folder-cancel",

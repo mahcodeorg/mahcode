@@ -162,7 +162,11 @@ fn chat_with_loaded_pictures_has_no_layers_at_rest() {
     assert!(rt.presented(&format!("sent-img-{IMG1}")).is_some());
     assert!(rt.presented(&format!("sent-img-{IMG2}")).is_some());
     assert!(rt.presented(&format!("sent-img-{IMG3}")).is_some());
-    assert!(rt.presented(&format!("sent-file-{FILE1}")).is_some());
+    assert!(rt.elements().iter().any(|e| {
+        e.key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("sent-file-") && key.ends_with(FILE1))
+    }));
     assert!(rt.presented("img-0-/fake/images/wide.png").is_some());
     assert!(rt.presented("img-1-/fake/images/tall.png").is_some());
     for step in 0..10 {

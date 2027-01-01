@@ -182,20 +182,18 @@ fn pairing(bot: &PersonalTelegramBot, ready: bool, busy: bool, theme: &Theme) ->
                         .grow(1.0)
                         .min_w(0.0),
                 )
-                .child(dimmed(
-                    kit::small_button(
-                        theme,
-                        "prefs-tg-unpair",
-                        None,
-                        "Unpair",
-                        Look::Danger,
-                        |s: &mut State| {
-                            if let Some(ses) = s.preferences.session.as_mut() {
-                                ses.telegram.unpair_confirm = true;
-                            }
-                        },
-                    ),
+                .child(kit::small_button_unless(
                     busy,
+                    theme,
+                    "prefs-tg-unpair",
+                    None,
+                    "Unpair",
+                    Look::Danger,
+                    |s: &mut State| {
+                        if let Some(ses) = s.preferences.session.as_mut() {
+                            ses.telegram.unpair_confirm = true;
+                        }
+                    },
                 )),
         );
     }
@@ -207,40 +205,36 @@ fn pairing(bot: &PersonalTelegramBot, ready: bool, busy: bool, theme: &Theme) ->
     let mut actions = row().gap(space::S).shrink_by(0.0);
     if bot.invite.is_some() {
         let id = id.clone();
-        actions = actions.child(dimmed(
-            kit::small_button(
-                theme,
-                "prefs-tg-cancel-invite",
-                None,
-                "Cancel link",
-                Look::Quiet,
-                move |s: &mut State| {
-                    act(s, Command::CancelInviteTelegram { bot_id: id.clone() });
-                },
-            ),
+        actions = actions.child(kit::small_button_unless(
             busy,
+            theme,
+            "prefs-tg-cancel-invite",
+            None,
+            "Cancel link",
+            Look::Quiet,
+            move |s: &mut State| {
+                act(s, Command::CancelInviteTelegram { bot_id: id.clone() });
+            },
         ));
     }
-    actions = actions.child(dimmed(
-        kit::small_button(
-            theme,
-            "prefs-tg-invite",
-            None,
-            if bot.invite.is_some() {
-                "New link"
-            } else {
-                "Invite"
-            },
-            if bot.invite.is_some() {
-                Look::Quiet
-            } else {
-                Look::Accent
-            },
-            move |s: &mut State| {
-                act(s, Command::InviteTelegram { bot_id: id.clone() });
-            },
-        ),
+    actions = actions.child(kit::small_button_unless(
         busy || !ready,
+        theme,
+        "prefs-tg-invite",
+        None,
+        if bot.invite.is_some() {
+            "New link"
+        } else {
+            "Invite"
+        },
+        if bot.invite.is_some() {
+            Look::Quiet
+        } else {
+            Look::Accent
+        },
+        move |s: &mut State| {
+            act(s, Command::InviteTelegram { bot_id: id.clone() });
+        },
     ));
     body.child(
         row()
@@ -264,10 +258,6 @@ fn pairing(bot: &PersonalTelegramBot, ready: bool, busy: bool, theme: &Theme) ->
             )
             .child(actions),
     )
-}
-
-fn dimmed(button: El, off: bool) -> El {
-    button.disabled(off).opacity(if off { 0.5 } else { 1.0 })
 }
 
 /// One change at a time: a second press while it runs does nothing.

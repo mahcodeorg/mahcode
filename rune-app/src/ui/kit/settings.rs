@@ -4,7 +4,7 @@
 use rune::{Color, El, Icon, IntoPressHandler, ScrollSpec, col, el, row, text};
 
 use super::theme::{Tone, radius, size, space};
-use super::{Look, Theme, focusable, icon_button, icons, small_button};
+use super::{Look, Theme, focusable, icon_button, icons, small_button_unless};
 
 /// Below this width the settings dialog becomes a full page: nav list first, then the chosen page
 /// with a back button.
@@ -544,7 +544,8 @@ pub fn save_footer<S: 'static>(
         .fill(theme.fg.alpha(0.015))
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline);
     if spec.done_only {
-        let mut done = small_button(
+        let done = small_button_unless(
+            spec.busy,
             theme,
             &format!("{}-done", spec.key),
             None,
@@ -554,12 +555,10 @@ pub fn save_footer<S: 'static>(
         )
         .h(34.0)
         .px(space::L);
-        if spec.busy {
-            done = done.disabled(true).opacity(0.5);
-        }
         return bar.child(done);
     }
-    let mut cancel = small_button(
+    let cancel = small_button_unless(
+        spec.busy,
         theme,
         &format!("{}-cancel", spec.key),
         None,
@@ -569,9 +568,6 @@ pub fn save_footer<S: 'static>(
     )
     .h(34.0)
     .px(space::L);
-    if spec.busy {
-        cancel = cancel.disabled(true).opacity(0.5);
-    }
     let label = if spec.saving {
         "Saving…"
     } else {

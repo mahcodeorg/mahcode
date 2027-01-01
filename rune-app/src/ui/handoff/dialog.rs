@@ -190,7 +190,8 @@ pub(in crate::ui) fn view(s: &State, theme: &Theme, narrow: bool) -> Option<El> 
         )));
     }
     let ready = selected.is_some() && dialog.section.is_some();
-    let confirm = kit::small_button(
+    let confirm = kit::small_button_unless(
+        !ready,
         theme,
         "handoff-confirm",
         None,
@@ -213,11 +214,7 @@ pub(in crate::ui) fn view(s: &State, theme: &Theme, narrow: bool) -> Option<El> 
             Look::Quiet,
             State::close_handoff_dialog,
         ))
-        .child(if ready {
-            confirm
-        } else {
-            confirm.disabled(true).opacity(0.5)
-        });
+        .child(confirm);
     Some(kit::sheet_dialog_tx(
         theme,
         kit::Dialog {

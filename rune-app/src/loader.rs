@@ -21,6 +21,11 @@ const UNKNOWN_OUTCOME: &str = "The connection was lost, so it is not known wheth
 /// `None` for a request that has no answer.
 pub fn fetch(source: &Source, request: Request) -> Option<Reply> {
     Some(match request {
+        Request::Combine { ticket, query } => Reply::Combine {
+            ticket,
+            result: crate::model::combine::fetch(source, &query),
+            query,
+        },
         Request::Bots => {
             let started = Instant::now();
             Reply::BotsFetched(started, source.bots())

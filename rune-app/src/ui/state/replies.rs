@@ -176,6 +176,11 @@ impl State {
 
     pub fn apply(&mut self, reply: Reply) {
         match reply {
+            Reply::Combine {
+                ticket,
+                query,
+                result,
+            } => self.combine_reply(ticket, query, result),
             Reply::WorkspaceCreated { token, result } => self.workspace_created(token, result),
             Reply::WorkspacePatched {
                 workspace_id,

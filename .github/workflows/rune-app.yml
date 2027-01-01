@@ -77,6 +77,15 @@ jobs:
         working-directory: rune-app
         run: cargo test --locked --no-fail-fast
 
+      # Times frames, so nothing may run beside it; `cargo test` above skips it. A filter that
+      # matches no test still exits 0, hence the count.
+      - name: Diff scroll speed (alone)
+        working-directory: rune-app
+        shell: bash
+        run: |
+          cargo test --locked --test all -- --ignored --exact diff_perf::diff_scroll_perf_debug --nocapture 2>&1 | tee "$RUNNER_TEMP/diff-perf.log"
+          grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/diff-perf.log"
+
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

@@ -1,6 +1,9 @@
 //! Headless Runtime tests for Compaction and Bot Context (real pointer/key events, fake HTTP
 //! server, isolation across bots, failed saves, reduced motion, 360 px layout, and frame timing).
 
+#[path = "compaction_and_context/disabled.rs"]
+mod disabled;
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;

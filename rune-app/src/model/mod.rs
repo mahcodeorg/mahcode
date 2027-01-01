@@ -22,6 +22,7 @@ pub mod auth;
 pub mod automations;
 pub mod cards;
 pub mod child_event_log;
+pub mod combine;
 pub mod commands;
 #[cfg(test)]
 mod commands_tests;
@@ -35,6 +36,7 @@ pub mod context;
 mod context_tests;
 pub mod create;
 pub mod diff;
+pub mod file_download;
 pub mod git;
 pub mod handoff;
 pub mod layout;

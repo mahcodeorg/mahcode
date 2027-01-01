@@ -345,7 +345,8 @@ fn warmup_section(s: &State, theme: &Theme, phone: bool) -> El {
 
     let mut model_controls = row().gap(space::XS + 2.0).center_y().child(picker_btn);
     if selected.is_some() {
-        let mut clear_btn = kit::small_button(
+        let clear_btn = kit::small_button_unless(
+            busy,
             theme,
             "app-settings-quota-warmup-clear",
             None,
@@ -353,9 +354,6 @@ fn warmup_section(s: &State, theme: &Theme, phone: bool) -> El {
             Look::Quiet,
             |st: &mut State| st.set_warmup_model(None),
         );
-        if busy {
-            clear_btn = clear_btn.disabled(true);
-        }
         model_controls = model_controls.child(clear_btn);
     }
 

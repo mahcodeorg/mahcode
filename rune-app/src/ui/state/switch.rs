@@ -174,7 +174,11 @@ impl State {
         self.probes.remove(&server.id);
 
         let (kept_prefs, kept_dark) = (self.app_prefs.clone(), self.dark);
+        let downloads = stay.then(|| std::mem::take(&mut self.downloads));
         self.reset_for_server(server.name.clone());
+        if let Some(downloads) = downloads {
+            self.downloads = downloads;
+        }
         self.attachments = attachments;
         self.reopen = reopen;
         self.reopen_managed = reopen_managed;
@@ -263,6 +267,7 @@ impl State {
         self.diff_ui.clear();
         self.rail.reset();
         self.pictures.reset();
+        self.downloads = Default::default();
         self.viewer = None;
         self.process_log = None;
         self.child_stack.clear();
@@ -290,6 +295,7 @@ impl State {
         self.composer_more = None;
         self.attach_menu = None;
         self.session_permissions.clear();
+        self.combine = Default::default();
         self.handoff = Default::default();
         self.branches = Default::default();
         self.actions = None;

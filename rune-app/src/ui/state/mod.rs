@@ -62,6 +62,10 @@ pub use page::ActivePage;
 /// Something to read or keep, off the UI thread.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
+    Combine {
+        ticket: u64,
+        query: crate::model::combine::Query,
+    },
     Bots,
     Health,
     UtilityModels,
@@ -270,6 +274,11 @@ pub enum Request {
 /// What came back.
 #[derive(Debug)]
 pub enum Reply {
+    Combine {
+        ticket: u64,
+        query: crate::model::combine::Query,
+        result: Result<crate::model::combine::Answer, String>,
+    },
     Bots(Result<Vec<Bot>, String>),
     BotsFetched(std::time::Instant, Result<Vec<Bot>, String>),
     ModelsRefreshed(Result<Vec<Model>, String>),
@@ -563,6 +572,7 @@ pub struct State {
     pub session_card: crate::ui::session_card::SessionCard,
     pub preferences: preferences::Preferences,
     pub app_prefs: AppPrefs,
+    pub combine: super::combine::CombineUi,
     pub handoff: super::handoff::HandoffUi,
     pub branches: super::branch_picker::BranchUi,
     /// Where the long-running actions go; none without a daemon.
@@ -598,6 +608,7 @@ pub struct State {
     pub process_log: Option<super::process_log::ProcessLog>,
     /// Per-chat composer file/picture attachments.
     pub attachments: HashMap<String, ChatAttachments>,
+    pub(crate) downloads: crate::ui::file_download::Downloads,
     /// Decoded 48x48 thumbnails for composer pictures.
     pub composer_thumbs: ComposerThumbStore,
     /// True while external files are dragged over the chat.
@@ -782,6 +793,7 @@ impl State {
             telemetry: Default::default(),
             preferences: preferences::Preferences::default(),
             app_prefs: AppPrefs::default(),
+            combine: Default::default(),
             handoff: Default::default(),
             branches: Default::default(),
             actions: None,
@@ -804,6 +816,7 @@ impl State {
             viewer: None,
             process_log: None,
             attachments: HashMap::new(),
+            downloads: Default::default(),
             composer_thumbs: ComposerThumbStore::default(),
             composer_dragging: false,
             pending_send: HashMap::new(),
@@ -902,6 +915,15 @@ impl State {
     /// Replaces the loader request sender when a new connection starts.
     pub(crate) fn set_requests(&mut self, tx: Sender<Request>) {
         self.requests = tx;
+    }
+
+    #[doc(hidden)]
+    pub fn connect_file_downloads(
+        &mut self,
+        source: crate::model::source::Source,
+        updater: crate::connection::Updater,
+    ) {
+        self.downloads.connect(source, updater);
     }
 
     /// Drops the upload worker sender (e.g. when connected to fixtures).

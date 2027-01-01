@@ -305,7 +305,8 @@ fn loaded_content(
         .as_ref()
         .is_some_and(|p| p.queued);
     let update_disabled = ses.starting || (data.updating && !queued) || !data.enabled;
-    let mut update_btn = kit::small_button(
+    let update_btn = kit::small_button_unless(
+        update_disabled,
         theme,
         "ctx-update-now",
         None,
@@ -313,9 +314,6 @@ fn loaded_content(
         Look::Quiet,
         State::update_bot_context_now,
     );
-    if update_disabled {
-        update_btn = update_btn.disabled(true).opacity(0.45);
-    }
 
     let mut stack = col().w_full().gap(space::M - 2.0).child(
         row()

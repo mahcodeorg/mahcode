@@ -181,6 +181,7 @@ pub fn start_with_updater(
 
     let (requests_tx, requests_rx) = mpsc::channel();
     state.set_requests(requests_tx.clone());
+    state.connect_file_downloads(source.clone(), updater.clone());
 
     let mut saved = None;
     let daemon = match &source {

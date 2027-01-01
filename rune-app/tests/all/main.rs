@@ -31,6 +31,10 @@ mod bot_order;
 mod bot_sessions;
 #[path = "../branch_picker/mod.rs"]
 mod branch_picker;
+#[path = "../chat_files.rs"]
+mod chat_files;
+#[path = "../combine_sessions.rs"]
+mod combine_sessions;
 #[path = "../compaction_and_context.rs"]
 mod compaction_and_context;
 #[path = "../compaction_perf.rs"]
@@ -59,6 +63,8 @@ mod diff_perf;
 mod diff_transcript;
 #[path = "../diff_transcript_behavior.rs"]
 mod diff_transcript_behavior;
+#[path = "../disabled_buttons.rs"]
+mod disabled_buttons;
 #[path = "../flat_list.rs"]
 mod flat_list;
 #[path = "../follow_scroll.rs"]

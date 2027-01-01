@@ -532,6 +532,7 @@ impl State {
         next_sid: Option<String>,
     ) {
         if prev_sid != next_sid {
+            self.invalidate_combine_result();
             self.overview.sheet.close_now();
             self.telemetry.close();
             self.close_overlays();
