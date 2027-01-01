@@ -16,7 +16,7 @@
 //! - [`service`] — `mahcode server …`: the daemon as a launchd / systemd user service
 //! - [`error`] — `CliError`, the crate-wide error type
 //! - [`handlers`] — subcommand handlers (`handle_serve`, `handle_tui`,
-//!  , `handle_run`, `handle_config`) and [`dispatch`]
+//!   `handle_run`, `handle_config`) and [`dispatch`]
 
 #[cfg(all(unix, feature = "browser"))]
 pub mod browser_cmd;
