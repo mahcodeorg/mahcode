@@ -249,6 +249,8 @@ mod space_dialogs;
 mod space_groups;
 #[path = "../space_menu.rs"]
 mod space_menu;
+#[path = "../state_dir.rs"]
+mod state_dir;
 #[path = "../status_bar.rs"]
 mod status_bar;
 #[path = "../status_bar_live.rs"]

@@ -25,12 +25,13 @@ the **last released** version and take the highest rule that applies:
 - **minor:** a new feature, everything old keeps working.
 - **patch:** only fixes.
 
-**Test builds carry the number of the release they lead to, never one that is already released.**
-Before the first test build after a release, raise `VERSION` by the rules above, run
-`./scripts/version.sh sync` and commit it to `main`; leave `BUILD_NUMBER` alone. Raise it again if a
-later change needs a higher step (2.0.1 becomes 2.1.0 when a feature comes in). Further test builds of
-the same release differ only in the build number, for example 2.0.0 (21.3) and 2.0.0 (21.4): Apple
-does not accept suffixes such as `-beta.1`.
+**Every test build carries a new version number, never one that is already released or already with testers.**
+Before the first test build after a release, raise `VERSION` by the rules above. Before every further
+test build, raise it again by at least a patch: 2.0.0, then 2.0.1, then 2.0.2. Take the higher step when
+the rules above ask for one, counted from the last released version. Each time run
+`./scripts/version.sh sync` and commit it to `main`; leave `BUILD_NUMBER` alone. Test builds use dotted
+build numbers that only grow, for example 2.0.0 (21.3) and 2.0.1 (21.4): Apple does not accept suffixes
+such as `-beta.1`. The public release then takes the number in `VERSION` (`current`).
 
 ## Release
 
