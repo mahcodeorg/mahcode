@@ -108,6 +108,19 @@ fn long_warning_keeps_open_visible_at_phone_width() {
         let (open, _) = rt.presented("combine-open-result").unwrap();
         let (message, _) = rt.presented("combine-result-message").unwrap();
         assert!(open[0] + open[2] <= 390.0 && open[0] >= message[0] + message[2]);
+        // The words wrap inside the toast instead of running on under the button.
+        let words = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.text
+                    .as_deref()
+                    .is_some_and(|text| text.starts_with("Combined 2 sessions. "))
+            })
+            .expect("the warning's words")
+            .rect;
+        assert!(words[0] + words[2] <= message[0] + message[2], "{words:?}");
+        assert!(words[3] <= message[3], "{words:?} {message:?}");
         if let Some(directory) = &directory {
             let directory = Path::new(directory);
             std::fs::create_dir_all(directory).unwrap();
