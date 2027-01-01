@@ -1,18 +1,27 @@
 //! Headless UI tests for the relay pairing dialog (`src/ui/servers/pair.rs`).
 
+#[path = "relay_support/mod.rs"]
+mod relay_support;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
+use mahcode_app::connection::{Incoming, Updater};
 use mahcode_app::loader;
 use mahcode_app::model::auth::{AuthState, RELAY_REVOKED_MESSAGE, now_ms};
 use mahcode_app::model::relay::PairingLink;
 use mahcode_app::model::relay::proto::ids::b64url;
-use mahcode_app::model::relay::proto::noise::{generate_private_key, public_key};
-use mahcode_app::model::servers::Server;
+use mahcode_app::model::relay::proto::inner::Inner;
+use mahcode_app::model::relay::proto::noise::{Purpose, generate_private_key, public_key};
+use mahcode_app::model::servers::{Server, ServerList};
 use mahcode_app::model::source::Source;
 use mahcode_app::ui::servers::{bar, manage, pair};
-use mahcode_app::ui::{self, PairStep, Request, State};
+use mahcode_app::ui::{self, PairStep, Reply, Request, State};
+use mahcode_protocol::{Event, ServerMessage};
+use relay_support::{FakeRelay, default_accept};
 use rune::{App, AppSpec, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::{Value, json};
 
@@ -79,7 +88,7 @@ fn sample_link(name: &str) -> PairingLink {
 
 struct Harness {
     rt: Runtime<State>,
-    _requests: Receiver<Request>,
+    requests: Receiver<Request>,
 }
 
 impl Harness {
@@ -101,10 +110,7 @@ impl Harness {
         let rt = app
             .init(move || state)
             .headless_runtime(size, Env::new(true, 1.0));
-        let mut h = Harness {
-            rt,
-            _requests: requests,
-        };
+        let mut h = Harness { rt, requests };
         h.settle();
         h
     }
@@ -470,4 +476,201 @@ fn pairing_url_preserves_parser_messages_and_ignores_other_destinations() {
     });
     h.settle();
     assert!(h.tree_text().contains("This pairing link has expired"));
+}
+
+/// A relay that approves every pairing request as a computer called `machine_name`.
+fn approving_relay(machine_name: &'static str) -> FakeRelay {
+    FakeRelay::start(
+        Purpose::Pair,
+        TEST_MACHINE_ID,
+        default_accept(),
+        None,
+        Arc::new(move |msg, peer| {
+            if let Inner::PairRequest { .. } = msg {
+                let _ = peer.send(&Inner::PairStatus {
+                    status: "waiting_approval".into(),
+                });
+                let _ = peer.send(&Inner::PairResult {
+                    status: "approved".into(),
+                    device_id: Some("dev-123".into()),
+                    client_token: Some("tok-123".into()),
+                    machine_id: Some(TEST_MACHINE_ID.into()),
+                    machine_name: Some(machine_name.into()),
+                });
+            }
+        }),
+    )
+}
+
+/// A relay that takes the request and never answers.
+fn silent_relay() -> FakeRelay {
+    FakeRelay::start(
+        Purpose::Pair,
+        TEST_MACHINE_ID,
+        default_accept(),
+        None,
+        Arc::new(|_, _| {}),
+    )
+}
+
+fn link_to(relay: &FakeRelay, name: &str) -> String {
+    let exp = (now_ms() / 1000) + 300;
+    let key = b64url(&relay.daemon_public);
+    let encode = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
+    format!(
+        "mahcode://pair?v=1&relay={}&machine={TEST_MACHINE_ID}&name={}&key={key}&code={TEST_CODE}&exp={exp}",
+        encode(&relay.url),
+        encode(name)
+    )
+}
+
+fn step(h: &Harness) -> Option<&PairStep> {
+    h.rt.state.pairing.as_ref().map(|flow| &flow.step)
+}
+
+#[test]
+fn pairing_url_on_first_start_confirms_and_closing_returns_to_the_first_screen() {
+    let mut h = Harness::new("first-start", NARROW, |s| {
+        s.servers = ServerList::default();
+        s.active_server_id = s.servers.selected.clone();
+        s.bots.clear();
+        s.bots_loaded = false;
+        s.online = false;
+        s.apply(Reply::Bots(Err("connection refused".to_owned())));
+        // A phone opens the blank pairing screen by itself on first start.
+        s.open_pairing(None);
+    });
+    h.rt.update(|s, _| {
+        assert!(s.open_pairing_url(&valid_link("Studio computer", 300)));
+    });
+    h.settle();
+    assert!(h.has_key(pair::DIALOG_KEY));
+    assert!(matches!(step(&h), Some(PairStep::Confirm(_))));
+    assert!(h.tree_text().contains("Studio computer"));
+
+    assert!(h.press(pair::BACK_KEY));
+    assert!(matches!(step(&h), Some(PairStep::Enter)));
+    h.escape();
+    assert!(h.rt.state.pairing.is_none());
+    assert!(!h.has_key(pair::DIALOG_KEY));
+    assert!(h.has_key("unreachable"), "{}", h.tree_text());
+    assert_eq!(h.rt.state.servers.servers.len(), 1);
+}
+
+#[test]
+fn pairing_url_alone_starts_nothing_until_pair_is_pressed() {
+    let relay = silent_relay();
+    let mut h = Harness::new("url-alone", WIDE, |_| {});
+    let url = link_to(&relay, "Studio computer");
+    h.rt.update(move |s, _| assert!(s.open_pairing_url(&url)));
+    h.settle();
+    // An attempt would have reached the local relay well within this time.
+    std::thread::sleep(Duration::from_millis(500));
+    h.settle();
+    assert!(matches!(step(&h), Some(PairStep::Confirm(_))));
+    assert_eq!(relay.connection_count(), 0);
+    assert!(h.requests.try_iter().next().is_none());
+
+    assert!(h.press(pair::START_KEY));
+    assert!(matches!(step(&h), Some(PairStep::Connecting(_))));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while relay.connection_count() == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(relay.connection_count(), 1);
+}
+
+#[test]
+fn nothing_under_the_pairing_dialog_is_marked_read_until_it_closes() {
+    let mut h = Harness::new("unread", WIDE, |_| {});
+    h.rt.update(|s, _| {
+        s.select("b1");
+    });
+    h.settle();
+    let _ = h.requests.try_iter().count();
+    h.rt.update(|s, _| {
+        s.marks_read = true;
+        s.focused = true;
+        assert!(s.open_pairing_url(&valid_link("Studio computer", 300)));
+        s.bots[0].unread = true;
+        s.live(Incoming::Messages(vec![ServerMessage::Event(
+            Event::MessageAdded {
+                session_id: "s1".into(),
+                message_id: "msg-1".into(),
+                role: "assistant".into(),
+                content: "hi".into(),
+            },
+        )]));
+        s.set_focused(true);
+    });
+    h.settle();
+    assert!(h.rt.state.bots[0].unread);
+    assert!(
+        !h.requests
+            .try_iter()
+            .any(|r| matches!(r, Request::MarkRead { .. }))
+    );
+
+    h.escape();
+    assert!(h.rt.state.pairing.is_none());
+    assert!(!h.rt.state.bots[0].unread);
+    assert!(
+        h.requests
+            .try_iter()
+            .any(|r| matches!(r, Request::MarkRead { .. }))
+    );
+}
+
+#[test]
+fn late_answers_of_a_replaced_attempt_change_neither_the_dialog_nor_the_servers() {
+    const PATIENCE: Duration = Duration::from_secs(5);
+    let first = approving_relay("First computer");
+    let second = silent_relay();
+
+    for replace in [false, true] {
+        let mut h = Harness::new(&format!("late-{replace}"), WIDE, |_| {});
+        // Hold what the pairing thread reports, to deliver it at a chosen moment.
+        let (send, answers) = mpsc::channel();
+        let url = link_to(&first, "First computer");
+        h.rt.update(move |s, _| {
+            s.updater = Some(Updater::from_fn(move |update| {
+                let _ = send.send(update);
+            }));
+            assert!(s.open_pairing_url(&url));
+            s.begin_pairing();
+        });
+        let waiting = answers.recv_timeout(PATIENCE).expect("waiting approval");
+        let approved = answers.recv_timeout(PATIENCE).expect("approval");
+
+        if !replace {
+            // Control: the same two answers do pair when nothing replaced the attempt.
+            h.rt.update(|s, tx| {
+                waiting(s, Some(&mut *tx));
+                approved(s, Some(tx));
+            });
+            assert!(matches!(step(&h), Some(PairStep::Success { .. })));
+            assert_eq!(h.rt.state.servers.servers.len(), 3);
+            continue;
+        }
+
+        let url = link_to(&second, "Second computer");
+        h.rt.update(move |s, tx| {
+            assert!(s.open_pairing_url(&url));
+            waiting(s, Some(tx));
+        });
+        assert!(
+            matches!(step(&h), Some(PairStep::Confirm(link)) if link.name == "Second computer")
+        );
+
+        h.rt.update(|s, tx| {
+            s.begin_pairing();
+            approved(s, Some(tx));
+        });
+        assert!(
+            matches!(step(&h), Some(PairStep::Connecting(link)) if link.name == "Second computer")
+        );
+        assert_eq!(h.rt.state.servers.servers.len(), 2);
+        assert!(h.rt.state.session_tokens.is_empty());
+        assert_eq!(h.rt.state.active_server_id.as_deref(), Some("s1"));
+    }
 }

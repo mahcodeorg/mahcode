@@ -292,6 +292,8 @@ impl State {
         if reopen_manage {
             self.servers_ui.manage_open = true;
         }
+        // The chat under the dialog is in sight again.
+        self.mark_read_if_unread();
     }
 
     /// Formatted remaining lifetime of the active pairing link (`"4:59"`).
