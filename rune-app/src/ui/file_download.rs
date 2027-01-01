@@ -45,7 +45,7 @@ impl Downloads {
 }
 
 fn current_session(state: &State) -> Option<&str> {
-    if state.active_page != ActivePage::Chat {
+    if state.active_page != ActivePage::Chat || state.app_settings.open {
         return None;
     }
     state
@@ -112,7 +112,7 @@ fn start(state: &mut State, session: &str, key: &str, file: &SentFileRef) {
             match (result, tx) {
                 (Ok(bytes), Some(tx)) => {
                     let name = file_download::suggested_name(&file.name).to_owned();
-                    save(state, tx, id, name, bytes, save_updater);
+                    save(tx, id, name, bytes, save_updater);
                 }
                 (Err(error), _) => finish(state, id, Err(error)),
                 (Ok(_), None) => finish(state, id, Ok(())),
@@ -123,7 +123,7 @@ fn start(state: &mut State, session: &str, key: &str, file: &SentFileRef) {
 }
 
 #[cfg(not(target_os = "ios"))]
-fn save(_: &mut State, tx: &mut Tx, id: Uuid, name: String, bytes: Vec<u8>, updater: Updater) {
+fn save(tx: &mut Tx, id: Uuid, name: String, bytes: Vec<u8>, updater: Updater) {
     let options = rune::FileDialogOptions {
         title: "Save file".into(),
         file_name: Some(name.clone()),
@@ -144,7 +144,8 @@ fn save(_: &mut State, tx: &mut Tx, id: Uuid, name: String, bytes: Vec<u8>, upda
                 if !still_waiting(state, id) {
                     return false;
                 }
-                let result = result.and_then(|(file, replace)| file.publish(&target, replace));
+                let result =
+                    result.and_then(|(file, replace)| file.publish(&target, replace.as_ref()));
                 finish(state, id, result.map_err(|error| error.to_string()));
                 true
             });
@@ -157,11 +158,11 @@ fn stage_at_destination(
     target: &std::path::Path,
     name: &str,
     bytes: &[u8],
-) -> io::Result<(StagedFile, bool)> {
+) -> io::Result<(StagedFile, Option<std::fs::Metadata>)> {
     let replace = match target.symlink_metadata() {
-        Ok(meta) if meta.is_file() => true,
+        Ok(meta) if meta.is_file() => Some(meta),
         Ok(_) => return Err(io::Error::other("The destination is not a regular file")),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
     let parent = target
@@ -171,7 +172,7 @@ fn stage_at_destination(
 }
 
 #[cfg(target_os = "ios")]
-fn save(_: &mut State, _: &mut Tx, id: Uuid, name: String, bytes: Vec<u8>, updater: Updater) {
+fn save(_: &mut Tx, id: Uuid, name: String, bytes: Vec<u8>, updater: Updater) {
     std::thread::spawn(move || {
         let result = (|| {
             let dir = crate::model::store::state_dir()
@@ -239,7 +240,8 @@ pub(super) fn chip(
                         .color(theme.faint),
                 ),
         );
-    if !CAN_SAVE || state.downloads.connection.is_none() {
+    if !CAN_SAVE || state.downloads.connection.is_none() || current_session(state) != Some(session)
+    {
         return chip;
     }
     let active = state.downloads.pending.as_ref();

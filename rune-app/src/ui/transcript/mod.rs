@@ -300,7 +300,12 @@ fn user(
         inner = inner.child(thumbs);
     }
     if !split.files.is_empty() {
-        let mut files = row().flex_wrap().justify_end().gap(space::XS + 2.0);
+        let mut files = row()
+            .flex_wrap()
+            .justify_end()
+            .gap(space::XS + 2.0)
+            .role("group")
+            .label("Attached files");
         for file in &split.files {
             files = files.child(super::file_download::chip(s, theme, session_id, key, file));
         }

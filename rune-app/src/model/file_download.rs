@@ -1,7 +1,7 @@
 //! Bounded relay-compatible downloads and private staging for sent files.
 
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use super::api::{Client, attachment_path};
@@ -34,7 +34,10 @@ pub fn download(source: &Source, file: &SentFileRef) -> Result<Vec<u8>, String> 
         let start = bytes.len();
         read_part(client, &format!("{path}?part={part}"), &mut bytes)?;
         let received = bytes.len() - start;
-        if received > PART_BYTES || bytes.len() > MAX_FILE_BYTES as usize {
+        if received > PART_BYTES {
+            return Err("The daemon returned an oversized attachment part".into());
+        }
+        if bytes.len() > MAX_FILE_BYTES as usize {
             return Err(format!(
                 "Attachment exceeds {} MB limit",
                 MAX_FILE_BYTES / 1024 / 1024
@@ -114,12 +117,20 @@ impl StagedFile {
 
     /// Keep a file that arrived while staging. The overwrite case comes from the
     /// system save dialog, which has already asked about the existing destination.
-    pub fn publish(self, target: &Path, replace: bool) -> io::Result<()> {
-        if replace {
-            std::fs::rename(&self.path, target)
-        } else {
-            std::fs::hard_link(&self.path, target)
+    pub fn publish(self, target: &Path, replace: Option<&std::fs::Metadata>) -> io::Result<()> {
+        let Some(original) = replace else {
+            return std::fs::hard_link(&self.path, target);
+        };
+        let current = target.symlink_metadata()?;
+        if !current.is_file()
+            || current.dev() != original.dev()
+            || current.ino() != original.ino()
+            || current.ctime() != original.ctime()
+            || current.ctime_nsec() != original.ctime_nsec()
+        {
+            return Err(io::Error::other("The destination changed while saving"));
         }
+        std::fs::rename(&self.path, target)
     }
 }
 
