@@ -156,7 +156,7 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
         || bot.handing_off;
     let can_inspect = bot.compacting && !bot.summarizing;
     let session_id = bot.session_id.clone();
-    let mut compact = if can_inspect {
+    let compact = if can_inspect {
         kit::focusable(rune::row(), theme)
             .key("compact-now")
             .h(26.0)
@@ -196,8 +196,11 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
                 .font(theme.text(kit::size::TINY, 500.0))
                 .color(theme.muted),
             )
+            .disabled(true)
+            .opacity(0.45)
     } else {
-        kit::small_button(
+        kit::small_button_unless(
+            busy || bot.running(),
             theme,
             "compact-now",
             Some(&icons::COMPACT),
@@ -206,9 +209,6 @@ pub fn context(s: &State, bot: &Bot, theme: &Theme, reduced_motion: bool) -> [El
             State::compact_bot,
         )
     };
-    if !can_inspect && (busy || bot.running()) {
-        compact = compact.disabled(true).opacity(0.45);
-    }
     let mut meter = col()
         .key("section-context")
         .w_full()

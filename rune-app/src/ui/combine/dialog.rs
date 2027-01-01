@@ -171,28 +171,24 @@ pub(in crate::ui) fn dialog(s: &State, theme: &Theme, narrow: bool) -> Option<El
         .py(space::M)
         .gap(space::S)
         .justify_end()
-        .child(
-            kit::small_button(
-                theme,
-                "combine-dismiss",
-                None,
-                "Cancel",
-                Look::Quiet,
-                State::close_combine_dialog,
-            )
-            .disabled(pending),
-        )
-        .child(
-            kit::small_button(
-                theme,
-                "combine-confirm",
-                None,
-                if pending { "Starting…" } else { &heading },
-                Look::Accent,
-                State::start_combine,
-            )
-            .disabled(pending || eligibility.is_err()),
-        );
+        .child(kit::small_button_unless(
+            pending,
+            theme,
+            "combine-dismiss",
+            None,
+            "Cancel",
+            Look::Quiet,
+            State::close_combine_dialog,
+        ))
+        .child(kit::small_button_unless(
+            pending || eligibility.is_err(),
+            theme,
+            "combine-confirm",
+            None,
+            if pending { "Starting…" } else { &heading },
+            Look::Accent,
+            State::start_combine,
+        ));
     Some(kit::sheet_dialog_tx(
         theme,
         kit::Dialog {

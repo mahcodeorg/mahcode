@@ -6,7 +6,7 @@ use rune::{El, IntoPressHandler, col, el, row, text};
 use super::theme::{radius, size, space};
 use super::{
     Condense, CondenseStage, SnakeBorder, Sweep, Theme, Tone, condense, icons, small_button,
-    snake_border, sweep,
+    small_button_unless, snake_border, sweep,
 };
 
 /// What a running card says.
@@ -156,17 +156,15 @@ pub fn progress_card<M>(
             .min_w(0.0),
     );
     if let Some(cancel) = cancel {
-        foot = foot.child(
-            small_button(
-                theme,
-                &format!("{}-cancel", card.key),
-                None,
-                card.cancel_label,
-                super::Look::Quiet,
-                cancel,
-            )
-            .disabled(card.cancel_pending),
-        );
+        foot = foot.child(small_button_unless(
+            card.cancel_pending,
+            theme,
+            &format!("{}-cancel", card.key),
+            None,
+            card.cancel_label,
+            super::Look::Quiet,
+            cancel,
+        ));
     }
     let body = col()
         .w_full()

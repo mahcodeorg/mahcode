@@ -5,7 +5,7 @@ mod disabled;
 mod review;
 
 #[path = "combine_sessions/pictures.rs"]
-mod pictures;
+pub(crate) mod pictures;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;

@@ -245,16 +245,14 @@ pub(in crate::ui) fn toast(s: &State, theme: &Theme) -> Option<El> {
                 .w(0.0)
                 .grow(1.0),
             )
-            .child(
-                kit::small_button(
-                    theme,
-                    "combine-open-result",
-                    None,
-                    "Open",
-                    Look::Accent,
-                    State::open_combine_result,
-                )
-                .disabled(link.request.is_some() && link.source.is_none()),
-            ),
+            .child(kit::small_button_unless(
+                link.request.is_some() && link.source.is_none(),
+                theme,
+                "combine-open-result",
+                None,
+                "Open",
+                Look::Accent,
+                State::open_combine_result,
+            )),
     )
 }

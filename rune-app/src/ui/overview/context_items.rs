@@ -105,7 +105,8 @@ pub fn editor(ses: &BotContextSession, draft: &ItemDraft, theme: &Theme) -> El {
         let selected = draft.section == sec;
         let sec_id = sec.to_owned();
         let chip_look = if selected { Look::Accent } else { Look::Quiet };
-        let mut chip = kit::small_button(
+        let chip = kit::small_button_unless(
+            ses.saving,
             theme,
             &format!("ctx-sec-{sec}"),
             None,
@@ -122,9 +123,6 @@ pub fn editor(ses: &BotContextSession, draft: &ItemDraft, theme: &Theme) -> El {
                 }
             },
         );
-        if ses.saving {
-            chip = chip.disabled(true).opacity(0.45);
-        }
         section_chips = section_chips.child(chip);
     }
 
@@ -224,7 +222,8 @@ pub fn editor(ses: &BotContextSession, draft: &ItemDraft, theme: &Theme) -> El {
     }
 
     let can_save = !ses.saving && !draft.text.text.trim().is_empty();
-    let mut save_btn = kit::small_button(
+    let save_btn = kit::small_button_unless(
+        !can_save,
         theme,
         "ctx-editor-save",
         None,
@@ -232,10 +231,8 @@ pub fn editor(ses: &BotContextSession, draft: &ItemDraft, theme: &Theme) -> El {
         Look::Accent,
         State::save_context_draft,
     );
-    if !can_save {
-        save_btn = save_btn.disabled(true).opacity(0.45);
-    }
-    let mut cancel_btn = kit::small_button(
+    let cancel_btn = kit::small_button_unless(
+        ses.saving,
         theme,
         "ctx-editor-cancel",
         None,
@@ -249,9 +246,6 @@ pub fn editor(ses: &BotContextSession, draft: &ItemDraft, theme: &Theme) -> El {
             }
         },
     );
-    if ses.saving {
-        cancel_btn = cancel_btn.disabled(true).opacity(0.45);
-    }
     form.child(
         row()
             .w_full()
@@ -475,7 +469,8 @@ fn item_row(ses: &BotContextSession, item: &BotContextItem, theme: &Theme) -> El
 
         if confirming {
             let del_id = item.id.clone();
-            let mut confirm_btn = kit::small_button(
+            let confirm_btn = kit::small_button_unless(
+                ses.saving,
                 theme,
                 &format!("ctx-del-confirm-{}", item.id),
                 None,
@@ -483,9 +478,6 @@ fn item_row(ses: &BotContextSession, item: &BotContextItem, theme: &Theme) -> El
                 Look::Danger,
                 move |s: &mut State| s.delete_context_item(del_id.clone()),
             );
-            if ses.saving {
-                confirm_btn = confirm_btn.disabled(true).opacity(0.45);
-            }
             details = details.child(
                 row()
                     .w_full()
@@ -530,7 +522,8 @@ fn item_row(ses: &BotContextSession, item: &BotContextItem, theme: &Theme) -> El
             };
             let ask_del_id = item.id.clone();
             let busy = ses.saving;
-            let mut edit_btn = kit::small_button(
+            let edit_btn = kit::small_button_unless(
+                busy,
                 theme,
                 &format!("ctx-edit-{}", item.id),
                 None,
@@ -549,7 +542,8 @@ fn item_row(ses: &BotContextSession, item: &BotContextItem, theme: &Theme) -> El
                     }
                 },
             );
-            let mut pin_btn = kit::small_button(
+            let pin_btn = kit::small_button_unless(
+                busy,
                 theme,
                 &format!("ctx-pin-{}", item.id),
                 None,
@@ -565,7 +559,8 @@ fn item_row(ses: &BotContextSession, item: &BotContextItem, theme: &Theme) -> El
                     );
                 },
             );
-            let mut status_btn = kit::small_button(
+            let status_btn = kit::small_button_unless(
+                busy,
                 theme,
                 &format!("ctx-status-{}", item.id),
                 None,
@@ -581,7 +576,8 @@ fn item_row(ses: &BotContextSession, item: &BotContextItem, theme: &Theme) -> El
                     );
                 },
             );
-            let mut del_btn = kit::small_button(
+            let del_btn = kit::small_button_unless(
+                busy,
                 theme,
                 &format!("ctx-del-{}", item.id),
                 None,
@@ -593,12 +589,6 @@ fn item_row(ses: &BotContextSession, item: &BotContextItem, theme: &Theme) -> El
                     }
                 },
             );
-            if busy {
-                edit_btn = edit_btn.disabled(true).opacity(0.45);
-                pin_btn = pin_btn.disabled(true).opacity(0.45);
-                status_btn = status_btn.disabled(true).opacity(0.45);
-                del_btn = del_btn.disabled(true).opacity(0.45);
-            }
             details = details.child(
                 row()
                     .w_full()

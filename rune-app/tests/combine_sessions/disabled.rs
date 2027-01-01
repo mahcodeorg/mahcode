@@ -70,26 +70,31 @@ fn disabled_button_pictures() {
         ("phone", 390, 844, true),
         ("phone-large", 390, 844, true),
     ] {
-        for surface in ["enabled", "disabled", "rename"] {
+        for surface in ["enabled", "disabled", "rename", "dialog"] {
             let mut state = toolbar_state(surface == "disabled");
             if surface == "rename" {
                 // An empty name cannot be saved, so Save in this dialog is disabled.
                 state.overview.store.session_mut("seed").unwrap().title = None;
                 state.open_rename_session_dialog("seed");
             }
+            if surface == "dialog" {
+                // A session that starts to run while the dialog is open disables Confirm.
+                state.open_combine_dialog();
+                state.overview.store.session_mut("soil").unwrap().status = "running".into();
+            }
             let mut rt = screen(state, (width as f32, height as f32), dark);
             if name == "phone-large" {
                 rt.set_system_text_scale(1.4);
                 settle(&mut rt);
             }
-            if name.starts_with("phone") && surface != "rename" {
+            if name.starts_with("phone") && matches!(surface, "enabled" | "disabled") {
                 rt.update(|s, tx| s.open_drawer(tx));
                 settle(&mut rt);
             }
-            let key = if surface == "rename" {
-                "rename-session-save"
-            } else {
-                BUTTON
+            let key = match surface {
+                "rename" => "rename-session-save",
+                "dialog" => "combine-confirm",
+                _ => BUTTON,
             };
             assert!(rt.presented(key).is_some(), "{name} {surface} needs {key}");
             let file = directory.join(format!("button-{surface}-{name}.png"));
