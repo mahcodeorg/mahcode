@@ -1,3 +1,6 @@
+#[path = "combine_sessions/disabled.rs"]
+mod disabled;
+
 #[path = "combine_sessions/review.rs"]
 mod review;
 

@@ -61,6 +61,8 @@ mod diff_perf;
 mod diff_transcript;
 #[path = "../diff_transcript_behavior.rs"]
 mod diff_transcript_behavior;
+#[path = "../disabled_buttons.rs"]
+mod disabled_buttons;
 #[path = "../flat_list.rs"]
 mod flat_list;
 #[path = "../follow_scroll.rs"]

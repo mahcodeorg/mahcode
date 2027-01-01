@@ -418,7 +418,8 @@ fn body(s: &State, theme: &Theme, form: &BotDialog) -> El {
 
 /// Cancel and submit, with what went wrong above them where it cannot scroll away.
 fn footer(theme: &Theme, form: &BotDialog, reduced_motion: bool) -> El {
-    let mut cancel = kit::small_button(
+    let cancel = kit::small_button_unless(
+        form.pending,
         theme,
         "fork-cancel",
         None,
@@ -426,15 +427,13 @@ fn footer(theme: &Theme, form: &BotDialog, reduced_motion: bool) -> El {
         Look::Quiet,
         |s: &mut State| s.close_bot_dialog(),
     );
-    if form.pending {
-        cancel = cancel.disabled(true).opacity(0.5);
-    }
     let (icon, words) = match (form.forking(), form.pending) {
         (true, true) => (Some(&icons::GIT_FORK), "Forking\u{2026}"),
         (true, false) => (Some(&icons::GIT_FORK), "Fork bot"),
         (false, _) => (None, "Create bot"),
     };
-    let mut submit = kit::small_button(
+    let submit = kit::small_button_unless(
+        !form.can_submit(),
         theme,
         "fork-submit",
         icon,
@@ -442,9 +441,6 @@ fn footer(theme: &Theme, form: &BotDialog, reduced_motion: bool) -> El {
         Look::Accent,
         |s: &mut State| s.submit_bot_dialog(),
     );
-    if !form.can_submit() {
-        submit = submit.disabled(true).opacity(0.5);
-    }
     let mut footer = col()
         .w_full()
         .shrink_by(0.0)

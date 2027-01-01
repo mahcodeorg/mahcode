@@ -329,7 +329,8 @@ fn kill_controls(theme: &Theme, phase: KillPhase) -> El {
         ),
         KillPhase::Confirm | KillPhase::Killing => {
             let killing = phase == KillPhase::Killing;
-            let confirm = kit::small_button(
+            let confirm = kit::small_button_unless(
+                killing,
                 theme,
                 "process-log-kill-confirm",
                 Some(&icons::STOP),
@@ -340,9 +341,9 @@ fn kill_controls(theme: &Theme, phase: KillPhase) -> El {
                 },
                 Look::Danger,
                 State::confirm_kill_process,
-            )
-            .disabled(killing);
-            let cancel = kit::small_button(
+            );
+            let cancel = kit::small_button_unless(
+                killing,
                 theme,
                 "process-log-kill-cancel",
                 None,
@@ -355,8 +356,7 @@ fn kill_controls(theme: &Theme, phase: KillPhase) -> El {
                         log.kill_phase = KillPhase::Idle;
                     }
                 },
-            )
-            .disabled(killing);
+            );
             row()
                 .gap(space::XS)
                 .center_y()
@@ -414,7 +414,8 @@ pub fn dialog(
     let copied = log.copied_pending || log.copied_until.is_some();
     let has_text = !log.text.is_empty();
 
-    let copy_btn = kit::small_button(
+    let copy_btn = kit::small_button_unless(
+        !has_text,
         theme,
         "process-log-copy",
         Some(if copied { &icons::TICK } else { &icons::COPY }),
@@ -429,8 +430,7 @@ pub fn dialog(
                 log.copied_until = None;
             }
         },
-    )
-    .disabled(!has_text);
+    );
 
     let mut action_bar = row()
         .w_full()

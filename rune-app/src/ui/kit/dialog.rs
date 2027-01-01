@@ -4,7 +4,7 @@
 use rune::{Color, El, IntoPressHandler, col, row, text};
 
 use super::theme::{radius, size, space};
-use super::{Look, Theme, icon_button, icons, small_button};
+use super::{Look, Theme, icon_button, icons, small_button, small_button_unless};
 
 /// The surface of a dialog. `key` names it; its close button is `<key>-close`.
 pub struct Dialog<'a> {
@@ -216,7 +216,8 @@ pub fn confirm<S: 'static, M>(
         body = body.child(super::note(theme, &error, theme.danger));
     }
     let cancel = on_cancel.clone();
-    let mut confirm = small_button(
+    let confirm = small_button_unless(
+        ask.busy,
         theme,
         &format!("{}-confirm", ask.key),
         None,
@@ -224,9 +225,6 @@ pub fn confirm<S: 'static, M>(
         Look::Danger,
         on_confirm,
     );
-    if ask.busy {
-        confirm = confirm.disabled(true).opacity(0.5);
-    }
     let footer = row()
         .w_full()
         .px(space::L)

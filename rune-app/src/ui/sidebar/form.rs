@@ -121,7 +121,8 @@ pub(super) fn footer<M, N>(
     submit: impl IntoPressHandler<N>,
 ) -> El {
     let (can_cancel, on_cancel) = cancel;
-    let mut cancel = kit::small_button(
+    let cancel = kit::small_button_unless(
+        !can_cancel,
         theme,
         &format!("{key}-cancel"),
         None,
@@ -131,9 +132,6 @@ pub(super) fn footer<M, N>(
     )
     .h(34.0)
     .px(space::L);
-    if !can_cancel {
-        cancel = cancel.disabled(true).opacity(0.5);
-    }
     let mut go = focusable(row(), theme)
         .key(format!("{key}-submit"))
         .h(34.0)

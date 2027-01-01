@@ -15,13 +15,14 @@ pub fn screen(state: State, size: (f32, f32), dark: bool) -> Runtime<State> {
     rt
 }
 
-fn settle(rt: &mut Runtime<State>) {
+pub fn settle(rt: &mut Runtime<State>) {
     for _ in 0..60 {
         rt.frame(1.0 / 60.0);
     }
 }
 
-fn save(rt: &Runtime<State>, width: u32, height: u32, path: &Path) {
+/// The painted screen as RGBA.
+pub fn pixels(rt: &Runtime<State>, width: u32, height: u32) -> Vec<u8> {
     let mut pixels = vec![0; (width * height * 4) as usize];
     let scene = Scene::new(
         rt.instances(),
@@ -36,7 +37,11 @@ fn save(rt: &Runtime<State>, width: u32, height: u32, path: &Path) {
     for bgra in pixels.as_chunks_mut::<4>().0 {
         bgra.swap(0, 2);
     }
-    rune::render::write_png(path, width, height, &pixels).unwrap();
+    pixels
+}
+
+pub fn save(rt: &Runtime<State>, width: u32, height: u32, path: &Path) {
+    rune::render::write_png(path, width, height, &pixels(rt, width, height)).unwrap();
 }
 
 #[test]

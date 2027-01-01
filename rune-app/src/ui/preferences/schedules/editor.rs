@@ -340,15 +340,28 @@ fn dialog(ed: &ScheduleEditor, theme: &Theme) -> El {
         .justify_end()
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.hairline)
         .child(
-            kit::small_button(theme, "sched-ed-cancel", None, "Cancel", Look::Quiet, close)
-                .h(32.0)
-                .disabled(ed.saving),
+            kit::small_button_unless(
+                ed.saving,
+                theme,
+                "sched-ed-cancel",
+                None,
+                "Cancel",
+                Look::Quiet,
+                close,
+            )
+            .h(32.0),
         )
         .child(
-            kit::small_button(theme, "sched-ed-save", None, save_label, Look::Accent, save)
-                .h(32.0)
-                .disabled(off)
-                .opacity(if off { 0.5 } else { 1.0 }),
+            kit::small_button_unless(
+                off,
+                theme,
+                "sched-ed-save",
+                None,
+                save_label,
+                Look::Accent,
+                save,
+            )
+            .h(32.0),
         );
 
     kit::dialog(

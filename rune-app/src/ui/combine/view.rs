@@ -15,7 +15,8 @@ pub(in crate::ui) fn toolbar(s: &State, theme: &Theme) -> Option<El> {
         return None;
     }
     let eligibility = s.combine_eligibility();
-    let button = kit::small_button(
+    let button = kit::small_button_unless(
+        eligibility.is_err(),
         theme,
         "combine-selection",
         None,
@@ -28,7 +29,7 @@ pub(in crate::ui) fn toolbar(s: &State, theme: &Theme) -> Option<El> {
         Err(reason) => row()
             .key("combine-selection-help")
             .help(reason)
-            .child(button.label(reason).disabled(true)),
+            .child(button.label(reason)),
     })
 }
 
@@ -47,7 +48,8 @@ pub(in crate::ui) fn phone_selection_reason(s: &State, theme: &Theme) -> Option<
 fn action(s: &State, theme: &Theme, job: &Job, key: &str, resume: bool) -> El {
     let label = if resume { "Resume" } else { "Cancel & unlock" };
     let id = job.job_id.clone();
-    kit::small_button(
+    kit::small_button_unless(
+        s.combine.pending.contains_key(&job.job_id),
         theme,
         key,
         None,
@@ -55,7 +57,6 @@ fn action(s: &State, theme: &Theme, job: &Job, key: &str, resume: bool) -> El {
         if resume { Look::Accent } else { Look::Quiet },
         move |s: &mut State| s.change_combine(&id, resume),
     )
-    .disabled(s.combine.pending.contains_key(&job.job_id))
 }
 
 pub(in crate::ui) fn banner(s: &State, theme: &Theme) -> Option<El> {

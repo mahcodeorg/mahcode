@@ -211,27 +211,25 @@ fn rename_dialog(theme: &Theme, session_id: &str, title: &TextEdit, narrow: bool
             Look::Quiet,
             |st: &mut State, tx: &mut Tx| st.close_session_dialog(tx, true),
         ))
-        .child(
-            kit::small_button(
-                theme,
-                "rename-session-save",
-                None,
-                "Save",
-                Look::Accent,
-                move |st: &mut State, tx: &mut Tx| {
-                    let next = match &st.sidebar.session_dialog {
-                        Some(SessionDialog::Rename { title, .. }) => title.text.clone(),
-                        _ => return,
-                    };
-                    if next.trim().is_empty() {
-                        return;
-                    }
-                    st.rename_session(&sid_btn, &next);
-                    st.close_session_dialog(tx, true);
-                },
-            )
-            .disabled(!can_submit),
-        );
+        .child(kit::small_button_unless(
+            !can_submit,
+            theme,
+            "rename-session-save",
+            None,
+            "Save",
+            Look::Accent,
+            move |st: &mut State, tx: &mut Tx| {
+                let next = match &st.sidebar.session_dialog {
+                    Some(SessionDialog::Rename { title, .. }) => title.text.clone(),
+                    _ => return,
+                };
+                if next.trim().is_empty() {
+                    return;
+                }
+                st.rename_session(&sid_btn, &next);
+                st.close_session_dialog(tx, true);
+            },
+        ));
 
     kit::sheet_dialog_tx(
         theme,

@@ -145,6 +145,51 @@ pub fn small_button<M>(
             (shades.ink, shades.pill, shades.pill_border)
         }
     };
+    compact(theme, key, icon, label, (ink, fill, border))
+        .hover(theme.fg.alpha(0.06))
+        .on_press(on_press)
+}
+
+/// A [`small_button`] that cannot be used now: one faint look for every [`Look`], made of
+/// 35%-contrast theme colours (no `.opacity()` layer). Same size as the enabled one.
+pub fn disabled_small_button(
+    theme: &Theme,
+    key: &str,
+    icon: Option<&'static Icon>,
+    label: &str,
+) -> El {
+    let colors = (theme.fg.alpha(0.35), theme.canvas, theme.border.alpha(0.35));
+    compact(theme, key, icon, label, colors)
+        .disabled(true)
+        .cursor(Cursor::Default)
+        // Without a handler a press would fall through to a pressable row underneath.
+        .hit()
+}
+
+/// [`small_button`], or [`disabled_small_button`] while `off`.
+pub fn small_button_unless<M>(
+    off: bool,
+    theme: &Theme,
+    key: &str,
+    icon: Option<&'static Icon>,
+    label: &str,
+    look: Look,
+    on_press: impl IntoPressHandler<M>,
+) -> El {
+    if off {
+        disabled_small_button(theme, key, icon, label)
+    } else {
+        small_button(theme, key, icon, label, look, on_press)
+    }
+}
+
+fn compact(
+    theme: &Theme,
+    key: &str,
+    icon: Option<&'static Icon>,
+    label: &str,
+    (ink, fill, border): (Color, Color, Color),
+) -> El {
     let mut button = focusable(row(), theme)
         .key(key.to_owned())
         .h(26.0)
@@ -156,9 +201,7 @@ pub fn small_button<M>(
         .role("button")
         .label(label.to_owned())
         .fill(fill)
-        .border(1.0, border)
-        .hover(theme.fg.alpha(0.06))
-        .on_press(on_press);
+        .border(1.0, border);
     if let Some(icon) = icon {
         button = button.child(icons::view(icon, 12.0, ink));
     }
