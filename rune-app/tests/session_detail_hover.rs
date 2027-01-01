@@ -467,14 +467,21 @@ fn row_drag_and_resize_open_nothing() {
 /// A live list can make the row a child session, which the sidebar does not list.
 #[test]
 fn a_row_filtered_out_closes() {
-    let mut rt = runtime();
-    open(&mut rt, FIRST);
-    let mut sessions = fixture();
-    sessions[0].parent_session_id = Some("second".into());
-    rt.update(|s, _| s.apply_sidebar(&Want::Sessions, Ok(Data::Sessions(sessions))));
-    rt.frame(0.0);
-    assert!(rt.state.overview.store.session("first").is_some());
-    assert!(!shown(&rt));
-    rt.frame(0.500);
-    assert!(!shown(&rt));
+    for keyboard in [false, true] {
+        let mut rt = runtime();
+        if keyboard {
+            rt.update(|_, tx| tx.focus(FIRST, true));
+            rt.frame(0.0);
+            rt.frame(0.351);
+            assert!(shown(&rt));
+        } else {
+            open(&mut rt, FIRST);
+        }
+        let mut sessions = fixture();
+        sessions[0].parent_session_id = Some("second".into());
+        rt.update(|s, _| s.apply_sidebar(&Want::Sessions, Ok(Data::Sessions(sessions))));
+        rt.frame(0.0);
+        assert!(rt.state.overview.store.session("first").is_some());
+        assert!(!shown(&rt), "keyboard: {keyboard}");
+    }
 }
