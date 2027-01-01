@@ -5,6 +5,7 @@ pub mod app_settings;
 pub mod automations;
 mod branch_picker;
 mod chat;
+mod combine;
 mod composer;
 mod composer_attach;
 pub mod composer_attachments;
@@ -268,7 +269,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 return true;
             }
             if ev.key == rune::Key::Escape && s.drawer.is_open() && !s.overlay_open() {
-                s.close_drawer(tx);
+                s.back_drawer(tx);
                 return true;
             }
             if (ev.mods.cmd || ev.mods.ctrl)
@@ -676,6 +677,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         ));
     }
     root = root
+        .children(combine::dialog(s, &theme, narrow))
         .children(handoff::dialog::view(s, &theme, narrow))
         .children(handoff::dialog::list(s, &theme, (width, height), narrow));
     if let Some(dialog) = sidebar::session_dialogs::dialog(s, &theme, narrow) {
@@ -720,7 +722,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         narrow,
         reduced_motion,
     ));
-    if let Some(toast) = &s.toast {
+    if let Some(result) = combine::toast(s, &theme) {
+        root = root.child(result);
+    } else if let Some(toast) = &s.toast {
         root = root.child(kit::toast_layer(&theme, toast, |st: &mut State| {
             st.dismiss_toast();
         }));

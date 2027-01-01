@@ -187,6 +187,17 @@ impl SidebarUi {
 }
 
 impl State {
+    /// Leaves the phone's selection mode; true when something was still selected.
+    pub(in crate::ui) fn end_touch_session_selection(&mut self) -> bool {
+        if !std::mem::take(&mut self.combine.touch_selection)
+            || self.sidebar.session_selection.selected.is_empty()
+        {
+            return false;
+        }
+        self.sidebar.session_selection = Default::default();
+        true
+    }
+
     /// Switches the left menu's tab and lets go of anything the old list was showing.
     pub fn set_sidebar_tab(&mut self, tab: Tab) {
         if self.sidebar.tab == tab {
@@ -204,6 +215,7 @@ impl State {
         self.sidebar.focused_space = None;
         self.sidebar.hovered_session = None;
         self.sidebar.focused_session = None;
+        self.combine.touch_selection = false;
         self.sidebar.session_selection =
             crate::model::sidebar::selection::SelectionState::default();
     }
@@ -212,8 +224,13 @@ impl State {
         &mut self,
         session_id: &str,
         ordered_ids: &[String],
-        modifiers: crate::model::sidebar::selection::ClickModifiers,
+        mut modifiers: crate::model::sidebar::selection::ClickModifiers,
     ) {
+        // An emptied selection (a source deleted elsewhere) has left the mode.
+        self.combine.touch_selection &= !self.sidebar.session_selection.selected.is_empty();
+        if self.combine.touch_selection {
+            modifiers.ctrl = true;
+        }
         if let Some(next) = crate::model::sidebar::selection::apply_row_click_selection(
             &self.sidebar.session_selection,
             session_id,
@@ -222,6 +239,7 @@ impl State {
             self.managed_session_id(),
         ) {
             self.sidebar.session_selection = next;
+            self.combine.touch_selection &= !self.sidebar.session_selection.selected.is_empty();
             return;
         }
         if !self.sidebar.session_selection.selected.is_empty() {
@@ -391,6 +409,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
                         .grow(1.0)
                         .min_w(0.0),
                 )
+                .children(super::combine::toolbar(s, theme))
                 .child(
                     kit::focusable(row(), theme)
                         .key("bulk-delete-toolbar-btn")
@@ -417,11 +436,15 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
                     &kit::icons::CLOSE,
                     "Clear selection",
                     |st: &mut State| {
+                        st.combine.touch_selection = false;
                         st.sidebar.session_selection =
                             crate::model::sidebar::selection::SelectionState::default();
                     },
                 )),
         );
+        if narrow {
+            pane = pane.children(super::combine::phone_selection_reason(s, theme));
+        }
     }
     let sessions_failed = s.overview.store.sessions().error.is_some();
     if s.auth == AuthState::Ok
@@ -534,6 +557,7 @@ pub fn view(s: &State, theme: &Theme, narrow: bool, touch: bool, reduced_motion:
 
     let pane = pane
         .child(col().w_full().min_w(0.0).grow(1.0).min_h(0.0).child(body))
+        .children(super::combine::banner(s, theme))
         .child(super::frame::footer::view(s, theme, narrow));
     if narrow {
         pane.w_full()

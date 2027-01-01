@@ -282,7 +282,8 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                 .gap(space::M)
                 .center_y()
                 .child(
-                    kit::small_button(
+                    kit::small_button_unless(
+                        busy || mb.checking || mb.dirty(),
                         theme,
                         "prefs-mb-check",
                         Some(&icons::REFRESH),
@@ -295,13 +296,7 @@ pub fn view(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                             });
                         },
                     )
-                    .h(30.0)
-                    .disabled(busy || mb.checking || mb.dirty())
-                    .opacity(if busy || mb.checking || mb.dirty() {
-                        0.5
-                    } else {
-                        1.0
-                    }),
+                    .h(30.0),
                 )
                 .child(
                     text(if mb.checking {

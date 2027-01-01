@@ -22,6 +22,7 @@ pub mod auth;
 pub mod automations;
 pub mod cards;
 pub mod child_event_log;
+pub mod combine;
 pub mod commands;
 #[cfg(test)]
 mod commands_tests;

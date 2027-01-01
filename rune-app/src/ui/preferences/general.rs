@@ -295,7 +295,8 @@ fn private_chat(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                             },
                         ))
                         .child(
-                            kit::small_button(
+                            kit::small_button_unless(
+                                p.private_busy || !matches,
                                 theme,
                                 "prefs-private-confirm",
                                 None,
@@ -308,9 +309,7 @@ fn private_chat(ses: &OpenSession, bot: &Bot, theme: &Theme) -> El {
                                 move |s: &mut State| {
                                     s.set_bot_private(false, Some(confirm_name.clone()));
                                 },
-                            )
-                            .disabled(p.private_busy || !matches)
-                            .opacity(if p.private_busy || !matches { 0.5 } else { 1.0 }),
+                            ),
                         ),
                 ),
         );
@@ -360,7 +359,8 @@ fn danger_zone(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) ->
     );
     if !p.confirm_delete {
         header_row = header_row.child(
-            kit::small_button(
+            kit::small_button_unless(
+                busy,
                 theme,
                 "prefs-delete-open",
                 Some(&icons::TRASH),
@@ -371,9 +371,7 @@ fn danger_zone(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) ->
                     s.preferences.session.as_mut().unwrap().confirm_delete = true;
                 },
             )
-            .h(30.0)
-            .disabled(busy)
-            .opacity(if busy { 0.5 } else { 1.0 }),
+            .h(30.0),
         );
     }
 
@@ -452,7 +450,8 @@ fn danger_zone(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) ->
                 .gap(space::S)
                 .justify_end()
                 .child(
-                    kit::small_button(
+                    kit::small_button_unless(
+                        p.deleting,
                         theme,
                         "prefs-delete-cancel",
                         None,
@@ -463,11 +462,11 @@ fn danger_zone(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) ->
                             s.preferences.session.as_mut().unwrap().confirm_delete = false;
                         },
                     )
-                    .h(30.0)
-                    .disabled(p.deleting),
+                    .h(30.0),
                 )
                 .child(
-                    kit::small_button(
+                    kit::small_button_unless(
+                        p.deleting,
                         theme,
                         "prefs-delete-confirm",
                         Some(&icons::TRASH),
@@ -479,9 +478,7 @@ fn danger_zone(ses: &OpenSession, bot: &Bot, draft: &BotDraft, theme: &Theme) ->
                         Look::Danger,
                         State::confirm_delete_bot,
                     )
-                    .h(30.0)
-                    .disabled(p.deleting)
-                    .opacity(if p.deleting { 0.5 } else { 1.0 }),
+                    .h(30.0),
                 ),
         );
         body = body.child(box_el);

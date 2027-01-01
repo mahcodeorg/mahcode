@@ -31,6 +31,7 @@ impl State {
             .selected
             .contains(&session_id)
             && !self.sidebar.session_selection.selected.is_empty()
+            && !self.combine.touch_selection
         {
             self.sidebar.session_selection = SelectionState::default();
         }
@@ -100,6 +101,7 @@ impl State {
         {
             self.sidebar.session_selection.anchor = None;
         }
+        self.prune_combine_sources(&exists);
         self.forget_gone_session_dialog(&exists);
     }
 
@@ -117,6 +119,7 @@ impl State {
         if self.sidebar.session_selection.anchor.as_deref() == Some(session_id) {
             self.sidebar.session_selection.anchor = None;
         }
+        self.prune_combine_sources(&|id| id != session_id);
         self.forget_gone_session_dialog(&|id| id != session_id);
     }
 }
@@ -244,6 +247,51 @@ pub fn overlay(s: &State, theme: &Theme) -> Option<El> {
     ));
 
     entries.push(MenuEntry::Separator);
+
+    if s.drawer.window_width() < crate::ui::NARROW && s.sidebar.tab == super::Tab::Projects {
+        let sid = session.id.clone();
+        let selecting =
+            s.combine.touch_selection && !s.sidebar.session_selection.selected.is_empty();
+        let selected = s.sidebar.session_selection.selected.contains(&sid);
+        let label = if !selecting {
+            "Select sessions"
+        } else if selected {
+            "Deselect session"
+        } else {
+            "Select session"
+        };
+        entries.push(MenuEntry::item(
+            "sess-menu-item-select",
+            label,
+            None,
+            move |st: &mut State, tx: &mut Tx| {
+                st.close_session_menu(tx, true);
+                st.click_session_row(
+                    &sid,
+                    &[],
+                    crate::model::sidebar::selection::ClickModifiers {
+                        ctrl: true,
+                        ..Default::default()
+                    },
+                );
+                st.combine.touch_selection = !st.sidebar.session_selection.selected.is_empty();
+            },
+        ));
+    }
+    if bulk {
+        entries.push(
+            MenuEntry::item(
+                "sess-menu-item-combine",
+                "Combine sessions…",
+                Some(&icons::MERGE),
+                |st: &mut State, tx: &mut Tx| {
+                    st.leave_session_menu_for_dialog(tx);
+                    st.open_combine_dialog();
+                },
+            )
+            .disabled(s.combine_eligibility().is_err()),
+        );
+    }
 
     let sid = session.id.clone();
     entries.push(MenuEntry::item(

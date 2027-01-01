@@ -311,15 +311,28 @@ pub(super) fn footer_bar(
                         .truncate(),
                 )
                 .child(
-                    kit::small_button(theme, "auto-ed-cancel", None, "Cancel", Look::Quiet, cancel)
-                        .h(34.0)
-                        .disabled(ed.schedule.saving),
+                    kit::small_button_unless(
+                        ed.schedule.saving,
+                        theme,
+                        "auto-ed-cancel",
+                        None,
+                        "Cancel",
+                        Look::Quiet,
+                        cancel,
+                    )
+                    .h(34.0),
                 )
                 .child(
-                    kit::small_button(theme, "auto-ed-save", None, save_label, Look::Accent, save)
-                        .h(34.0)
-                        .disabled(save_off)
-                        .opacity(if save_off { 0.5 } else { 1.0 }),
+                    kit::small_button_unless(
+                        save_off,
+                        theme,
+                        "auto-ed-save",
+                        None,
+                        save_label,
+                        Look::Accent,
+                        save,
+                    )
+                    .h(34.0),
                 ),
         )
 }

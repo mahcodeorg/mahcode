@@ -157,6 +157,8 @@ pub(in crate::ui) fn card(
             warn: view.warn,
             steps: &view.steps,
             active: view.active,
+            cancel_label: "Cancel",
+            cancel_pending: false,
             footnote: "The chat is locked until the handoff finishes.",
             narrow,
             reduced_motion,

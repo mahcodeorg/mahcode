@@ -111,7 +111,8 @@ pub(super) fn avatars(theme: &Theme, form: &BotDialog) -> El {
             },
         ));
     }
-    let mut random = kit::small_button(
+    let random = kit::small_button_unless(
+        form.pending,
         theme,
         "fork-random",
         None,
@@ -119,9 +120,6 @@ pub(super) fn avatars(theme: &Theme, form: &BotDialog) -> El {
         Look::Quiet,
         pick_random,
     );
-    if form.pending {
-        random = random.disabled(true).opacity(0.5);
-    }
     bar = bar.child(row().grow(1.0)).child(random);
 
     let mut grid = row()

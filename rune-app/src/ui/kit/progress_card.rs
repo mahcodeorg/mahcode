@@ -6,7 +6,7 @@ use rune::{El, IntoPressHandler, col, el, row, text};
 use super::theme::{radius, size, space};
 use super::{
     Condense, CondenseStage, SnakeBorder, Sweep, Theme, Tone, condense, icons, small_button,
-    snake_border, sweep,
+    small_button_unless, snake_border, sweep,
 };
 
 /// What a running card says.
@@ -22,6 +22,8 @@ pub struct ProgressCard<'a> {
     /// The segments of the stage bar, and which one is being worked on.
     pub steps: &'a [&'a str],
     pub active: Option<usize>,
+    pub cancel_label: &'a str,
+    pub cancel_pending: bool,
     pub footnote: &'a str,
     pub narrow: bool,
     pub reduced_motion: bool,
@@ -154,11 +156,12 @@ pub fn progress_card<M>(
             .min_w(0.0),
     );
     if let Some(cancel) = cancel {
-        foot = foot.child(small_button(
+        foot = foot.child(small_button_unless(
+            card.cancel_pending,
             theme,
             &format!("{}-cancel", card.key),
             None,
-            "Cancel",
+            card.cancel_label,
             super::Look::Quiet,
             cancel,
         ));

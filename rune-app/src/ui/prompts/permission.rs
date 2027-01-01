@@ -12,6 +12,7 @@ pub(super) fn card(
     theme: &Theme,
     narrow: bool,
     stacked: bool,
+    locked: bool,
 ) -> El {
     let detail_limit = |height: f32| {
         if narrow && stacked {
@@ -178,31 +179,37 @@ pub(super) fn card(
         .justify_end()
         .gap(space::S)
         .flex_wrap()
-        .child(deny_btn);
+        .child(deny_btn.disabled(locked));
 
     if allow_directory {
         let sid_dir = session_id.to_owned();
         let rid_dir = prompt.request_id.clone();
-        actions = actions.child(kit::button(
-            theme,
-            &format!("prompt-p-allow-dir-{}", prompt.request_id),
-            "Allow directory",
-            move |s: &mut State| {
-                s.answer_permission(&sid_dir, &rid_dir, PermissionDecision::AllowDirectory)
-            },
-        ));
+        actions = actions.child(
+            kit::button(
+                theme,
+                &format!("prompt-p-allow-dir-{}", prompt.request_id),
+                "Allow directory",
+                move |s: &mut State| {
+                    s.answer_permission(&sid_dir, &rid_dir, PermissionDecision::AllowDirectory)
+                },
+            )
+            .disabled(locked),
+        );
     }
 
     let sid_once = session_id.to_owned();
     let rid_once = prompt.request_id.clone();
-    actions = actions.child(primary_button(
-        theme,
-        format!("prompt-p-allow-once-{}", prompt.request_id),
-        approve_label,
-        move |s: &mut State| {
-            s.answer_permission(&sid_once, &rid_once, PermissionDecision::AllowOnce)
-        },
-    ));
+    actions = actions.child(
+        primary_button(
+            theme,
+            format!("prompt-p-allow-once-{}", prompt.request_id),
+            approve_label,
+            move |s: &mut State| {
+                s.answer_permission(&sid_once, &rid_once, PermissionDecision::AllowOnce)
+            },
+        )
+        .disabled(locked),
+    );
 
     card.child(actions)
 }

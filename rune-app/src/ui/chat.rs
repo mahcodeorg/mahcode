@@ -77,6 +77,13 @@ pub(super) fn session_notices(
         narrow,
         reduced_motion,
     ));
+    cards.extend(super::combine::card(
+        s,
+        target.session_id,
+        theme,
+        narrow,
+        reduced_motion,
+    ));
     let mut strips: Vec<El> = Vec::new();
     if let Some(retrying) = chat.and_then(|c| c.retrying.as_deref()) {
         strips.push(kit::banner(theme, "retrying", Tone::Warn, retrying));

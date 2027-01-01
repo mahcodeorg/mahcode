@@ -135,7 +135,8 @@ fn submit(s: &mut State, tx: &mut Tx) {
 }
 
 fn footer_row(theme: &Theme, key: &str, cancel: bool, action: El) -> El {
-    let mut cancel_button = kit::small_button(
+    let cancel_button = kit::small_button_unless(
+        !cancel,
         theme,
         &format!("{key}-cancel"),
         None,
@@ -143,9 +144,6 @@ fn footer_row(theme: &Theme, key: &str, cancel: bool, action: El) -> El {
         Look::Quiet,
         |s: &mut State, tx: &mut Tx| s.close_space_dialog(tx),
     );
-    if !cancel {
-        cancel_button = cancel_button.disabled(true).opacity(0.5);
-    }
     row()
         .w_full()
         .shrink_by(0.0)
