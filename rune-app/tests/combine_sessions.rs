@@ -1,3 +1,6 @@
+#[path = "combine_sessions/review.rs"]
+mod review;
+
 #[path = "combine_sessions/pictures.rs"]
 mod pictures;
 
