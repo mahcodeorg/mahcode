@@ -32,6 +32,7 @@ fn parse_settings_section(name: &str) -> Option<SettingsSection> {
     match name.trim().to_ascii_lowercase().as_str() {
         "general" => Some(SettingsSection::General),
         "appearance" => Some(SettingsSection::Appearance),
+        "notifications" => Some(SettingsSection::Notifications),
         "keyboard" => Some(SettingsSection::Keyboard),
         "models" => Some(SettingsSection::Models),
         "utility" => Some(SettingsSection::Utility),
@@ -136,6 +137,37 @@ fn spec<S: 'static>(title: &'static str, view: fn(&S, &mut Cx<S>) -> El) -> AppS
     let mut spec = AppSpec::without_init(title, (1200.0, 820.0), view);
     spec.min_size = Some((360.0, 480.0));
     spec
+}
+
+/// Notifications of the phone and Mac apps. Before the app has launched, so that the tap
+/// which started it is heard.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn start_push(state: &mut State, handle: rune::AppHandle<State>) {
+    use crate::model::push::{PUSH_FILE, worker};
+
+    let Some(updater) = state.updater.clone() else {
+        return;
+    };
+    let path = state
+        .servers_path
+        .as_deref()
+        .map(|p| p.with_file_name(PUSH_FILE));
+    let native = Arc::new(ui::push_apple::AppleNative::new(updater));
+    let vault = Arc::clone(&state.token_vault);
+    let tx = state.connect_push(native, vault, path, move |outcome| {
+        handle.update(move |state: &mut State, _| {
+            if matches!(outcome, worker::Outcome::Tap { .. }) {
+                #[cfg(target_os = "macos")]
+                rune_notify::bring_to_front();
+            }
+            state.apply_push(outcome);
+        });
+    });
+    ui::push_apple::listen_for_taps(move |fields| {
+        if let Some(target) = crate::model::push::parse_tap(&fields) {
+            let _ = tx.send(worker::Command::Tap(target));
+        }
+    });
 }
 
 /// Starts the Rune UI application.
@@ -296,5 +328,13 @@ pub fn run() {
         );
     }
 
-    app.init(move || state).app_id(app_id::app_id()).run();
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    if !headless {
+        start_push(&mut state, app.handle());
+    }
+
+    app.on_remote_notification_token(|state: &mut State, token, _| state.push_token(token))
+        .init(move || state)
+        .app_id(app_id::app_id())
+        .run();
 }

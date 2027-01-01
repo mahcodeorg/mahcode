@@ -133,7 +133,7 @@ pub fn parse_ui_state(body: &str) -> Result<UiState, String> {
     serde_json::from_str::<UiState>(body).map_err(|e| format!("unexpected UI state response: {e}"))
 }
 
-pub(super) fn error_message(status: u16, body: &str) -> String {
+pub(crate) fn error_message(status: u16, body: &str) -> String {
     let value: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
     ["message", "error"]
         .iter()
@@ -170,7 +170,7 @@ pub fn parse_engines(body: &str) -> Result<Vec<Engine>, String> {
 }
 
 /// `value` as one query parameter or path segment.
-pub(super) fn query(value: &str) -> String {
+pub(crate) fn query(value: &str) -> String {
     value
         .bytes()
         .map(|b| match b {
@@ -422,6 +422,35 @@ impl Client {
             relay_channel: None,
             is_relay: true,
         }
+    }
+
+    /// The client for `server` with `token`. Without the token it needs, nothing goes out:
+    /// the daemon would count the request as a failed login.
+    pub fn for_server(server: &servers::Server, token: Option<&Token>) -> Client {
+        if server.is_relay() {
+            let base = &server.base_url;
+            let Some(token) = token else {
+                let gate = Arc::new(AuthGate::held_for_relay());
+                return Client::relay_held(base, gate);
+            };
+            let (Some(info), Ok(secrets)) = (
+                server.relay_info(),
+                super::relay::RelaySecrets::from_token(token),
+            ) else {
+                let gate = Arc::new(AuthGate::for_relay());
+                gate.reject();
+                return Client::relay_held(base, gate);
+            };
+            let gate = Arc::new(AuthGate::for_relay());
+            let channel = super::relay::RelayChannel::start(info, secrets, Arc::clone(&gate), None);
+            return Client::through_relay(base, channel, gate);
+        }
+        let gate = if server.has_token && token.is_none() {
+            AuthGate::held()
+        } else {
+            AuthGate::new()
+        };
+        Client::with_token_and_gate(&server.base_url, token.cloned(), Arc::new(gate))
     }
 
     pub fn is_relay(&self) -> bool {

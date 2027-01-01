@@ -11,8 +11,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use super::{State, SwitchOutcome};
 use crate::connection::Updater;
 use crate::model::api::Client;
-use crate::model::auth::{AuthGate, RELAY_REVOKED_MESSAGE};
-use crate::model::relay::{RelayChannel, RelaySecrets};
+use crate::model::auth::RELAY_REVOKED_MESSAGE;
+use crate::model::relay::RelaySecrets;
 use crate::model::servers::{self, Server, ServerDraft, Token, TokenVault};
 
 pub const TOKEN_KEYCHAIN_SAVE_ERROR: &str =
@@ -248,29 +248,7 @@ impl State {
     /// count the request as a failed login. [`fetch_active_token`](Self::fetch_active_token)
     /// must follow once the connection runs.
     pub fn client_for(&self, server: &Server) -> Client {
-        if server.is_relay() {
-            let base = &server.base_url;
-            let Some(token) = self.session_tokens.get(&server.id) else {
-                let gate = Arc::new(AuthGate::held_for_relay());
-                return Client::relay_held(base, gate);
-            };
-            let (Some(info), Ok(secrets)) = (server.relay_info(), RelaySecrets::from_token(token))
-            else {
-                let gate = Arc::new(AuthGate::for_relay());
-                gate.reject();
-                return Client::relay_held(base, gate);
-            };
-            let gate = Arc::new(AuthGate::for_relay());
-            let channel = RelayChannel::start(info, secrets, Arc::clone(&gate), None);
-            return Client::through_relay(base, channel, gate);
-        }
-        let token = self.session_tokens.get(&server.id).cloned();
-        let gate = if server.has_token && token.is_none() {
-            AuthGate::held()
-        } else {
-            AuthGate::new()
-        };
-        Client::with_token_and_gate(&server.base_url, token, Arc::new(gate))
+        Client::for_server(server, self.session_tokens.get(&server.id))
     }
 
     /// Gets the connected server's token from the keychain, off the UI thread, and reconnects.
@@ -464,10 +442,7 @@ impl State {
                 TokenEdit::Set(token) => {
                     let trimmed = token.expose().trim().to_owned();
                     if trimmed.is_empty() {
-                        self.session_tokens.remove(id);
-                        if let Some(worker) = self.ensure_vault_worker() {
-                            worker.delete(id.to_owned());
-                        }
+                        self.log_out(&existing);
                     } else {
                         let tok = Token::new(trimmed);
                         self.session_tokens.insert(id.to_owned(), tok.clone());
@@ -480,12 +455,7 @@ impl State {
                         }
                     }
                 }
-                TokenEdit::Clear => {
-                    self.session_tokens.remove(id);
-                    if let Some(worker) = self.ensure_vault_worker() {
-                        worker.delete(id.to_owned());
-                    }
-                }
+                TokenEdit::Clear => self.log_out(&existing),
                 TokenEdit::Keep => {
                     if existing.remember_token && !draft.remember_token {
                         if let Some(worker) = self.ensure_vault_worker() {
@@ -519,6 +489,16 @@ impl State {
         UpdateServerOutcome::Updated { token_cleared }
     }
 
+    /// Drops the token of `old`, after this device is deleted from that daemon.
+    fn log_out(&mut self, old: &Server) {
+        let token = self.session_tokens.remove(&old.id);
+        if !(old.has_token && self.push_forget(old, token))
+            && let Some(worker) = self.ensure_vault_worker()
+        {
+            worker.delete(old.id.clone());
+        }
+    }
+
     /// Removes a saved server and deletes its token. Refuses to remove the last remaining server.
     /// Removing the connected server switches to the first remaining one.
     pub fn remove_server(&mut self, id: &str) -> bool {
@@ -529,6 +509,7 @@ impl State {
             return false;
         }
         let was_active = self.active_server_id.as_deref() == Some(id);
+        let removed = self.servers.servers.iter().find(|s| s.id == id).cloned();
         let next = self
             .servers
             .servers
@@ -548,13 +529,15 @@ impl State {
             return false;
         }
         self.clear_server_error_for(id);
-        self.session_tokens.remove(id);
+        let token = self.session_tokens.remove(id);
         self.probes.remove(id);
         if self.connecting_to.as_deref() == Some(id) {
             self.connecting_to = None;
             self.connect_seq = self.connect_seq.wrapping_add(1);
         }
-        if let Some(worker) = self.ensure_vault_worker() {
+        if !removed.is_some_and(|old| self.push_forget(&old, token))
+            && let Some(worker) = self.ensure_vault_worker()
+        {
             worker.delete(id.to_owned());
         }
         if was_active {
@@ -577,6 +560,7 @@ impl State {
             return;
         }
         self.confirm_switch = None;
+        self.drop_pushed();
         self.connect_seq = self.connect_seq.wrapping_add(1);
         let seq = self.connect_seq;
         self.clear_server_error_for(id);

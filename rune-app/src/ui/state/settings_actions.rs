@@ -25,6 +25,7 @@ impl State {
             SettingsSection::Telegram => self.load_telegram_settings(),
             SettingsSection::Speech => self.load_speech_settings(),
             SettingsSection::Devices => self.load_devices_settings(),
+            SettingsSection::Notifications => self.push_read_status(),
             _ => {}
         }
     }
@@ -59,6 +60,7 @@ impl State {
             SettingsSection::Telegram => self.load_telegram_settings(),
             SettingsSection::Speech => self.load_speech_settings(),
             SettingsSection::Devices => self.load_devices_settings(),
+            SettingsSection::Notifications => self.push_read_status(),
             _ => {}
         }
     }

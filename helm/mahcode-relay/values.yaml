@@ -34,6 +34,22 @@ secretsMountPath: /run/secrets/relay
 # non-dumpable before serving. The relay never runs tools or agents.
 runAs: "1000:1000"
 
+# Push notifications (docs/guides/relay.md). Empty existingSecret = off. The
+# Secret holds the key files; never put keys into values.
+push:
+  existingSecret: ""
+  apns:
+    # Both set = APNs on.
+    keyId: ""
+    teamId: ""
+    secretKey: "apns-key.p8"
+  fcm:
+    enabled: false
+    secretKey: "fcm-service-account.json"
+  # Comma-separated app ids; empty = the relay's default list.
+  appIds: ""
+  mountPath: /run/secrets/push
+
 # Trusted reverse proxies (CIDRs) whose X-Forwarded-For is believed for
 # per-client throttling. Traefik pods live in the cluster pod network.
 trustedProxies: "10.42.0.0/16"

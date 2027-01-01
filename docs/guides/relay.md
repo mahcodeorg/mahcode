@@ -143,6 +143,41 @@ require `https://` relay URLs. Environment variables:
 | `MAHCODE_TRUSTED_PROXIES` | no | Comma-separated CIDRs allowed to set `X-Forwarded-For`. |
 | `RELAY_MAX_MACHINES` | no | Default 64. |
 | `MAHCODE_RUN_AS` | no | `uid:gid` to drop to after startup (Linux, when started as root). |
+| `MAHCODE_APNS_KEY_FILE`, `MAHCODE_APNS_KEY_ID`, `MAHCODE_APNS_TEAM_ID` | no | APNs `.p8` key and its ids; all three turn Apple pushes on. |
+| `MAHCODE_FCM_SERVICE_ACCOUNT_FILE` | no | Firebase service account JSON; turns Android pushes on. |
+| `MAHCODE_PUSH_APP_IDS` | no | App ids pushes may go to. Default `dev.mahcode.app,dev.mahcode.native`. |
+
+## Push notifications
+
+The store keys live only in the relay. A daemon connected to this relay sends it the device
+tokens, the kind of the event, an opaque session id and a title (`mahcode`, or the session
+title when the device asked for it); the relay writes the fixed English sentence itself.
+A relay without keys answers that it cannot send, and daemons then send nothing.
+
+A session that is open only in the terminal UI does not count as being looked at, so it can
+still give a push.
+
+With the Helm chart, put the key files into a Secret of your own (never into values or git)
+and name it:
+
+```bash
+kubectl -n mahcode create secret generic mahcode-relay-push \
+  --from-file=apns-key.p8=/path/to/AuthKey_XXXXXXXXXX.p8 \
+  --from-file=fcm-service-account.json=/path/to/service-account.json
+
+helm upgrade --install mahcode-relay helm/mahcode-relay -n mahcode --reuse-values \
+  --set push.existingSecret=mahcode-relay-push \
+  --set push.apns.keyId=XXXXXXXXXX --set push.apns.teamId=YYYYYYYYYY \
+  --set push.fcm.enabled=true
+```
+
+An empty `push.existingSecret` turns push off. APNs is on when `keyId` and `teamId` are set,
+FCM when `push.fcm.enabled` is true. The files are read at start, so restart the relay after
+changing the Secret.
+
+Limits per registered machine (in memory, reset by a restart): 16 devices per request,
+titles of 80 characters, 60 notifications a minute, 1000 a day, 32 different device tokens
+a day.
 
 ---
 

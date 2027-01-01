@@ -364,6 +364,7 @@ impl State {
                         }
                     }
                 }
+                self.mark_read_if_open(&prompt_session_id);
             }
             ServerMessage::Event(event) => {
                 let child_changed = self.handle_child_socket_event(&event);
@@ -457,6 +458,8 @@ impl State {
                     }
                 }
                 after.bots |= self.bot_of(&session_id).is_some();
+                // A question on screen is read: no notification for it.
+                self.mark_read_if_open(&session_id);
             }
             Event::SessionStatusChanged { session_id, status } => {
                 after.sessions = true;
