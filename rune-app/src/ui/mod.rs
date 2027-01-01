@@ -235,10 +235,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     if s.bots_loaded && s.onboarding.open {
         return onboarding::view(s, &theme, width, height, strip_h, reduced_motion)
-            .key(file_download::SHARE_ANCHOR);
+            .child(file_download::share_anchor(width, height));
     }
     let mut root = col()
-        .key(file_download::SHARE_ANCHOR)
         .w_full()
         .h_full()
         .fill(theme.canvas)
@@ -294,6 +293,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
             s.handle_server_shortcut(ev)
         });
+    root = root.child(file_download::share_anchor(width, height));
     if s.sidebar.resize_drag.is_some() {
         root = root.cursor(rune::Cursor::ResizeColumn);
     }

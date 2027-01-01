@@ -154,3 +154,21 @@ fn a_chosen_target_is_saved_after_switching_servers() {
         }
     }
 }
+
+#[test]
+fn switching_servers_with_the_dialog_open_saves_nothing() {
+    let fixture = Fixture::new();
+    let other = Fixture::new();
+    let (mut rt, updates) = window(&fixture, (1200.0, 800.0), true, false, false);
+    press(&mut rt);
+    respond(fixture.part(0), "200 OK", b"garden");
+    until(&mut rt, &updates, |rt| rt.file_dialog_json().is_some());
+    switch_server(&mut rt, &other);
+    let dir = Directory::new();
+    let target = dir.file("report.pdf");
+    rt.resolve_file_dialog(Some(target.clone())).unwrap();
+    settle(&mut rt);
+    assert!(updates.recv_timeout(Duration::from_millis(200)).is_err());
+    assert!(!target.exists());
+    assert!(rt.state.toast.is_none());
+}

@@ -19,7 +19,15 @@ const CAN_SAVE: bool = cfg!(any(
     target_os = "android"
 ));
 
-pub(super) const SHARE_ANCHOR: &str = "app-window";
+const SHARE_ANCHOR: &str = "share-anchor";
+
+/// Where the iPad share popover points: always on screen, unlike the pressed chip.
+pub(super) fn share_anchor(width: f32, height: f32) -> El {
+    rune::el()
+        .key(SHARE_ANCHOR)
+        .absolute(width * 0.5, height * 0.5)
+        .size(1.0, 1.0)
+}
 
 #[derive(Default)]
 pub(crate) struct Downloads {
@@ -110,28 +118,42 @@ fn save(tx: &mut Tx, id: Uuid, name: String, bytes: Vec<u8>, updater: Updater) {
         ..Default::default()
     };
     #[cfg(target_os = "android")]
-    let pick = Tx::pick_save_file;
+    tx.pick_save_file(options, move |state: &mut State, result, _| {
+        write_chosen(state, id, name, result, updater, move |target| {
+            target.write_bytes(&bytes)
+        });
+    });
     #[cfg(not(target_os = "android"))]
-    let pick = Tx::save_file;
-    pick(tx, options, move |state: &mut State, result, _| {
-        if !still_waiting(state, id) {
-            return;
-        }
-        let target = match result {
-            Ok(Some(target)) => target,
-            Ok(None) => return finish(state, id, &name, Ok(())),
-            Err(error) => return finish(state, id, &name, Err(error.to_string())),
-        };
-        std::thread::spawn(move || {
-            #[cfg(target_os = "android")]
-            let result = target.write_bytes(&bytes);
-            #[cfg(not(target_os = "android"))]
-            let result = file_download::save_selected(&target, &bytes);
-            // Once authorized, this write belongs to the chosen destination even
-            // if the app moves to another server before the worker finishes.
-            updater.update(move |state, _| {
-                finish(state, id, &name, result.map_err(|error| error.to_string()));
-            });
+    tx.save_file(options, move |state: &mut State, result, _| {
+        write_chosen(state, id, name, result, updater, move |target| {
+            file_download::save_selected(target, &bytes)
+        });
+    });
+}
+
+/// Handles the answer of the system dialog. A server switch before it drops the
+/// download; once a target is chosen the write always ends or reports an error.
+#[cfg(not(target_os = "ios"))]
+fn write_chosen<T: Send + 'static, E: std::fmt::Display>(
+    state: &mut State,
+    id: Uuid,
+    name: String,
+    result: Result<Option<T>, E>,
+    updater: Updater,
+    write: impl FnOnce(&T) -> std::io::Result<()> + Send + 'static,
+) {
+    if !still_waiting(state, id) {
+        return;
+    }
+    let target = match result {
+        Ok(Some(target)) => target,
+        Ok(None) => return finish(state, id, &name, Ok(())),
+        Err(error) => return finish(state, id, &name, Err(error.to_string())),
+    };
+    std::thread::spawn(move || {
+        let result = write(&target);
+        updater.update(move |state, _| {
+            finish(state, id, &name, result.map_err(|error| error.to_string()));
         });
     });
 }
