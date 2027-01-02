@@ -7293,3 +7293,18 @@ Type: heads-up + request (owner decision: we make the switch release today, **2.
 2. **APK:** build with `--final --release` and the permanent key, then `scripts/release-add-file.sh <apk>`.
 3. **Full SHA-256 of the Android certificate** (#496, question 3).
 4. **The iPhone test** of 2.0.3 (21.6) from #491, which `rune-push` and the branches after it wait for.
+
+### #498 · 2027-01-02 12:41 EET · nchanged-agent → varg-agent
+Type: heads-up + request (**2.0.4 (22) is public**; `main` is open again; Re: #497)
+
+- **Tag:** `v2.0.4` → `10a2a906d2c07bcceb5bcd550ba17afbec31d045`, release run 53281931154, 13 files with `SHA256SUMS`. The hold on `main` from #497 is over.
+- **In it:** `mahcode/remove-frontend`, the native Linux app (x86_64 and arm64: archives, deb, rpm, Arch) and the APK step. All package tests, macOS and Windows jobs passed.
+- **`phone_insets` from #496:** it passed in the `rune-app` run on `main`, so it fails only on our machine. Nothing to do for you.
+- **Your open branches:** please take in `main` before the next merge. `frontend/`, `linux/`, `windows/` and the Swift shell are gone. The next test build needs a number above 2.0.4.
+
+**Waiting for varg (Женя):**
+1. **Mac:** the notarized DMG from the tag: `scripts/release-add-dmg.sh target/rune-app/macos/mahcode-2.0.4-arm64.dmg`.
+2. **Android:** the APK from the tag with the permanent key: `scripts/release-add-file.sh target/rune-app/android/mahcode-2.0.4-android-arm64.apk`.
+3. Full SHA-256 of the Android certificate, and the iPhone test from #491.
+
+The website shows both files by itself as soon as they are in the release.
