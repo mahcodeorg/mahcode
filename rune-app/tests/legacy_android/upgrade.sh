@@ -61,8 +61,10 @@ PY
 pair='mahcode://pair?fixture=1'
 assert_pairing_is_open() {
     for attempt in {1..10}; do
-        adb shell uiautomator dump /data/local/tmp/carry-window.xml >/dev/null
-        if adb exec-out cat /data/local/tmp/carry-window.xml | grep -Ei 'pairing link|pair a computer|pairing code' > /dev/null; then
+        adb shell rm -f /data/local/tmp/carry-window.xml
+        adb shell uiautomator dump /data/local/tmp/carry-window.xml >/dev/null 2>&1 || continue
+        xml="$(adb exec-out cat /data/local/tmp/carry-window.xml 2>/dev/null)" || continue
+        if grep -Eiq 'pairing link|pair with a computer|pairing code' <<< "$xml"; then
             return 0
         fi
         sleep 1
@@ -70,16 +72,36 @@ assert_pairing_is_open() {
     echo "Pairing did not open" >&2
     return 1
 }
+
+resumed_rune_activity() {
+    for attempt in {1..20}; do
+        activities="$(adb shell dumpsys activity activities)"
+        record="$(sed -nE '/(topResumedActivity|mResumedActivity).*dev\.rune\.RuneActivity/s/.*ActivityRecord\{([^ ]+).*/\1/p' <<< "$activities" | head -n 1)"
+        if [[ -n "$record" ]]; then
+            printf '%s\n' "$record"
+            return 0
+        fi
+        sleep 1
+    done
+    echo "RuneActivity did not resume" >&2
+    return 1
+}
+
 adb shell am force-stop "$app"
 adb shell am start -W -a android.intent.action.VIEW -d "$pair" "$app"
 assert_pairing_is_open
 adb shell run-as "$app" cat "$state" > "$work/second.json"
 cmp "$work/first.json" "$work/second.json"
+echo "Verified second cold launch and cold pairing link"
 pid="$(adb shell pidof "$app")"
+activity="$(resumed_rune_activity)"
 adb shell input keyevent KEYCODE_BACK
-adb shell am start -W -a android.intent.action.VIEW -d "$pair" "$app"
+adb shell am start -W -a android.intent.action.VIEW -d 'mahcode://pair?fixture=2' "$app"
 assert_pairing_is_open
+test "$(resumed_rune_activity)" = "$activity"
+echo "Verified warm pairing link"
 adb shell input keyevent KEYCODE_HOME
 adb shell am start -W -n "$launcher" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER
+test "$(resumed_rune_activity)" = "$activity"
 test "$(adb shell pidof "$app")" = "$pid"
-adb shell dumpsys activity activities | grep -E 'mResumedActivity.*dev\.rune\.RuneActivity'
+echo "Verified launcher resumed the same Rune activity and process"
