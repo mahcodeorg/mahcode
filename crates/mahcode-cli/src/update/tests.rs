@@ -69,6 +69,20 @@ mod unix_replace {
         format!("mahcode-app-2.0.0-{TARGET}.zip")
     }
 
+    #[cfg(not(target_os = "macos"))]
+    fn app_asset() -> String {
+        format!("mahcode-gui-2.0.0-{TARGET}.tar.gz")
+    }
+
+    /// The Linux archive as releases lay it out: the program and its icon.
+    #[cfg(not(target_os = "macos"))]
+    fn zipped_app(work: &Path) -> Vec<u8> {
+        let dir = format!("mahcode-gui-2.0.0-{TARGET}");
+        std::fs::create_dir_all(work.join(&dir)).unwrap();
+        std::fs::write(work.join(&dir).join("mahcode.png"), b"new-icon").unwrap();
+        archive(work, &dir, "mahcode-gui", "new-app")
+    }
+
     /// An ad-hoc signed `mahcode.app` in `dir` whose program is `program`.
     #[cfg(target_os = "macos")]
     pub(super) fn bundle(dir: &Path, program: &str, text: &str) -> std::path::PathBuf {
@@ -114,9 +128,6 @@ mod unix_replace {
             format!("mahcode-2.0.0-{TARGET}.tar.gz"),
             archive(work, &format!("mahcode-2.0.0-{TARGET}"), "mahcode", "new-daemon"),
         )];
-        #[cfg(not(target_os = "macos"))]
-        let _ = with_app;
-        #[cfg(target_os = "macos")]
         if with_app {
             assets.push((app_asset(), zipped_app(work)));
         }
@@ -279,7 +290,7 @@ fn an_app_from_the_dmg_is_reported_not_replaced() {
         version: "1.0.0".into(),
     };
     assert_eq!(app::unmanaged(&places, Some(&ours)), None);
-    let notice = app::unmanaged_notice(&bundle);
+    let notice = app::unmanaged_notice(&bundle, true);
     assert!(notice.contains("DMG") && notice.contains("TestFlight"), "{notice}");
 }
 
@@ -395,6 +406,10 @@ async fn apply_rolls_back_daemon_when_app_replace_fails() {
         "app-install record must not advance on failure"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[path = "tests_linux_app.rs"]
+mod linux_app;
 
 struct FlakyStatusManager {
     calls: std::sync::atomic::AtomicUsize,

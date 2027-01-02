@@ -137,7 +137,7 @@ pub fn apply(staged: &Staged, plan: &Plan<'_>, release: &Release) -> Result<(), 
         }
     }
     if let Some(app) = &staged.app {
-        if let Err(err) = app::replace(app) {
+        if let Err(err) = app::replace(app, plan.home) {
             if let Some(backup) = exe_backup.take() {
                 return Err(restore_backup(&backup, plan.exe, err));
             }
@@ -286,9 +286,9 @@ pub async fn handle_update(yes: bool, check: bool) -> Result<(), CliError> {
     } else if app_behind {
         println!("The desktop app was not updated (release {} has none that works here).", release.version());
     }
-    let places = app::usual_places(plan.home);
+    let places = app::usual_places(plan.home, exe.parent().unwrap_or(plan.home));
     if let Some(other) = app::unmanaged(&places, installed_app.as_ref()) {
-        println!("{}", app::unmanaged_notice(&other));
+        println!("{}", app::unmanaged_notice(&other, cfg!(target_os = "macos")));
     }
     match running {
         Some(service) => service::restart(&paths, &runner, &service).await?,
