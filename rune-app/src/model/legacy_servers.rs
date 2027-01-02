@@ -180,7 +180,7 @@ pub fn apply(
     entries: &[Entry],
     selected: Option<&str>,
     vault: &dyn TokenVault,
-    mut legacy: impl FnMut(&str) -> Credential,
+    mut legacy: impl FnMut(&str, &Server) -> Credential,
 ) -> io::Result<()> {
     if !needed(id, &list) {
         return Ok(());
@@ -202,7 +202,7 @@ pub fn apply(
                     entry
                         .inline
                         .clone()
-                        .map_or_else(|| legacy(&entry.account()), Credential::Found)
+                        .map_or_else(|| legacy(&entry.account(), &row), Credential::Found)
                 }),
             Err(_) => Credential::Retry,
         };
@@ -210,14 +210,7 @@ pub fn apply(
             Credential::Retry => retry.push(row),
             Credential::Missing => {}
             Credential::Found(token) => {
-                let valid = if row.is_relay() {
-                    RelaySecrets::from_token(&token).is_ok_and(|s| {
-                        !s.client_token.is_empty() && s.device_private_key_bytes().is_ok()
-                    })
-                } else {
-                    !token.expose().trim().is_empty() && servers::can_send_token(&row.base_url)
-                };
-                if valid && vault.write(&row.id, &token).is_err() {
+                if valid_credential(&row, &token) && vault.write(&row.id, &token).is_err() {
                     retry.push(row);
                 }
             }
@@ -225,4 +218,57 @@ pub fn apply(
     }
     list.extra.insert(IMPORT.into(), pending_value(&retry)?);
     servers::save(path, &list)
+}
+
+fn valid_credential(row: &Server, token: &Token) -> bool {
+    if row.is_relay() {
+        RelaySecrets::from_token(token)
+            .is_ok_and(|s| !s.client_token.is_empty() && s.device_private_key_bytes().is_ok())
+    } else {
+        !token.expose().trim().is_empty() && servers::can_send_token(&row.base_url)
+    }
+}
+
+/// A reply that arrives after startup can fill an empty vault slot for an unchanged row.
+/// The destination must implement create-only storage because the running app can save a token.
+pub fn save_late(path: &Path, row: &Server, reply: Credential, insert: impl FnOnce(&str, &Token)) {
+    let Credential::Found(token) = reply else {
+        return;
+    };
+    if !valid_credential(row, &token) {
+        return;
+    }
+    let unchanged = std::fs::read(path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<ServerList>(&raw).ok())
+        .is_some_and(|list| list.servers.contains(row));
+    if unchanged {
+        insert(&row.id, &token);
+    }
+}
+
+/// The reader owns any platform dialog. A late reply goes to the supplied handler, and
+/// a timeout is terminal for this account so it does not display another dialog next launch.
+pub fn read_with_late_reply(
+    timeout: std::time::Duration,
+    read: impl FnOnce() -> Credential + Send + 'static,
+    late: impl FnOnce(Credential) + Send + 'static,
+) -> Credential {
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let _ = tx.send(read());
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(reply) => reply,
+        Err(RecvTimeoutError::Disconnected) => Credential::Retry,
+        Err(RecvTimeoutError::Timeout) => {
+            std::thread::spawn(move || {
+                if let Ok(reply) = rx.recv() {
+                    late(reply);
+                }
+            });
+            Credential::Missing
+        }
+    }
 }

@@ -51,7 +51,7 @@ fn imports_direct_servers_and_selected_id_once() {
         &entries,
         Some("beta"),
         &vault,
-        |account| {
+        |account, _| {
             reads += 1;
             assert_eq!(account, "mahcode.token.v1.alpha");
             Credential::Found(Token::new("invented-keychain"))
@@ -78,7 +78,7 @@ fn imports_direct_servers_and_selected_id_once() {
         &entries,
         Some("gamma"),
         &vault,
-        |_| panic!("completed import read the legacy vault"),
+        |_, _| panic!("completed import read the legacy vault"),
     )
     .unwrap();
     assert_eq!(reads, 1);
@@ -101,7 +101,7 @@ fn retries_credential_for_unchanged_row_without_resurrecting_removed_rows() {
             &entries,
             Some("beta"),
             &vault,
-            |_| {
+            |_, _| {
                 panic!("simulated interruption");
             },
         )
@@ -120,7 +120,7 @@ fn retries_credential_for_unchanged_row_without_resurrecting_removed_rows() {
         &entries,
         Some("beta"),
         &vault,
-        |_| Credential::Retry,
+        |_, _| Credential::Retry,
     )
     .unwrap();
     let list = servers::load(&path);
@@ -132,7 +132,7 @@ fn retries_credential_for_unchanged_row_without_resurrecting_removed_rows() {
         &entries,
         Some("beta"),
         &vault,
-        |_| Credential::Found(Token::new("invented-retry")),
+        |_, _| Credential::Found(Token::new("invented-retry")),
     )
     .unwrap();
     let list = servers::load(&path);
@@ -173,7 +173,7 @@ fn preserves_existing_rows_and_credentials_and_imports_relay() {
         &entries,
         Some("relay"),
         &vault,
-        |account| {
+        |account, _| {
             assert_eq!(account, "mahcode.relay.v1.relay");
             Credential::Found(secrets.clone())
         },
@@ -210,7 +210,7 @@ fn handles_broken_lists_absent_credentials_and_other_app_ids() {
             &entries,
             None,
             &vault,
-            |_| {
+            |_, _| {
                 panic!("inactive app read the legacy vault");
             },
         )
@@ -224,7 +224,7 @@ fn handles_broken_lists_absent_credentials_and_other_app_ids() {
         &entries,
         None,
         &vault,
-        |_| Credential::Missing,
+        |_, _| Credential::Missing,
     )
     .unwrap();
     let list = servers::load(&path);
@@ -292,4 +292,67 @@ fn preserves_legacy_accounts_that_share_an_address() {
     assert_eq!(list.selected.as_deref(), Some("two"));
     assert_eq!(list.servers.len(), 2);
     assert_eq!(pending.len(), 2);
+}
+
+#[test]
+fn saves_late_dialog_reply_without_retrying_that_account() {
+    use std::{
+        sync::{Arc, mpsc},
+        time::Duration,
+    };
+
+    let fixture = Fixture::new();
+    let path = fixture.path();
+    let vault = Arc::new(MemoryVault::new());
+    let entries = legacy_servers::parse(
+        r#"[
+        {"id":"alpha","name":"First","baseUrl":"https://first.example","hasToken":true},
+        {"id":"later","name":"Next","baseUrl":"https://next.example","hasToken":true}
+    ]"#,
+    );
+    let (answer_tx, answer_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
+    let mut answer_rx = Some(answer_rx);
+    let mut done_tx = Some(done_tx);
+    legacy_servers::apply(
+        FINAL_APP_ID,
+        &path,
+        ServerList::default(),
+        &entries,
+        None,
+        vault.as_ref(),
+        |account, row| {
+            if account.ends_with(".later") {
+                return Credential::Retry;
+            }
+            let (answer, done) = (answer_rx.take().unwrap(), done_tx.take().unwrap());
+            let (path, row, vault) = (path.clone(), row.clone(), Arc::clone(&vault));
+            legacy_servers::read_with_late_reply(
+                Duration::from_millis(5),
+                move || answer.recv_timeout(Duration::from_secs(2)).unwrap(),
+                move |reply| {
+                    legacy_servers::save_late(&path, &row, reply, |id, token| {
+                        assert!(vault.read(id).unwrap().is_none());
+                        vault.write(id, token).unwrap();
+                    });
+                    done.send(()).unwrap();
+                },
+            )
+        },
+    )
+    .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    assert!(legacy_servers::needed(FINAL_APP_ID, &servers::load(&path)));
+    assert!(vault.read("alpha").unwrap().is_none());
+    answer_tx
+        .send(Credential::Found(Token::new("invented-late")))
+        .unwrap();
+    done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(
+        vault
+            .read("alpha")
+            .unwrap()
+            .is_some_and(|t| t.expose() == "invented-late")
+    );
+    assert!(std::fs::read(path).unwrap() == before);
 }

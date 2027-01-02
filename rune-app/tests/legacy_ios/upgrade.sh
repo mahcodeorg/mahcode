@@ -75,3 +75,9 @@ assert state["selected"] == "fixture"
 assert "invented-simulator-token" not in raw
 PY
 wait_file "$work/authenticated" "the daemon request using the imported token"
+cp "$state" "$work/first-start.json"
+xcrun simctl terminate "$device" dev.mahcode.app
+rm "$work/authenticated"
+xcrun simctl launch "$device" dev.mahcode.app
+wait_file "$work/authenticated" "the authenticated request on second launch"
+cmp "$work/first-start.json" "$state"

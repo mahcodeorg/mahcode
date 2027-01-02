@@ -47,10 +47,10 @@ pub(crate) fn import(path: &Path) {
                 &entries,
                 selected.as_deref(),
                 &KeychainVault::system(),
-                |account| {
+                |account, _row| {
                     #[cfg(any(target_os = "macos", target_os = "ios"))]
                     {
-                        apple::credential(account, deadline)
+                        apple::credential(account, deadline, &path, _row)
                     }
                     #[cfg(target_os = "android")]
                     {

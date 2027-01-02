@@ -102,3 +102,18 @@ int32_t legacy_apple_credential(const char *account, const char *service, bool p
         return status;
     }
 }
+
+#if TARGET_OS_OSX
+void legacy_apple_insert(const char *account, const char *service, const void *bytes, size_t count) {
+    @autoreleasepool {
+        // Match Rune's login-keychain namespace. SecItemAdd leaves existing items alone.
+        NSDictionary *query = @{
+            (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrAccount: @(account),
+            (__bridge id)kSecAttrService: @(service),
+            (__bridge id)kSecValueData: [NSData dataWithBytes:bytes length:count],
+        };
+        SecItemAdd((__bridge CFDictionaryRef)query, NULL);
+    }
+}
+#endif

@@ -1,8 +1,11 @@
 use std::ffi::{CStr, CString, c_char, c_void};
-use std::sync::mpsc::{self, Receiver};
-use std::time::{Duration, Instant};
+use std::path::Path;
+use std::time::Instant;
 
-use crate::model::{legacy_servers::Credential, servers::Token};
+use crate::model::{
+    legacy_servers::Credential,
+    servers::{Server, Token},
+};
 
 type Receive = unsafe extern "C" fn(*mut c_void, *const u8, usize);
 
@@ -52,28 +55,65 @@ fn get(account: &str, service: Option<&CStr>, protection: bool) -> (i32, Option<
     (status, result)
 }
 
-pub(super) fn credential(account: &str, deadline: Instant) -> Credential {
+pub(super) fn credential(
+    account: &str,
+    deadline: Instant,
+    _path: &Path,
+    _row: &Server,
+) -> Credential {
     let timeout = deadline.saturating_duration_since(Instant::now());
     if timeout.is_zero() {
         return Credential::Retry;
     }
     let account = account.to_owned();
-    let (tx, rx) = mpsc::sync_channel(1);
-    std::thread::spawn(move || {
-        let response = read_credential(&account);
-        let _ = tx.send(response);
-    });
-    wait_for_credential(rx, timeout)
+    #[cfg(target_os = "macos")]
+    {
+        use crate::model::legacy_servers::{read_with_late_reply, save_late};
+        let path = _path.to_owned();
+        let row = _row.clone();
+        read_with_late_reply(
+            timeout,
+            move || read_credential(&account),
+            move |reply| {
+                save_late(&path, &row, reply, insert_if_empty);
+            },
+        )
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let _ = tx.send(read_credential(&account));
+        });
+        rx.recv_timeout(timeout).unwrap_or(Credential::Retry)
+    }
 }
 
-fn wait_for_credential(rx: Receiver<Credential>, timeout: Duration) -> Credential {
-    // A login-keychain dialog can outlive startup. Do not trigger it again next launch.
-    rx.recv_timeout(timeout)
-        .unwrap_or(if cfg!(target_os = "macos") {
-            Credential::Missing
-        } else {
-            Credential::Retry
-        })
+#[cfg(target_os = "macos")]
+fn insert_if_empty(account: &str, token: &Token) {
+    unsafe extern "C" {
+        fn legacy_apple_insert(
+            account: *const c_char,
+            service: *const c_char,
+            bytes: *const u8,
+            len: usize,
+        );
+    }
+    let service = crate::model::app_id::keychain_service();
+    let (Ok(account), Ok(service)) = (CString::new(account), CString::new(service.as_bytes()))
+    else {
+        return;
+    };
+    let bytes = token.expose().as_bytes();
+    // SAFETY: the C strings and byte slice outlive the synchronous Security.framework call.
+    unsafe {
+        legacy_apple_insert(
+            account.as_ptr(),
+            service.as_ptr(),
+            bytes.as_ptr(),
+            bytes.len(),
+        )
+    };
 }
 
 fn read_credential(account: &str) -> Credential {
