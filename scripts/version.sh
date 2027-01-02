@@ -6,7 +6,7 @@ set -euo pipefail
 # Usage:
 #   ./scripts/version.sh sync
 #   ./scripts/version.sh check
-#   ./scripts/version.sh bump [minor|patch|major]   (default: minor)
+#   ./scripts/version.sh bump [minor|patch|major|current]   (default: minor)
 #   ./scripts/version.sh --help
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,8 +28,9 @@ Usage: scripts/version.sh <command> [args]
 Commands:
   sync                   Sync VERSION and BUILD_NUMBER into all project manifests
   check                  Verify all project manifests match VERSION and BUILD_NUMBER
-  bump [minor|patch|major]
-                         Increment VERSION (default: minor) and BUILD_NUMBER (+1), then sync
+  bump [minor|patch|major|current]
+                         Increment VERSION (default: minor) and BUILD_NUMBER (+1), then sync.
+                         "current" keeps VERSION: it was already raised for the next release
   -h, --help             Show this help message
 EOF
 }
@@ -315,8 +316,11 @@ cmd_bump() {
         patch)
             new_ver="${major}.${minor}.$((patch + 1))"
             ;;
+        current)
+            new_ver="$ver"
+            ;;
         *)
-            echo "error: unknown bump kind '$kind' (expected minor, patch, or major)" >&2
+            echo "error: unknown bump kind '$kind' (expected minor, patch, major, or current)" >&2
             exit 2
             ;;
     esac
