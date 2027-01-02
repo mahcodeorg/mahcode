@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 
-# Install mahcode (the server; on macOS the desktop app too) from GitHub
-# Releases, start the server in the background and open the app.
+# Install mahcode (server and desktop app) from GitHub Releases, start the
+# server in the background and open the app. Without a desktop session only the
+# server is installed.
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh
@@ -223,21 +224,74 @@ recorded_app() {
     printf '%s\n' "$path"
 }
 
-# A desktop app installed some other way (TestFlight, the DMG).
+# A desktop app installed some other way (TestFlight, the DMG, a Linux package,
+# a source build).
 other_app() {
     ours="$(recorded_app || true)"
-    for candidate in /Applications/mahcode.app "$HOME/Applications/mahcode.app"; do
-        [ -d "$candidate" ] || continue
-        case "$ours" in "$candidate"/*) continue ;; esac
-        printf '%s\n' "$candidate"
-        return 0
-    done
+    if [ "$OS" = "Darwin" ]; then
+        for candidate in /Applications/mahcode.app "$HOME/Applications/mahcode.app"; do
+            [ -d "$candidate" ] || continue
+            case "$ours" in "$candidate"/*) continue ;; esac
+            printf '%s\n' "$candidate"
+            return 0
+        done
+    else
+        for candidate in "$INSTALL_DIR/mahcode-gui" "$HOME/.local/bin/mahcode-gui" \
+            "$HOME/.cargo/bin/mahcode-gui" "$(command -v mahcode-gui 2>/dev/null || true)"; do
+            case "$candidate" in /*) ;; *) continue ;; esac
+            [ -x "$candidate" ] || continue
+            [ -n "$ours" ] && [ "$(canonical "$candidate")" = "$(canonical "$ours")" ] && continue
+            printf '%s\n' "$candidate"
+            return 0
+        done
+    fi
 }
 
 # How an app that someone else installed gets updated.
 other_app_update() {
-    say "Update it the way you installed it: TestFlight, or the newest DMG from"
-    say "https://github.com/$REPO/releases/latest (added some time after each release)."
+    if [ "$OS" = "Darwin" ]; then
+        say "Update it the way you installed it: TestFlight, or the newest DMG from"
+        say "https://github.com/$REPO/releases/latest (added some time after each release)."
+    else
+        say "Update it the way you installed it (your package manager, or your source checkout)."
+    fi
+}
+
+# The libraries the Linux app cannot open a window without that are not
+# installed (empty when all are, or when this cannot be told).
+missing_libraries() {
+    libraries=""
+    for tool in ldconfig /sbin/ldconfig /usr/sbin/ldconfig; do
+        libraries="$("$tool" -p 2>/dev/null)" || libraries=""
+        [ -z "$libraries" ] || break
+    done
+    [ -n "$libraries" ] || return 0
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        needed="libwayland-client.so.0 libxkbcommon.so.0"
+    else
+        needed="libxcb.so.1 libxkbcommon.so.0 libxkbcommon-x11.so.0"
+    fi
+    for name in $needed; do
+        case "$libraries" in
+            *"$name "*) ;;
+            *) printf '%s ' "$name" ;;
+        esac
+    done
+}
+
+# The command that installs those libraries on this distribution. Never run here.
+libraries_hint() {
+    ids=""
+    if [ -r /etc/os-release ]; then
+        ids="$(sed -n 's/^ID=//p;s/^ID_LIKE=//p' /etc/os-release | tr -d "\"'" | tr '\n' ' ')"
+    fi
+    case " $ids " in
+        *" debian "* | *" ubuntu "*) say "sudo apt install libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 libxcb1 libx11-6 libfontconfig1 libvulkan1" ;;
+        *" fedora "* | *" rhel "*) say "sudo dnf install libwayland-client libxkbcommon libxkbcommon-x11 libxcb libX11 fontconfig vulkan-loader" ;;
+        *" arch "*) say "sudo pacman -S wayland libxkbcommon libxkbcommon-x11 libxcb libx11 fontconfig vulkan-icd-loader" ;;
+        *suse*) say "sudo zypper install libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 libxcb1 libX11-6 fontconfig libvulkan1" ;;
+        *) say "install the Wayland, X11 (xcb), xkbcommon and xkbcommon-x11 libraries of your distribution" ;;
+    esac
 }
 
 # Decide whether this run installs the app, before anything is downloaded.
@@ -246,12 +300,6 @@ plan_app() {
     WANT_APP=0
     APP_OPEN=""
     APP_NOTE=""
-    if [ "$OS" != "Darwin" ]; then
-        old="$(recorded_app || true)"
-        [ -z "$old" ] ||
-            APP_NOTE="The old desktop app at $old no longer works with this server; you can remove it."
-        return 0
-    fi
     [ "${MAHCODE_NO_SERVICE:-0}" != "1" ] || return 0
     [ "${MAHCODE_NO_APP:-0}" != "1" ] || return 0
     [ -z "$FOREIGN" ] || return 0
@@ -262,6 +310,24 @@ plan_app() {
         APP_NOTE="The desktop app at $other was not installed by this script, so it was left as it is.
 $(other_app_update)"
         return 0
+    fi
+    if [ "$OS" = "Linux" ]; then
+        # An app installed earlier is updated from any session.
+        if ! has_desktop && [ -z "$(recorded_app || true)" ]; then
+            APP_NOTE="No desktop session here, so the desktop app was not installed."
+            return 0
+        fi
+        missing="$(missing_libraries)"
+        if has_desktop && [ -n "$missing" ]; then
+            APP_NOTE="The desktop app was not installed or updated: these libraries are missing: $missing
+Install them and run this installer again:
+  $(libraries_hint)"
+            if grep -q '^version=1\.' "$APP_MARK" 2>/dev/null && recorded_app >/dev/null; then
+                APP_NOTE="$APP_NOTE
+Until then the old app does not work with this server."
+            fi
+            return 0
+        fi
     fi
     WANT_APP=1
 }
@@ -284,17 +350,32 @@ fetch_verified() {
 fetch_app() {
     APP_SRC=""
     [ "$WANT_APP" = "1" ] || return 0
-    app_asset="mahcode-app-${VER}-${TARGET}.zip"
+    if [ "$OS" = "Darwin" ]; then
+        app_asset="mahcode-app-${VER}-${TARGET}.zip"
+    else
+        app_asset="mahcode-gui-${VER}-${TARGET}.tar.gz"
+    fi
     if [ -z "$(listed_sha "$app_asset")" ]; then
         APP_NOTE="Release ${TAG} has no desktop app."
         return 0
     fi
     fetch_verified "$app_asset"
     mkdir "$WORK/app"
-    ditto -x -k "$WORK/$app_asset" "$WORK/app"
-    codesign --verify --strict "$WORK/app/mahcode.app" ||
-        die "the downloaded app failed its signature check"
-    APP_SRC="$WORK/app/mahcode.app"
+    if [ "$OS" = "Darwin" ]; then
+        ditto -x -k "$WORK/$app_asset" "$WORK/app"
+        codesign --verify --strict "$WORK/app/mahcode.app" ||
+            die "the downloaded app failed its signature check"
+        APP_SRC="$WORK/app/mahcode.app"
+        return 0
+    fi
+    tar -xzf "$WORK/$app_asset" -C "$WORK/app"
+    gui="$WORK/app/mahcode-gui-${VER}-${TARGET}/mahcode-gui"
+    [ -f "$gui" ] || die "app not found in ${app_asset}"
+    if "$gui" --version >/dev/null 2>&1; then
+        APP_SRC="${gui%/*}"
+    else
+        APP_NOTE="The desktop app does not run on this system, so only the server was installed."
+    fi
 }
 
 download_and_install() {
@@ -339,8 +420,11 @@ download_and_install() {
     say "==> Installed ${VERSION_LINE} to ${BIN}"
 }
 
-install_app() {
-    [ -n "$APP_SRC" ] || return 0
+desktop_escape_exec() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/`/\\`/g' -e 's/\$/\\$/g' -e 's/%/%%/g'
+}
+
+install_macos_app() {
     apps="/Applications"
     previous="$(recorded_app || true)"
     if [ -n "$previous" ]; then
@@ -365,6 +449,42 @@ install_app() {
     # Releases up to 1.12 named the program `mahcode`.
     app_exe="$APP_OPEN/Contents/MacOS/mahcode-app"
     [ -f "$app_exe" ] || app_exe="$APP_OPEN/Contents/MacOS/mahcode"
+}
+
+install_linux_app() {
+    data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    APP_OPEN="$INSTALL_DIR/mahcode-gui"
+    app_exe="$APP_OPEN"
+    cp "$APP_SRC/mahcode-gui" "$INSTALL_DIR/.mahcode-gui.new.$$"
+    chmod 0755 "$INSTALL_DIR/.mahcode-gui.new.$$"
+    mv -f "$INSTALL_DIR/.mahcode-gui.new.$$" "$APP_OPEN"
+    mkdir -p "$data/applications" "$data/icons/hicolor/256x256/apps"
+    cp "$APP_SRC/mahcode.png" "$data/icons/hicolor/256x256/apps/mahcode.png"
+    {
+        say "[Desktop Entry]"
+        say "Version=1.0"
+        say "Name=Mahcode"
+        say "Comment=mahcode desktop app"
+        say "Exec=\"$(desktop_escape_exec "$APP_OPEN")\""
+        say "Terminal=false"
+        say "Type=Application"
+        say "Categories=Development;"
+        say "Icon=mahcode"
+        say "StartupNotify=true"
+        say "StartupWMClass=dev.mahcode.app"
+    } >"$data/applications/Mahcode.desktop"
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$data/applications" >/dev/null 2>&1 || true
+    fi
+}
+
+install_app() {
+    [ -n "$APP_SRC" ] || return 0
+    if [ "$OS" = "Darwin" ]; then
+        install_macos_app
+    else
+        install_linux_app
+    fi
     mkdir -p "${APP_MARK%/*}"
     printf 'path=%s\nsha256=%s\nversion=%s\n' "$app_exe" "$(sha256_of "$app_exe")" "$VER" >"$APP_MARK"
     say "==> Installed the desktop app to ${APP_OPEN}"
@@ -389,9 +509,9 @@ has_desktop() {
     [ "$OS" = "Darwin" ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]
 }
 
-# The macOS app looks for a server on 127.0.0.1:4040 only.
+# By itself the app looks for a server on 127.0.0.1:4040 only.
 app_finds_server() {
-    [ "$OS" != "Darwin" ] || [ "$URL" = "http://127.0.0.1:4040" ]
+    [ "$URL" = "http://127.0.0.1:4040" ]
 }
 
 # Open the desktop app. Only called once the server has answered its health
@@ -399,15 +519,21 @@ app_finds_server() {
 open_ui() {
     [ "${MAHCODE_NO_OPEN:-0}" = "1" ] && return 0
     has_desktop || return 0
-    if [ -n "$APP_OPEN" ] && app_finds_server; then
+    [ -n "$APP_OPEN" ] || return 0
+    if [ "$OS" = "Darwin" ]; then
+        app_finds_server || return 0
         open "$APP_OPEN" </dev/null >/dev/null 2>&1 || true
+    elif app_finds_server; then
+        "$APP_OPEN" </dev/null >/dev/null 2>&1 &
+    else
+        MAHCODE_URL="$URL" "$APP_OPEN" </dev/null >/dev/null 2>&1 &
     fi
 }
 
 app_address_hint() {
     [ -n "$APP_OPEN" ] && ! app_finds_server || return 0
     say ""
-    say "The macOS app finds a server on port 4040 by itself. For this one, add"
+    say "The desktop app finds a server on port 4040 by itself. For this one, add"
     say "$URL in the app as a server."
 }
 
