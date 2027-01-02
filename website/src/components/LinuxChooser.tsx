@@ -41,8 +41,9 @@ export function LinuxChooser({ detected }: { detected: LinuxChoiceId | null }) {
             </div>
           ))}
           <p>
-            Installing starts nothing. Open Mahcode from your application menu, or run{' '}
-            <code>mahcode server start</code>.
+            Installing starts nothing. Start the background service with{' '}
+            <code>mahcode server start</code>, then run <code>mahcode tui</code> (or connect from
+            the native app on another device).
           </p>
           <p>
             To update, install the newer package the same way, then run{' '}
@@ -56,18 +57,12 @@ export function LinuxChooser({ detected }: { detected: LinuxChoiceId | null }) {
         </div>
       )}
       <ol>
-        {choice && (
-          <li>
-            <p>Optional, for the desktop app: if you don't have WebKitGTK 4.1 yet, add it first.</p>
-            {choice.webkit ? (
-              <CopyText text={choice.webkit} command />
-            ) : (
-              <p>It is in your distribution's packages.</p>
-            )}
-          </li>
-        )}
         <li>
-          <p>Install mahcode:</p>
+          <p>
+            Install the background service and terminal app. On Linux there is no prebuilt desktop
+            app yet: build the native desktop app from source, or connect from a Mac or phone
+            through a relay.
+          </p>
           <CopyText text={INSTALL_COMMAND} command />
         </li>
       </ol>

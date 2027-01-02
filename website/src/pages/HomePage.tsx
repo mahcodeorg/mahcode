@@ -4,6 +4,7 @@ import {
   AppWindow,
   ArrowLeftRight,
   CalendarClock,
+  Cpu,
   EyeOff,
   Feather,
   FileText,
@@ -12,6 +13,7 @@ import {
   MessageSquareReply,
   MessagesSquare,
   NotebookPen,
+  PanelTop,
   Plug,
   Scale,
   SquareTerminal,
@@ -24,6 +26,8 @@ import factsPoster from '../assets/app/facts-poster.webp';
 import factsVideo from '../assets/app/facts.mp4';
 import personalPoster from '../assets/app/personal-poster.webp';
 import personalVideo from '../assets/app/personal.mp4';
+import phoneDrawer from '../assets/app/phone-drawer.webp';
+import phoneOverview from '../assets/app/phone-overview.webp';
 import phone from '../assets/app/phone.webp';
 import teamNarrowPoster from '../assets/app/team-narrow-poster.webp';
 import teamNarrowVideo from '../assets/app/team-narrow.mp4';
@@ -50,12 +54,17 @@ const ALSO_INCLUDED = [
     'Two computers',
     'Project bots on different machines can write to each other through a file in your Git repo.',
   ],
-  [Scale, 'Open source', 'MIT or Apache 2.0.'],
+  [
+    PanelTop,
+    'Tabs & live telemetry',
+    'Pinned tabs synced across devices, live quota bar, MCP status and running workers.',
+  ],
   [
     NotebookPen,
     'Utility models',
     "A second model does the background work: it shortens long chats, keeps the bot's notes and writes handoffs. Set up a General and a Private one and choose per bot. Neither stands in for the other, and with no model to use, the work waits. Private only picks who gets that background text. The chat itself still goes to its own model.",
   ],
+  [Scale, 'Open source', 'MIT or Apache 2.0.'],
 ] as const;
 
 const TEAMWORK = [
@@ -80,15 +89,17 @@ export function HomePage() {
   return (
     <div className="container">
       <section className="hero">
-        <h1>Agents that thrive.</h1>
+        <h1>Agents that thrive. Almost zero footprint.</h1>
         <p>
           mahcode is where your agents get a life of their own. They know their neighbours and ask
           them for help. They keep notes, hire workers when a job gets big, and when the quota runs
           out, they sleep until the reset and pick up where they left off.
         </p>
         <p>
-          They live on your computer and use the Claude Code, Codex or Antigravity login you already
-          have, or API keys.
+          One native Rust app for Mac, iPhone and Android (or built from source on Linux), plus a
+          fast terminal app and background service for Linux, Mac and Windows. No Electron, no
+          browser engine, about 50 MB of memory, and MCP first. They run on your computer using your
+          Claude Code, Codex or Antigravity login, or API keys.
         </p>
         <DownloadChoices withCommand />
         <div className="stage">
@@ -135,14 +146,23 @@ export function HomePage() {
       </section>
 
       <section>
-        <h2>They don't eat much</h2>
-        <div className="columns features">
+        <h2>Native, featherlight, MCP first</h2>
+        <div className="columns columns--three features">
+          <div>
+            <Icon of={Cpu} size={36} />
+            <h3>Native in Rust, zero Electron</h3>
+            <p>
+              GPU-rendered Rust app with no Electron, no WebKitGTK and no embedded browser. Instant
+              startup and locked 60 fps, plus a native terminal app everywhere.
+            </p>
+          </div>
           <div>
             <Icon of={Feather} size={36} />
-            <h3>Light on memory</h3>
+            <h3>Ultra-low system impact</h3>
             <p>
-              mahcode is written in Rust. Freshly started, it needs less than 40 MB of memory, and
-              it is one single program to install.
+              The live desktop app uses about 50 MB of memory with sub-millisecond frame work.
+              Freshly started, the standalone background service takes less than 40 MB and comes as
+              a ~20 MB download.
             </p>
           </div>
           <div>
@@ -209,7 +229,7 @@ export function HomePage() {
           poster={workersPoster}
           ratio="16 / 10"
           narrow={{ ratio: '4 / 5', position: '100% 50%' }}
-          alt="An owl bot with its workers finishing one by one, then the code change one of them made."
+          alt="An owl bot overview with its workers finishing, then opening a worker chat to inspect its edit and test run."
         />
         <div className="columns features">
           <div>
@@ -274,19 +294,51 @@ export function HomePage() {
 
       <section className="phone">
         <div>
-          <h2>They text you</h2>
+          <h2>In your pocket, and on Telegram</h2>
           <p>
-            Bots message you on Telegram. Reply to a message and your answer goes to the bot that
-            sent it. You can approve a permission request there too, or stop a bot. Voice messages
-            work too, after a one-time download. They are turned into text on your own computer.
+            Take the native app on iPhone and Android: browse your bots in the drawer, follow live
+            chats and workers, and check context and quota meters in the bot overview sheet. Pair in
+            seconds with a QR code or pairing link, and get iOS push notifications even when the app
+            is closed.
           </p>
           <p>
-            For the whole app on your phone, run your own relay. It passes encrypted traffic along
-            and can't read it, and your computer needs no open ports.
+            Bots can also message you on Telegram. Reply to a message and your answer goes to the
+            bot that sent it, approve permission requests, stop a bot, or send voice messages
+            transcribed locally on your own computer. Remote connections run through your own
+            self-hosted encrypted relay with no open ports.
           </p>
         </div>
-        <div className="media" style={frameStyle({ ratio: '390 / 844' })}>
-          <img src={phone} alt="A bot chat in the mahcode phone app." loading="lazy" />
+        <div className="phone-gallery">
+          <figure>
+            <div className="media" style={frameStyle({ ratio: '390 / 844' })}>
+              <img
+                src={phoneDrawer}
+                alt="The bots drawer in the mahcode phone app."
+                loading="lazy"
+              />
+            </div>
+            <figcaption>All your bots</figcaption>
+          </figure>
+          <figure>
+            <div className="media" style={frameStyle({ ratio: '390 / 844' })}>
+              <img
+                src={phone}
+                alt="A live bot chat and worker activity in the mahcode phone app."
+                loading="lazy"
+              />
+            </div>
+            <figcaption>Live chat &amp; workers</figcaption>
+          </figure>
+          <figure>
+            <div className="media" style={frameStyle({ ratio: '390 / 844' })}>
+              <img
+                src={phoneOverview}
+                alt="The bot overview sheet showing context and quota meters in the mahcode phone app."
+                loading="lazy"
+              />
+            </div>
+            <figcaption>Overview &amp; telemetry</figcaption>
+          </figure>
         </div>
       </section>
 

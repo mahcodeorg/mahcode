@@ -81,7 +81,7 @@ section > * + * {
 }
 
 .hero h1 {
-  max-width: 14ch;
+  max-width: 22ch;
 }
 
 
@@ -319,9 +319,23 @@ ol.features {
 
 .phone {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
-  align-items: center;
-  gap: 3rem 6rem;
+  gap: 2.5rem;
+}
+
+.phone-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2.5rem;
+}
+
+.phone-gallery figure {
+  margin: 0;
+}
+
+.phone-gallery figcaption {
+  margin-top: 0.75rem;
+  font-size: 0.9375rem;
+  color: var(--text-2);
 }
 
 .also {
@@ -407,15 +421,15 @@ ol.features {
 
 @media (max-width: 800px) {
   .split,
-  .phone,
   .row,
   .columns,
-  .also {
+  .also,
+  .phone-gallery {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .phone > .media {
-    width: min(300px, 100%);
+  .phone-gallery {
+    max-width: 300px;
   }
 }
 

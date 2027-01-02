@@ -19,7 +19,6 @@ export function DownloadChoices({ withCommand = false }: { withCommand?: boolean
   const [detected] = useState(detectVisitor);
   const [linuxOpen, setLinuxOpen] = useState(false);
   const release = useRelease();
-  const windowsSetup = release?.windowsSetup;
   const forMac = detected.system === 'mac' || detected.system === null;
   // The open Linux choice has the command already. A Mac visitor keeps this one,
   // because the note above points at it.
@@ -36,16 +35,11 @@ export function DownloadChoices({ withCommand = false }: { withCommand?: boolean
         {!forMac && <small>Apple Silicon</small>}
       </a>
     ),
-    windows: windowsSetup ? (
-      <a key="windows" className={look('windows')} href={windowsSetup}>
+    windows: (
+      <Link key="windows" className={look('windows')} to="/install#windows">
         <Icon of={AppWindow} size={20} />
         Download for Windows
         {detected.system !== 'windows' && <small>64-bit</small>}
-      </a>
-    ) : (
-      <Link key="windows" className={look('windows')} to="/install#windows">
-        <Icon of={AppWindow} size={20} />
-        Windows (WSL)
       </Link>
     ),
     linux: (
@@ -69,14 +63,14 @@ export function DownloadChoices({ withCommand = false }: { withCommand?: boolean
       <div className="download__buttons">{order.map((system) => buttons[system])}</div>
       {forMac && (
         <p className="download__note">
-          The Mac app is for Apple Silicon and macOS 13 or later. It is only the app: mahcode itself
-          comes with the command below, and that brings the app too.
+          The native Mac app is for Apple Silicon and macOS 13 or later. The disk image has the app
+          only: the command below installs the background service and app together.
         </p>
       )}
-      {windowsSetup && detected.system === 'windows' && (
+      {detected.system === 'windows' && (
         <p className="download__note">
-          For Windows 10 or 11, 64-bit. The file is not signed, so Windows shows "Windows protected
-          your PC". Choose More info, then Run anyway.{' '}
+          For Windows 10 or 11, 64-bit. Install the background service and terminal app with
+          PowerShell or the zip archive.{' '}
           <Link to="/install#windows">More about Windows</Link>
         </p>
       )}
