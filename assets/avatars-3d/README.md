@@ -2,7 +2,7 @@
 
 Optional, ultra-lightweight `.vrm` 3D companion models for Personal Bots in `mahcode`.
 
-**Important:** This directory intentionally lives **outside** `frontend/` and `crates/`. Models here are **not** bundled into the `mahcode` web build or binary. The **daemon** downloads a model the first time a personal bot needs it, checks its size and SHA-256 against `catalog.json` (built into the binary), keeps it in `<data dir>/avatars-3d/` and serves it to every client at `GET /api/avatars-3d/<id>/model`. Only catalog ids can be requested. `MAHCODE_AVATARS_3D_URL` replaces the catalog's base URL (a mirror).
+**Important:** This directory intentionally lives **outside** `rune-app/` and `crates/`. Models here are **not** bundled into the app or the `mahcode` binary. The **daemon** downloads a model the first time a personal bot needs it, checks its size and SHA-256 against `catalog.json` (built into the binary), keeps it in `<data dir>/avatars-3d/` and serves it to every client at `GET /api/avatars-3d/<id>/model`. Only catalog ids can be requested. `MAHCODE_AVATARS_3D_URL` replaces the catalog's base URL (a mirror).
 
 ---
 
@@ -22,10 +22,10 @@ python3 -m http.server 8765 -d assets/avatars-3d
 1. Check the model's licence allows redistribution in a public repository; note the author and source page.
 2. Shrink it (below) to `models/<id>.vrm`.
 3. Add it to `catalog.json`: `id`, `name`, `file`, `author`, `source_url`, `size_bytes`, `sha256` (`sha256sum models/<id>.vrm`), `license`.
-4. Make its small picture: `node scripts/screenshot-avatar-3d.mjs <id>` (needs Chrome and `npm ci` in `frontend/`). It writes `frontend/src/assets/avatars-3d/<id>.webp`, six mood frames like the 2D avatars. Look at it; `--head=0.9` zooms in, `--drop=0.05` moves the view down.
-5. Rebuild the web app and the daemon, and add the credit here. `cargo test -p mahcode-server avatar3d` checks the size and checksum.
+4. Add its small picture, six mood frames like the 2D avatars, as `rune-app/assets/avatars/avatars-3d/<id>.webp`, and the id to `CHARACTERS` in `rune-app/src/ui/kit/avatar.rs`. The script that rendered these pictures needed the web viewer; both are at tag `v1.12.0` (`scripts/screenshot-avatar-3d.mjs`).
+5. Rebuild the app and the daemon, and add the credit here. `cargo test -p mahcode-server avatar3d` checks the size and checksum.
 
-The pose and moods are made in code (`frontend/src/components/avatar3d/viewer/motion.ts`); no animation clips are used. Look at a new character in every mood: wide sleeves or skirts may need a different arm angle.
+The app shows the pictures only. The animated viewer and its poses (`frontend/src/components/avatar3d/viewer/`) are at tag `v1.12.0`.
 
 ---
 
@@ -86,9 +86,9 @@ Benchmark on `miku.vrm`:
 
 ---
 
-## Loading in the browser
+## Loading in a browser viewer
 
-The viewer is `frontend/src/components/avatar3d/viewer/viewer.ts` (three.js and `@pixiv/three-vrm`, loaded only when a character is shown). Things to keep in mind:
+The web viewer (`frontend/src/components/avatar3d/viewer/viewer.ts` at tag `v1.12.0`; three.js and `@pixiv/three-vrm`, loaded only when a character was shown) recorded what any three.js viewer must keep in mind:
 
 - Optimized models use `EXT_meshopt_compression`, so `MeshoptDecoder` is set on `GLTFLoader`. It is WebAssembly, and textures are unpacked through `blob:` URLs; the daemon's content security policy allows both.
 - `VRMUtils.rotateVRM0` turns VRM 0.x models to face +Z. Their normalized bones also need X and Z conjugated.

@@ -1,5 +1,7 @@
 # Web pictures for L1 (same invented data as `demo/l1/`)
 
+> The web app was removed after tag `v1.12.0`: run these steps in a checkout of that tag.
+
 Run from the repository root; `L` is a scratch folder (here `.tmp/l1`, git-ignored). Nothing
 touches the live daemon: port **4141**, own data dir, own HOME, never 4040.
 

@@ -27,7 +27,7 @@ async fn call(
 #[tokio::test]
 async fn quota_warmup_settings_roundtrip_and_validation() {
     let h = harness();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
 
     let (status, defaults) = call(
         &router,
@@ -95,7 +95,7 @@ async fn quota_warmup_settings_roundtrip_and_validation() {
 #[tokio::test]
 async fn quota_warmup_rejects_malformed_json() {
     let h = harness();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
 
     let request = Request::builder()
         .method(Method::PUT)

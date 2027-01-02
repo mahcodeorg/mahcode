@@ -179,8 +179,7 @@ pub fn refusal(kind: InstallKind) -> Option<String> {
     match kind {
         InstallKind::Release if cfg!(windows) => Some(format!(
             "`mahcode update` does not work on Windows yet, so nothing was changed. \
-             Stop mahcode, then run the new setup file from \
-             https://github.com/mahcodeorg/mahcode/releases, or in PowerShell: {how}"
+             Stop mahcode, then in PowerShell: {how}"
         )),
         InstallKind::Release => None,
         InstallKind::Source => Some(format!(

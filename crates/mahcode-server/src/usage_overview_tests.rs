@@ -15,7 +15,7 @@ fn assert_overview_round_trip(raw_json: &str) -> UsageOverview {
 #[test]
 fn round_trips_all_overview_fixtures() {
     let all_ok = assert_overview_round_trip(include_str!(
-        "../../../frontend/src/test/fixtures/usage/all-ok.json"
+        "../tests/fixtures/usage/all-ok.json"
     ));
     assert_eq!(all_ok.providers.len(), 4);
     for provider in &all_ok.providers {
@@ -23,28 +23,28 @@ fn round_trips_all_overview_fixtures() {
     }
 
     let stale = assert_overview_round_trip(include_str!(
-        "../../../frontend/src/test/fixtures/usage/stale.json"
+        "../tests/fixtures/usage/stale.json"
     ));
     for provider in &stale.providers {
         assert_eq!(pick_headline(&provider.groups), provider.headline);
     }
 
     let failed = assert_overview_round_trip(include_str!(
-        "../../../frontend/src/test/fixtures/usage/refresh-failed.json"
+        "../tests/fixtures/usage/refresh-failed.json"
     ));
     for provider in &failed.providers {
         assert_eq!(pick_headline(&provider.groups), provider.headline);
     }
 
     let sign_in = assert_overview_round_trip(include_str!(
-        "../../../frontend/src/test/fixtures/usage/sign-in-required.json"
+        "../tests/fixtures/usage/sign-in-required.json"
     ));
     for provider in &sign_in.providers {
         assert_eq!(pick_headline(&provider.groups), provider.headline);
     }
 
     let grouped = assert_overview_round_trip(include_str!(
-        "../../../frontend/src/test/fixtures/usage/grouped-antigravity.json"
+        "../tests/fixtures/usage/grouped-antigravity.json"
     ));
     for provider in &grouped.providers {
         assert_eq!(pick_headline(&provider.groups), provider.headline);
@@ -53,7 +53,7 @@ fn round_trips_all_overview_fixtures() {
 
 #[test]
 fn round_trips_history_fixture() {
-    let raw = include_str!("../../../frontend/src/test/fixtures/usage/history.json");
+    let raw = include_str!("../tests/fixtures/usage/history.json");
     let original: Value = serde_json::from_str(raw).expect("valid history json");
     let dto: UsageHistory = serde_json::from_value(original.clone()).expect("deserialize UsageHistory");
     let round_tripped = serde_json::to_value(&dto).expect("serialize UsageHistory");

@@ -26,6 +26,7 @@ usage() {
 Usage: scripts/rune-app-build.sh <platform> [--preview|--final] [--release] [--no-sign] [--out <dir>]
 
 Platforms:
+  linux     .tar.gz with the program (as `mahcode-gui`) and its icon, for this machine's architecture
   macos     .app and .zip (a notarized .dmg with notarization credentials)
   ios-sim   .app for the iOS Simulator and a zip of it
   ios       signed .ipa for a real device, ready for App Store Connect
@@ -64,11 +65,11 @@ NO_SIGN=0
 OUT=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        macos | ios-sim | ios | android | identity)
+        linux | macos | ios-sim | ios | android | identity)
             [[ -z "$PLATFORM" ]] || die "one platform per run"
             PLATFORM="$1"
             ;;
-        # `linux` and `windows` belong here once their builds are added.
+        # `windows` belongs here once its build is added.
         --preview | --final)
             [[ "$CHANNEL_SET" -eq 0 || "--$CHANNEL" == "$1" ]] || die "--preview and --final exclude each other"
             CHANNEL="${1#--}"
@@ -189,7 +190,20 @@ if [[ "$PLATFORM" == "macos" || "$PLATFORM" == "android" ]]; then
     fi
 fi
 
+LINUX_TARGET=""
 case "$PLATFORM" in
+    linux)
+        [[ "$(uname -s)" == "Linux" ]] || MISSING+=("Linux: the app is built on the system it runs on")
+        case "$(uname -m)" in
+            x86_64) LINUX_TARGET="x86_64-unknown-linux-gnu" ;;
+            aarch64 | arm64) LINUX_TARGET="aarch64-unknown-linux-gnu" ;;
+            *) die "no Linux build for $(uname -m)" ;;
+        esac
+        need cc "install a C compiler"
+        need strip "install binutils"
+        need tar "install tar"
+        need_target "$LINUX_TARGET"
+        ;;
     macos)
         [[ "$(uname -s)" == "Darwin" ]] || MISSING+=("a Mac")
         need codesign "install the Xcode command line tools"
@@ -343,14 +357,57 @@ if [[ "$CHANNEL" == "final" ]]; then
     MAC_ZIP="mahcode-app-$VERSION-aarch64-apple-darwin$SUFFIX.zip"
     MAC_DMG="mahcode-$VERSION-arm64$SUFFIX.dmg"
     BASE="mahcode-$VERSION"
+    # The name `mahcode update` of 1.12 and install.sh download. Do not change it.
+    LINUX_NAME="mahcode-gui-$VERSION-$LINUX_TARGET"
 else
     MAC_ZIP="mahcode-native-$VERSION-aarch64-apple-darwin$SUFFIX.zip"
     MAC_DMG="mahcode-native-$VERSION-arm64$SUFFIX.dmg"
     BASE="mahcode-native-$VERSION"
+    LINUX_NAME="mahcode-native-$VERSION-$LINUX_TARGET"
 fi
 PRODUCTS=()
 
 # ---- platforms ------------------------------------------------------------------------------
+
+# The binary is shipped as `mahcode-gui`, with `mahcode.png` beside it.
+build_linux() {
+    local args=(--manifest-path "$MANIFEST" --locked --target "$LINUX_TARGET"
+        --target-dir "$TARGET_DIR" --bin mahcode-app)
+    [[ -z "$FEATURES" ]] || args+=(--features "$FEATURES")
+    local built="debug"
+    if [[ "$PROFILE" == "release" ]]; then
+        args+=(--release)
+        built="release"
+    fi
+
+    # Keeps the program runnable with the glibc the packages declare. The object has a fixed
+    # path: a flag that changed every time would rebuild everything.
+    local compat="$TARGET_DIR/rune-app/glibc-compat.o" flags flag
+    mkdir -p "$TARGET_DIR/rune-app"
+    cc -c -O2 -fPIC -fno-builtin -o "$compat" "$ROOT/packaging/linux/glibc-compat.c"
+    flags="${CARGO_ENCODED_RUSTFLAGS-}"
+    if [[ -z "$flags" && -n "${RUSTFLAGS:-}" ]]; then
+        # shellcheck disable=SC2086
+        flags="$(printf '%s\x1f' $RUSTFLAGS)"
+        flags="${flags%$'\x1f'}"
+    fi
+    for flag in "-Clink-arg=-Wl,--wrap=hypot" "-Clink-arg=-Wl,--wrap=hypotf" \
+        "-Clink-arg=$compat" "-Clink-arg=-lm"; do
+        flags="${flags:+$flags$'\x1f'}$flag"
+    done
+    CARGO_ENCODED_RUSTFLAGS="$flags" cargo build "${args[@]}"
+
+    local folder="$STAGE/$LINUX_NAME"
+    mkdir -p "$folder"
+    cp "$TARGET_DIR/$LINUX_TARGET/$built/mahcode-app" "$folder/mahcode-gui"
+    [[ "$PROFILE" != "release" ]] || strip "$folder/mahcode-gui"
+    chmod 0755 "$folder/mahcode-gui"
+    render "$ICON_SVG" 256 "$folder/mahcode.png"
+
+    local product="$DEST/$LINUX_NAME$SUFFIX.tar.gz"
+    tar --owner=0 --group=0 --numeric-owner -czf "$product" -C "$STAGE" "$LINUX_NAME"
+    PRODUCTS+=("$product")
+}
 
 build_macos() {
     export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
@@ -599,6 +656,7 @@ build_android() {
 
 echo "Building $APP_NAME ($APP_ID) $VERSION ($BUILD_NUMBER) for $PLATFORM, $PROFILE"
 case "$PLATFORM" in
+    linux) build_linux ;;
     macos) build_macos ;;
     ios-sim | ios) build_ios ;;
     android) build_android ;;

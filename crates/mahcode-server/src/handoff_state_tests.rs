@@ -152,7 +152,7 @@ async fn get_session_exposes_the_active_handoff() {
     let session_id = session.id;
     state.db.insert_session(&session).expect("session");
 
-    let app = build_unprotected_router(state.clone(), false);
+    let app = build_unprotected_router(state.clone());
 
     let res = app
         .clone()
@@ -213,7 +213,7 @@ async fn session_list_carries_the_handoff_activity() {
     let session = Session::new("claude-code", "p1", None);
     let session_id = session.id;
     state.db.insert_session(&session).expect("session");
-    let app = build_unprotected_router(state.clone(), false);
+    let app = build_unprotected_router(state.clone());
 
     let list = list_json(&app).await;
     assert_eq!(list.len(), 1);

@@ -1,6 +1,5 @@
 # Rust build artifacts
 /target/
-/linux/target/
 .mc/permissions.local.toml
 .mahcode/
 
@@ -21,6 +20,3 @@
 *.swp
 *.swo
 .tmp/
-
-# Windows launcher
-/windows/target/

@@ -6,7 +6,7 @@
 //! a turn ends and, when growth is detected, applies task signals to the
 //! process registry and syncs new assistant messages into the session
 //! history, publishing [`SessionHistoryChanged`](mahcode_core::SystemEvent::SessionHistoryChanged)
-//! so the live frontend reflects them.
+//! so live clients reflect them.
 
 use std::collections::HashSet;
 use std::io::{Read, Seek};

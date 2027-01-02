@@ -27,7 +27,7 @@ async fn call(
 #[tokio::test]
 async fn settings_roundtrip_validation_and_external_model_rejection() {
     let h = harness();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
 
     let (status, defaults) = call(&router, Method::GET, "/api/memory/settings", None).await;
     assert_eq!(status, StatusCode::OK);
@@ -107,7 +107,7 @@ async fn settings_roundtrip_validation_and_external_model_rejection() {
 #[tokio::test]
 async fn reflect_returns_400_without_model_and_lists_runs() {
     let h = harness();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
 
     let (status, err) = call(&router, Method::POST, "/api/memory/reflect", None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
@@ -121,7 +121,7 @@ async fn reflect_returns_400_without_model_and_lists_runs() {
 #[tokio::test]
 async fn memories_crud_filter_and_search() {
     let h = harness();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
 
     // Create global user memory
     let (status, created_global) = call(

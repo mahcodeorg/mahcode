@@ -5,7 +5,7 @@
 //! `$CLAUDE_CONFIG_DIR/.credentials.json` / `~/.claude/.credentials.json`),
 //! then calls `GET https://api.anthropic.com/api/oauth/usage`. The response's
 //! `limits` array is mapped onto the same [`QuotaSummary`] shape as the
-//! Antigravity meter so the frontend renders both with one component.
+//! Antigravity meter so clients render both with one component.
 //!
 //! The token is never logged, persisted, or refreshed here: refreshing would
 //! rotate the refresh token underneath the `claude` CLI. An expired token is

@@ -6,14 +6,6 @@ use mahcode_tui::modals::ModelSummary;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ModelRefreshApiResult {
-    refreshed: bool,
-    model_count: usize,
-    warning: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct ModelInfo {
     id: String,
 }
@@ -148,46 +140,6 @@ pub(super) fn apply_startup_model_catalog(
         }
     } else {
         apply_session_model(app, model_override.or(saved_model), configured_default);
-    }
-}
-
-/// Refresh discovered models before the CLI selects or submits a model.
-/// Discovery is best-effort so configured providers remain usable offline.
-pub(super) async fn refresh_model_catalog(base_url: &str) {
-    let url = format!("{base_url}/api/models/refresh");
-    let response = match reqwest::Client::new().post(&url).send().await {
-        Ok(response) => response,
-        Err(error) => {
-            eprintln!("mahcode: model discovery could not reach the daemon: {error}");
-            return;
-        }
-    };
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
-        eprintln!(
-            "mahcode: this daemon does not support model discovery; restart it with the current mahcode version"
-        );
-        return;
-    }
-    if !response.status().is_success() {
-        eprintln!(
-            "mahcode: model discovery failed: daemon returned {}",
-            response.status()
-        );
-        return;
-    }
-    match response.json::<ModelRefreshApiResult>().await {
-        Ok(result) if !result.refreshed => {
-            if let Some(warning) = result.warning {
-                eprintln!(
-                    "mahcode: model discovery unavailable; keeping {} cached models: {warning}",
-                    result.model_count
-                );
-            }
-        }
-        Err(error) => eprintln!(
-            "mahcode: daemon model discovery response was incompatible: {error}; restart the daemon with the current mahcode version"
-        ),
-        _ => {}
     }
 }
 

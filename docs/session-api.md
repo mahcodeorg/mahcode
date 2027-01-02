@@ -2,17 +2,17 @@
 
 The versioned session API is available under `/api/v1`. It creates idle sessions, submits messages, and waits for the complete session tree to stop processing.
 
-Set `MAHCODE_API_TOKEN` in the daemon environment before starting Mahcode. Every `/api/v1/*` request must send `Authorization: Bearer <token>`. Without a token, the versioned API returns `503 api_token_required`. A non-loopback bind requires the token at startup and applies bearer authentication to every `/api/*` endpoint, including legacy REST, WebSocket, and MCP routes. The default loopback bind preserves unauthenticated local UI/TUI routes; the versioned API remains protected.
+Set `MAHCODE_API_TOKEN` in the daemon environment before starting Mahcode. Every `/api/v1/*` request must send `Authorization: Bearer <token>`. Without a token, the versioned API returns `503 api_token_required`. A non-loopback bind requires the token at startup and applies bearer authentication to every `/api/*` endpoint, including legacy REST, WebSocket, and MCP routes. The default loopback bind preserves unauthenticated local app/TUI routes; the versioned API remains protected.
 
 The bearer token does not encrypt traffic. For remote access, keep Mahcode behind HTTPS termination on a trusted reverse proxy or private VPN, and do not expose the daemon directly to an untrusted network.
 
 By default the daemon does not enable cross-origin browser access. In loopback mode, browser requests with an `Origin` must match the request host, use HTTP, and use `localhost` or a loopback IP, which blocks DNS-rebinding hostnames; local non-browser clients may omit `Origin`. On remote binds, API requests also require the bearer token. The daemon does not use `X-Forwarded-Proto` for Origin validation.
 
-## Cross-origin clients (web, Capacitor/Android, Vite dev)
+## Cross-origin browser clients
 
-The Web UI served by the daemon itself at `/` is same-origin and needs no allowlist entry. Static files are served without a token on every bind; only `/api/*` is protected.
+mahcode ships no web client: `/` is a static page, served without a token on every bind; only `/api/*` is protected. The mahcode app and other non-browser clients send no `Origin` and need no allowlist. The list is for a web client of your own.
 
-Set `MAHCODE_ALLOWED_ORIGINS` to a comma-separated list of exact origins, for example `https://localhost,capacitor://localhost,http://localhost:5173`. Matching is exact (case-insensitive, trailing `/` ignored), so non-HTTP schemes such as `capacitor://` work. The native macOS app ([`macos/`](../macos/README.md)) uses the origin `mahcode-app://app`, which is always allowed without listing it (web pages cannot send it, and token rules are unchanged). `*` means "any origin" and is honored only when `MAHCODE_API_TOKEN` is set; without a token it is ignored. Origins not on the list keep the default behavior (`403 cross_origin_request` for `/api/ws` and unsafe methods, no CORS headers).
+Set `MAHCODE_ALLOWED_ORIGINS` to a comma-separated list of exact origins, for example `https://app.example.com,http://localhost:5173`. Matching is exact (case-insensitive, trailing `/` ignored), so non-HTTP schemes work. `*` means "any origin" and is honored only when `MAHCODE_API_TOKEN` is set; without a token it is ignored. Origins not on the list keep the default behavior (`403 cross_origin_request` for `/api/ws` and unsafe methods, no CORS headers).
 
 For an allowlisted origin on any `/api/*` route:
 

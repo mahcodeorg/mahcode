@@ -1,6 +1,6 @@
 # Build the Windows release archive: mahcode-<version>-x86_64-pc-windows-msvc.zip.
 # Run by .github/workflows/release.yml and windows-installer.yml, so that the
-# tested file is built exactly like the released one. Needs Rust, Node and the
+# tested file is built exactly like the released one. Needs Rust and the
 # Visual C++ build tools.
 param([string]$OutDir = '.')
 
@@ -22,9 +22,6 @@ $env:MAHCODE_RELEASE_BUILD = '1'
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
 $env:TRANSCRIBE_CMAKE_ARGS = '-DGGML_NATIVE=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'
 
-# npm.cmd: the npm.ps1 that PowerShell would pick garbles the arguments.
-Invoke-Checked npm.cmd --prefix frontend ci
-Invoke-Checked npm.cmd --prefix frontend run build
 Invoke-Checked cargo build --release --locked --bin mahcode --target $target
 
 $exe = Join-Path $root "target\$target\release\mahcode.exe"

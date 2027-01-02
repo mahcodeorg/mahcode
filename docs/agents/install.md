@@ -21,16 +21,18 @@ curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/ins
 ```
 
 No Rust toolchain or `sudo`. It installs `~/.local/bin/mahcode` and the desktop app, sets up and
-starts the background service, waits until it is healthy and opens the app (or browser).
+starts the background service, waits until it is healthy and opens the app.
 
-- On a headless or remote machine nothing is opened; tell the user the printed address.
+- On a headless or remote Linux machine only the server is installed and nothing is opened; tell the
+  user the printed address.
 - `MAHCODE_NO_SERVICE=1` installs only the binary, `MAHCODE_NO_APP=1` skips the app,
-  `MAHCODE_NO_OPEN=1` opens nothing. Other options: [installation guide](../guides/installation.md).
+  `MAHCODE_NO_OPEN=1` does not open the app. Other options: [installation guide](../guides/installation.md).
 - If it says **"already set up ... Nothing was changed"** (for example a `./deploy.sh` install), stop
   and report that. Do not work around it without asking the user.
 - If it prints **"Start it by hand"**, there is no usable service manager: run that command under the
   user's process supervisor.
-- If it says WebKitGTK is missing, ask before running the printed `sudo` command, then re-run.
+- If it says libraries of the app are missing (Linux), the server is installed without the app. Ask
+  before running the printed `sudo` command, then run the installer again.
 
 Verify (use `~/.local/bin/mahcode` if it is not on `PATH`; do not edit shell files without asking):
 
@@ -63,9 +65,6 @@ Requirements:
 - **CMake and a C++ compiler**: build the speech recognition engine
   (Debian/Ubuntu `cmake g++`, Arch `cmake base-devel`, macOS
   `xcode-select --install` and `brew install cmake`).
-- **Node.js 20+ & `npm`** (optional): builds the embedded Web UI (`frontend/dist`).
-  Without `npm`, the daemon still compiles and runs, but the web root shows build
-  instructions instead of the UI.
 
 ### 2. Ask the User Before Proceeding
 
@@ -105,7 +104,7 @@ Run `./deploy.sh` (symlink to `./scripts/deploy.sh`, which runs `./scripts/daemo
 ./deploy.sh mc ~/.local/bin
 ```
 
-`./deploy.sh` builds `frontend/dist` (if `npm` is present), compiles release and
+`./deploy.sh` compiles release and
 debug binaries, installs `~/.cargo/bin/mahcode`, creates the optional alias in
 `~/.local/bin` or `~/.bin`, installs the OS service (launchd `dev.mahcode.daemon`
 on macOS, systemd user unit `mahcode.service` on Linux), and starts it.
@@ -182,7 +181,6 @@ Note: `/api/health` is unauthenticated; `/api/v1/*` routes require
 | `mahcode: command not found` after `./deploy.sh` | `~/.cargo/bin` or `~/.local/bin` is not in `$PATH`. Tell the user to add `export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"` to `~/.zshrc` or `~/.bashrc` and open a new shell. |
 | `mahcode server start` fails in a Linux container | `mahcode server` requires a systemd user session. Inside containers, run `mahcode serve --host 0.0.0.0 --port 4040` directly instead. |
 | Docker container exits immediately with token error | `MAHCODE_API_TOKEN_FILE` is missing or unreadable, or the bind is non-loopback without a token. Verify the mount path `/run/secrets/token` and file permissions. |
-| `npm` missing during `./deploy.sh` | Binary still builds, but the Web UI is omitted. Install Node.js 20+ (with user approval) and re-run `./scripts/daemon.sh deploy`. |
 | Linux daemon stops on logout | Run `loginctl enable-linger "$USER"` (ask user first). |
 
 ---

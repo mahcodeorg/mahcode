@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
 Name=Mahcode
-Comment=mahcode desktop client (WebKitGTK)
+Comment=mahcode desktop app
 Exec=/usr/lib/mahcode/open-app
 Terminal=false
 Type=Application

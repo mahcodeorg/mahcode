@@ -48,7 +48,6 @@ fn test_cli_help_flag() {
     assert!(stdout.contains("Commands:"), "must list commands: {stdout}");
     assert!(stdout.contains("run"), "must list run: {stdout}");
     assert!(stdout.contains("serve"), "must list serve: {stdout}");
-    assert!(stdout.contains("web"), "must list web: {stdout}");
     assert!(stdout.contains("tui"), "must list tui: {stdout}");
     assert!(stdout.contains("config"), "must list config: {stdout}");
 }

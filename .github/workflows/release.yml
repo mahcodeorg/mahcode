@@ -202,25 +202,16 @@ jobs:
         with:
           bundle: ${{ needs.plan.outputs.bundle }}
 
-      # The speech engine (voice messages) is C++ built with CMake; the desktop
-      # app needs GTK 3 and WebKitGTK 4.1, and rsvg-convert for its icon.
+      # The speech engine (voice messages) is C++ built with CMake; the app's
+      # icon needs rsvg-convert.
       - name: Install build dependencies
         run: >-
           apt-get update && apt-get install -y --no-install-recommends
-          cmake pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-bin
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
+          cmake pkg-config librsvg2-bin
 
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-
-      - name: Build embedded Web UI (frontend/dist)
-        run: |
-          npm --prefix frontend ci
-          npm --prefix frontend run build
 
       - name: Build release binary
         env:
@@ -241,18 +232,23 @@ jobs:
           done
           tar -czf "${stage}.tar.gz" "${stage}"
 
+      # The app has its own workspace and pinned toolchain.
+      - uses: dtolnay/rust-toolchain@1.100.1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-app
+          key: ${{ matrix.target }}
+
       # Installed by scripts/install.sh next to the daemon.
       - name: Build and package the desktop app
         shell: bash
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         run: |
-          cargo build --release --locked --manifest-path linux/Cargo.toml
+          ./scripts/rune-app-build.sh linux --final --release --out "$PWD/target/rune-app"
           ver="$(tr -d '[:space:]' < VERSION)"
-          stage="mahcode-gui-${ver}-${{ matrix.target }}"
-          mkdir -p "${stage}"
-          cp linux/target/release/mahcode-gui "${stage}/"
-          strip "${stage}/mahcode-gui"
-          rsvg-convert -w 256 -h 256 macos/AppIcon.svg -o "${stage}/mahcode.png"
-          tar -czf "${stage}.tar.gz" "${stage}"
+          cp "target/rune-app/linux/mahcode-gui-${ver}-${{ matrix.target }}.tar.gz" .
 
       - name: Smoke test the packaged files
         shell: bash
@@ -263,10 +259,15 @@ jobs:
           tar -xzf "mahcode-${ver}-${{ matrix.target }}.tar.gz" -C "$out"
           tar -xzf "mahcode-gui-${ver}-${{ matrix.target }}.tar.gz" -C "$out"
           ./scripts/smoke-server.sh "$out/mahcode-${ver}-${{ matrix.target }}/mahcode" "$ver"
-          if ldd "$out/mahcode-gui-${ver}-${{ matrix.target }}/mahcode-gui" | grep 'not found'; then
+          app="$out/mahcode-gui-${ver}-${{ matrix.target }}"
+          if ldd "$app/mahcode-gui" | grep 'not found'; then
             echo "::error::the desktop app misses libraries"
             exit 1
           fi
+          ./scripts/package-linux.sh check-glibc "$app/mahcode-gui"
+          [ -s "$app/mahcode.png" ]
+          # Without a display, as `mahcode update` runs it.
+          [ "$(env -u DISPLAY -u WAYLAND_DISPLAY "$app/mahcode-gui" --version)" = "mahcode $ver" ]
 
       - uses: actions/upload-artifact@v4
         with:
@@ -291,18 +292,9 @@ jobs:
         with:
           bundle: ${{ needs.plan.outputs.bundle }}
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-
-      - name: Build embedded Web UI (frontend/dist)
-        run: |
-          npm --prefix frontend ci
-          npm --prefix frontend run build
 
       - name: Build release binary
         env:
@@ -322,16 +314,28 @@ jobs:
           done
           tar -czf "${stage}.tar.gz" "${stage}"
 
-      # macos-app.sh needs a bash newer than the system's 3.2 when no signing
-      # keychain is configured. The app is ad-hoc signed; a notarized build
-      # would be published under the same asset name.
-      - name: Build and package the desktop app
+      # The app has its own workspace and pinned toolchain.
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-app
+
+      - name: rune-cli of the pinned revision
         run: |
-          brew install bash
-          "$(brew --prefix)/bin/bash" scripts/macos-app.sh --skip-web --no-dmg
+          rev="$(sed -nE 's/^rune = \{.*rev = "([0-9a-f]{40})".*/\1/p' rune-app/Cargo.toml | head -n 1)"
+          cargo +1.100.1 install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
+
+      # Ad-hoc signed; a notarized build is published as the DMG.
+      - name: Build and package the desktop app
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+        run: |
+          ./scripts/rune-app-build.sh macos --final --release --out "$PWD/target/rune-app"
           ver="$(tr -d '[:space:]' < VERSION)"
-          # ditto keeps the signature, permissions and extended attributes.
-          ditto -c -k --keepParent target/macos/mahcode.app "mahcode-app-${ver}-${TARGET}.zip"
+          cp "target/rune-app/macos/mahcode-app-${ver}-${TARGET}.zip" .
 
       - name: Smoke test the packaged files
         run: |
@@ -343,8 +347,7 @@ jobs:
           ditto -x -k "mahcode-app-${ver}-${TARGET}.zip" "$out"
           codesign --verify --strict --deep "$out/mahcode.app"
           [ "$(plutil -extract CFBundleShortVersionString raw "$out/mahcode.app/Contents/Info.plist")" = "$ver" ]
-          [ "$(lipo -archs "$out/mahcode.app/Contents/MacOS/mahcode")" = "arm64" ]
-          test -f "$out/mahcode.app/Contents/Resources/web/index.html"
+          [ "$(lipo -archs "$out/mahcode.app/Contents/MacOS/mahcode-app")" = "arm64" ]
 
       - uses: actions/upload-artifact@v4
         with:
@@ -356,7 +359,7 @@ jobs:
           retention-days: ${{ needs.plan.outputs.retention }}
           overwrite: true
 
-  # The Windows zip and setup file, with the installer checks.
+  # The Windows zip (the daemon), with the installer checks.
   windows:
     needs: plan
     uses: ./.github/workflows/windows-package.yml
@@ -520,18 +523,20 @@ jobs:
         with:
           bundle: ${{ needs.plan.outputs.bundle }}
 
-      - uses: actions/setup-node@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
         if: steps.secrets.outputs.complete == 'true'
         with:
-          node-version: "22"
+          targets: aarch64-apple-darwin
 
-      # Before any key is on disk: npm runs third-party scripts.
-      - name: Build the Web UI
+      # Before any key is on disk: build scripts of dependencies run here.
+      - name: rune-cli and the dependencies
         if: steps.secrets.outputs.complete == 'true'
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
         run: |
-          brew install bash
-          npm --prefix frontend ci
-          npm --prefix frontend run build
+          rev="$(sed -nE 's/^rune = \{.*rev = "([0-9a-f]{40})".*/\1/p' rune-app/Cargo.toml | head -n 1)"
+          cargo +1.100.1 install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
+          ./scripts/rune-app-build.sh macos --final --release --out "$PWD/target/rune-app"
 
       - name: Sign and notarize
         if: steps.secrets.outputs.complete == 'true'
@@ -539,15 +544,14 @@ jobs:
           CERT_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12_BASE64 }}
           CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
           NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
-          MAHCODE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          MAHCODE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           umask 077
           keys="$RUNNER_TEMP/signing"
           mkdir -p "$keys"
           printf '%s' "$CERT_P12_BASE64" | base64 --decode > "$keys/cert.p12"
           printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$keys/notary.p8"
-          # macos-app.sh reads the password from the file beside the keychain.
           openssl rand -hex 24 > "$keys/kc-pass"
           keychain="$keys/signing.keychain-db"
           security create-keychain -p "$(cat "$keys/kc-pass")" "$keychain"
@@ -561,10 +565,9 @@ jobs:
           identity="$(security find-identity -v -p codesigning "$keychain" |
             sed -nE 's/.*"(Developer ID Application: [^"]+)".*/\1/p' | head -n 1)"
           [ -n "$identity" ] || { echo "::error::the certificate is not a Developer ID Application one"; exit 1; }
-          MAHCODE_CODESIGN_IDENTITY="$identity" \
-          MAHCODE_CODESIGN_KEYCHAIN="$keychain" \
-          MAHCODE_NOTARY_KEY="$keys/notary.p8" \
-            "$(brew --prefix)/bin/bash" scripts/macos-app.sh --skip-web --notarize
+          APPLE_SIGN_IDENTITY="$identity" \
+          APPLE_NOTARY_KEY="$keys/notary.p8" \
+            ./scripts/rune-app-build.sh macos --final --release --out "$PWD/target/rune-app"
 
       - name: Remove the keys
         if: always()
@@ -576,7 +579,7 @@ jobs:
         if: steps.secrets.outputs.complete == 'true'
         with:
           name: release-dmg
-          path: target/macos/mahcode-*-arm64.dmg
+          path: target/rune-app/macos/mahcode-*-arm64.dmg
           if-no-files-found: error
           retention-days: ${{ needs.plan.outputs.retention }}
           overwrite: true
@@ -632,11 +635,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: win-zip
-          path: dist
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: win-setup
           path: dist
 
       - name: Check the file list and write SHA256SUMS

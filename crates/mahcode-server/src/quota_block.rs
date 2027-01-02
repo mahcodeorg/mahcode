@@ -69,7 +69,7 @@ pub struct QuotaBlockInfo {
     pub auto_resume_at: Option<String>,
 }
 
-/// Format a structured quota-limit transcript marker for frontend card rendering.
+/// Format a structured quota-limit transcript marker for card rendering in clients.
 pub fn format_quota_limit_marker(info: &QuotaBlockInfo) -> String {
     let json = serde_json::to_string(info).unwrap_or_else(|_| "{}".to_string());
     format!("{QUOTA_LIMIT_MARKER}\n{json}")

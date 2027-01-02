@@ -7,8 +7,8 @@ use crate::db::Database;
 use crate::db_bots::BotRecord;
 use crate::error::ServerError;
 
-/// Default emoji per animated avatar, in the order of `BOT_ANIMATED_AVATARS`
-/// (`frontend/src/components/bots/botAnimatedAvatars.ts`, append-only).
+/// Default emoji per animated avatar, in the order of `ROBOTS`
+/// (`rune-app/src/ui/kit/avatar.rs`, append-only).
 const AVATAR_EMOJI: [&str; 37] = [
     "🤖", "🧊", "🐱", "🔵", "🦾", "🐸", "🐰", "🦉", "📺", "⚪", "🚀", "🦊", "🐾", "🐕", "🦦", "🐧",
     "🐈", "🐨", "🦎", "🐉", "🦉", "🐼", "🎏", "🐝", "🔮", "🎮", "🐞", "🦫", "🦔", "🦭", "🦝", "🦘",

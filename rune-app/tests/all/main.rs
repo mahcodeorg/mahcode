@@ -277,6 +277,8 @@ mod thinking_block;
 mod thinking_motion;
 #[path = "../tool_groups.rs"]
 mod tool_groups;
+#[path = "../version_flag.rs"]
+mod version_flag;
 #[path = "../waiting_banner.rs"]
 mod waiting_banner;
 #[path = "../working_line.rs"]

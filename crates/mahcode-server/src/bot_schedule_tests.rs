@@ -79,7 +79,7 @@ async fn target_bot_id_persists_validates_and_filters_over_http() {
         .unwrap();
     let bot = insert_bot(&h.state, PROJECT, "Release Bot");
     let other_bot = insert_bot(&h.state, "other-project", "Other Bot");
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
 
     // Omitting project_id defaults to the bot's project.
     let (status, created) = call(

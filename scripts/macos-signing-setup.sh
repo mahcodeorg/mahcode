@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # One-time setup: create a local self-signed code-signing identity for the
-# macOS app, in its own keychain, and point local.env at it.
+# daemon's app bundle and the mahcode app, in its own keychain, and point
+# local.env at it.
 #
 # Why: ad-hoc signatures change on every build, so macOS Keychain
-# "Always Allow" grants stop matching and mahcode.app asks for your login
-# password for its stored tokens after each rebuild. A stable identity keeps
+# "Always Allow" and privacy grants stop matching and macOS asks again
+# after each rebuild. A stable identity keeps
 # the app's designated requirement constant, so one "Always Allow" sticks.
 #
 # Run it yourself in a terminal (not via an agent):  ./scripts/macos-signing-setup.sh
@@ -72,5 +73,5 @@ touch "$ENV_FILE"; chmod 600 "$ENV_FILE"
 if ! grep -q '^MAHCODE_CODESIGN_IDENTITY=' "$ENV_FILE"; then
     printf '\nMAHCODE_CODESIGN_IDENTITY="%s"\nMAHCODE_CODESIGN_KEYCHAIN="%s"\n' "$NAME" "$KC" >> "$ENV_FILE"
 fi
-echo "==> local.env points at \"$NAME\". Now run: ./scripts/macos-app.sh --install"
+echo "==> local.env points at \"$NAME\". Now run: ./scripts/reload-all.sh"
 echo "    Then open mahcode once and click \"Always Allow\" on each Keychain prompt (last time)."

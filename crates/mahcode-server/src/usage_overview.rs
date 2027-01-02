@@ -1,7 +1,7 @@
 //! Usage panel API contract DTOs (E9 Q0).
 //!
 //! Pure data transfer types and headline selection logic mirroring
-//! `frontend/src/api/usage.ts`.
+//! `frontend/src/api/usage.ts` (tag v1.12.0).
 
 use serde::{Deserialize, Serialize};
 

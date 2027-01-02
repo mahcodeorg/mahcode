@@ -128,7 +128,7 @@ uv run --with pillow --with numpy python docs/guides/avatar-artist/align.py shee
 ### Outputs
 
 - `strips/<slug>.png` — lossless 1536×256 strip (six 256×256 frames on `#12141A`)
-- `strips/<slug>.webp` — lossy WebP (quality 82, method 6) ready for the frontend
+- `strips/<slug>.webp` — lossy WebP (quality 82, method 6) ready for the app
 - `review/<slug>.png` — 1536×256 review strip for quick visual alignment checks
 
 ### Automatic thresholds
@@ -144,21 +144,14 @@ If a sheet fails either check, regenerate it rather than loosening the threshold
 
 Once the user selects which avatars to keep:
 
-1. **Copy WebP strips** into `frontend/src/assets/bot-animated/`:
+1. **Copy WebP strips** into `rune-app/assets/avatars/bot-animated/`:
    ```bash
-   cp .tmp/avatar-studio/strips/<slug>.webp frontend/src/assets/bot-animated/
+   cp .tmp/avatar-studio/strips/<slug>.webp rune-app/assets/avatars/bot-animated/
    ```
-2. **Register in `frontend/src/components/bots/botAnimatedAvatars.ts`:**
-   - Import each new `.webp` asset.
-   - **Append** `{ slug, label, src }` entries to the end of `BOT_ANIMATED_AVATARS`.
-   - `BOT_ANIMATED_AVATARS` is strictly append-only because array indices persist in user data as `avatar:<200 + index>`. Do **not** reorder or remove `avatar:200`–`avatar:210` (the original 11 robots), and keep `RETIRED_AVATAR_SPREAD = 11` unchanged.
-3. **Update `frontend/src/components/bots/botVisuals.test.ts`:**
-   - Add the new slugs to the expected list in order.
-   - Update/add ID resolution assertions (including updating the out-of-range fallback test ID above the new max index).
-4. **Verify in `frontend/`:**
+2. **Register in `rune-app/src/ui/kit/avatar.rs`:**
+   - **Append** the slug to the end of `ROBOTS`; an animal also goes into `ANIMALS`.
+   - `ROBOTS` is strictly append-only because positions persist in user data as `avatar:<200 + index>`. Do **not** reorder or remove `avatar:200`–`avatar:210` (the original 11 robots).
+3. **Verify:**
    ```bash
-   cd frontend
-   npx vitest run src/components/bots/
-   npx tsc --noEmit
-   npm run build
+   cargo test --manifest-path rune-app/Cargo.toml avatar
    ```

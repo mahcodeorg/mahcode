@@ -112,12 +112,10 @@ async fn api_and_error_responses_carry_security_headers() {
 #[tokio::test]
 async fn html_pages_get_the_full_content_security_policy() {
     let router = protected_router();
-    for path in ["/", "/index.html", "/sessions/123"] {
-        let response = get(&router, path, "8.8.8.8:1", &[]).await;
-        assert_eq!(response.status(), StatusCode::OK, "{path}");
-        assert_baseline_headers(&response);
-        assert_eq!(header(&response, &CONTENT_SECURITY_POLICY), Some(HTML_CSP));
-    }
+    let response = get(&router, "/", "8.8.8.8:1", &[]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_baseline_headers(&response);
+    assert_eq!(header(&response, &CONTENT_SECURITY_POLICY), Some(HTML_CSP));
 }
 
 #[tokio::test]

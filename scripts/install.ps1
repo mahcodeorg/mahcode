@@ -1,4 +1,4 @@
-# Install or upgrade mahcode (the server with its web page) from GitHub Releases.
+# Install or upgrade mahcode (the server) from GitHub Releases.
 # Needs no administrator rights. Works in Windows PowerShell 5.1 and PowerShell 7.
 #
 # Usage:
@@ -263,7 +263,7 @@
     }
     Write-Host 'Start mahcode (keep that window open; Ctrl+C stops it):'
     Write-Host '  mahcode serve'
-    Write-Host 'Then open http://127.0.0.1:4040 in your browser.'
+    Write-Host 'It then answers at http://127.0.0.1:4040.'
     Write-Host ''
     Write-Host 'mahcode does not start by itself yet: run "mahcode serve" again after signing in.'
     Write-Host 'To upgrade, stop mahcode and run this installer again.'

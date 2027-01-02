@@ -1,10 +1,10 @@
 # Automations
 
-An automation is a named prompt that runs on a schedule in one of your projects. Each time it fires, the daemon starts a new session in that project and sends the prompt, just as if you had typed it. The session has every tool, subagent, MCP server and agent profile a normal session has. Sessions created by an automation are titled `<name> · <date time>`, and the web UI marks them with a clock badge.
+An automation is a named prompt that runs on a schedule in one of your projects. Each time it fires, the daemon starts a new session in that project and sends the prompt, just as if you had typed it. The session has every tool, subagent, MCP server and agent profile a normal session has. Sessions created by an automation are titled `<name> · <date time>`, and the app marks them with a clock badge.
 
 The design and the exact semantics are in [`docs/plans/automations.md`](../plans/automations.md).
 
-## In the web UI
+## In the app
 
 1. Open **Automations** in the sidebar and click **New automation**.
 2. Pick the project and write the prompt. Write it so it stands on its own, because the new session starts empty.

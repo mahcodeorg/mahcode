@@ -14,7 +14,7 @@ use super::Theme;
 
 macro_rules! strips {
     ($dir:literal: $($slug:literal),* $(,)?) => {
-        &[$(($slug, include_bytes!(concat!("../../../../frontend/src/assets/", $dir, "/", $slug, ".webp")))),*]
+        &[$(($slug, include_bytes!(concat!("../../../assets/avatars/", $dir, "/", $slug, ".webp")))),*]
     };
 }
 

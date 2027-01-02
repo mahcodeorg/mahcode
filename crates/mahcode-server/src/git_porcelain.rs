@@ -63,7 +63,7 @@ pub struct GitDiffNumstat {
     pub deletions: u64,
 }
 
-/// Live git summary matching `WorkspaceGitSummary` in `frontend/src/api/workspaces.ts`.
+/// Live git summary matching `WorkspaceGitSummary` in `frontend/src/api/workspaces.ts` (tag v1.12.0).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceGitSummary {
     /// Current branch, `None` when HEAD is detached.
