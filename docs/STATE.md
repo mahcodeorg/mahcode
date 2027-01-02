@@ -6,6 +6,12 @@
 
 ---
 
+### The native app is packaged for Linux; the APK is an optional release file (2027-01-02, branch `mahcode/native-linux-app-and-apk-release`)
+
+- `rune-app-build.sh linux` makes `mahcode-gui-<v>-<target>.tar.gz`, the names 1.12.0 updates from. The archives are required release files again; the packages, `install.sh` and `mahcode update` carry the app. Without a GPU driver it draws on the processor.
+- `release-add-file.sh` adds the hand-signed APK (or the DMG) to a release and refuses unsigned, debug-signed, wrong-id and wrong-version APKs.
+- Gates (Linux x86_64): root check, clippy, test ok; `rune-app` fmt and clippy ok, tests 1 failure that is there without this work (`phone_insets::wide_bottom_and_side_insets_and_picker_width_in_landscape`); package tests ok on Debian 12, Ubuntu 22.04 and 24.04, Fedora, Arch. arm64 only cross-compiled; `release.yml` not run.
+
 ### The web UI is removed; mahcode is the Rune app (2027-01-01, branch `mahcode/remove-frontend`)
 
 - Removed: `frontend/`, the Swift (`macos/`), WebKitGTK (`linux/`) and WebView2 (`windows/`) shells, the bundle embedded in the daemon, `mahcode web`, `MAHCODE_WEB_UI`, and the scripts and workflow steps that only served them. `/` is a static page; the API stays under `/api`. Tag `v1.12.0` is the last version with the web UI and stays the specification.
