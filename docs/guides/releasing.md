@@ -43,9 +43,10 @@ The website reads GitHub's latest release by itself; there is no website step he
 by `./scripts/rune-app-build.sh linux --final --release` in Debian 12. Installed 1.12.0 copies
 download exactly these names with `mahcode update`.
 
-**Optional files.** The DMG and the Linux packages do not block a release. When one fails or
+**Optional files.** The DMG, the APK and the Linux packages do not block a release. When one fails or
 is skipped, the run shows a "Release file missing" warning and the release goes out without it. The
-website's Mac link points at the DMG, so add it by hand if the run made none.
+website's Mac link points at the DMG, so add it by hand if the run made none. The APK is always added
+by hand.
 
 ## The notarized DMG
 
@@ -72,6 +73,26 @@ git checkout vX.Y.Z
 ./scripts/rune-app-build.sh macos --final --release --out "$PWD/target/rune-app"
 ./scripts/release-add-dmg.sh target/rune-app/macos/mahcode-X.Y.Z-arm64.dmg
 ```
+
+## The Android APK
+
+No job builds it: the permanent signing key is not on GitHub. After the release, on the computer
+that has the key:
+
+```bash
+git checkout vX.Y.Z
+# RUNE_ANDROID_KEYSTORE, RUNE_ANDROID_STORE_PASS, RUNE_ANDROID_KEY_ALIAS, RUNE_ANDROID_KEY_PASS:
+# see the script's --help. Without them the APK gets a debug key and is refused below.
+./scripts/rune-app-build.sh android --final --release --out "$PWD/target/rune-app"
+./scripts/release-add-file.sh target/rune-app/android/mahcode-X.Y.Z-android-arm64.apk
+```
+
+`release-add-file.sh` uploads the APK and adds its line to `SHA256SUMS`. Before that it refuses an
+APK that is unsigned, signed with a debug key, not `dev.mahcode.app`, or of another version than its
+name says. It needs `apksigner` and `aapt2` of the Android build tools (on `PATH` or under
+`ANDROID_HOME`) and a JDK for `apksigner`, and stops when they are missing.
+
+Always sign with the same key: Android refuses to update an app that is signed with another one.
 
 ## When a job fails
 
@@ -112,7 +133,7 @@ Only one publishing run works at a time; a second waits, and a third replaces th
 ## Still manual
 
 - TestFlight uploads (`./scripts/rune-app-build.sh ios --final --release`, then upload the `.ipa`).
-- The Android APK (`./scripts/rune-app-build.sh android --final --release`).
+- The Android APK ([above](#the-android-apk)).
 - The DMG while `apple-release` has no secrets.
 - The AUR recipe (`./scripts/package-linux.sh aur`), not published yet.
 - Windows files are not signed.

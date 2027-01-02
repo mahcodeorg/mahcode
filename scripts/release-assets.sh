@@ -26,6 +26,8 @@ required_assets() {
 optional_assets() {
     # Notarized Mac disk image: only with the Apple secrets, or added by hand.
     echo "mahcode-$1-arm64.dmg"
+    # Android app: signed and added by hand, its key is not on GitHub.
+    echo "mahcode-$1-android-arm64.apk"
     # Linux packages: each one is published only if it passed its own tests.
     echo "mahcode_$1_amd64.deb"
     echo "mahcode_$1_arm64.deb"

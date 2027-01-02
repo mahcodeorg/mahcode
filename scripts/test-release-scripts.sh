@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests of the release scripts (release-assets, release-prepare, release-publish,
-# release-add-dmg) against a fake `gh` and a local git "origin". Touches nothing
+# release-add-file) against a fake `gh` and a local git "origin". Touches nothing
 # on GitHub. Run by ci.yml.
 set -euo pipefail
 
@@ -161,7 +161,7 @@ fake_dist() {
     mkdir -p "$tmp/dist"
     while IFS= read -r name; do
         case "$name" in
-        *.dmg | *.deb | *.rpm | *.zst) ;; # optional
+        *.dmg | *.apk | *.deb | *.rpm | *.zst) ;; # optional
         *) echo "content of $name" >"$tmp/dist/$name" ;;
         esac
     done < <("$root/scripts/release-assets.sh" list "$version")
@@ -196,6 +196,11 @@ echo image >"$tmp/dist/mahcode-1.1.0-arm64.dmg"
 run "$root/scripts/release-assets.sh" sums 1.1.0 "$tmp/dist" || die "with DMG"
 grep -q 'mahcode-1.1.0-arm64.dmg' "$tmp/dist/SHA256SUMS" || die "DMG not listed"
 ok "a DMG is listed in SHA256SUMS"
+says "without mahcode-1.1.0-android-arm64.apk" || die "no warning for the missing APK"
+echo apk >"$tmp/dist/mahcode-1.1.0-android-arm64.apk"
+run "$root/scripts/release-assets.sh" sums 1.1.0 "$tmp/dist" || die "with an APK"
+grep -q 'mahcode-1.1.0-android-arm64.apk' "$tmp/dist/SHA256SUMS" || die "APK not listed"
+ok "an APK is optional and listed in SHA256SUMS"
 echo package >"$tmp/dist/mahcode_1.1.0_amd64.deb"
 run "$root/scripts/release-assets.sh" sums 1.1.0 "$tmp/dist" || die "with a package"
 grep -q 'mahcode_1.1.0_amd64.deb' "$tmp/dist/SHA256SUMS" || die "package not listed"
@@ -328,5 +333,65 @@ run "$root/scripts/release-add-dmg.sh" "$tmp/mahcode-1.1.0-arm64.dmg" || die "ad
 (cd "$tmp/state/1/assets" && sha256sum -c --quiet SHA256SUMS) || die "sums after add"
 [[ "$(grep -c 'arm64.dmg' "$tmp/state/1/assets/SHA256SUMS")" == 1 ]] || die "one DMG line"
 ok "release-add-dmg.sh adds the file and one checksum line"
+
+# --- the APK by hand. Fake build tools: the "APK" is a text file that says how it
+# was signed and what it holds.
+mkdir -p "$tmp/sdk/build-tools/37.0.0" "$tmp/nosdk" "$tmp/nohome"
+cat >"$tmp/sdk/build-tools/37.0.0/apksigner" <<'FAKE'
+#!/usr/bin/env bash
+file="${!#}"
+dn="$(sed -n 's/^dn=//p' "$file")"
+[[ -n "$dn" ]] || { echo "DOES NOT VERIFY" >&2; exit 1; }
+echo "Signer #1 certificate DN: $dn"
+FAKE
+cat >"$tmp/sdk/build-tools/37.0.0/aapt2" <<'FAKE'
+#!/usr/bin/env bash
+file="${!#}"
+echo "package: name='$(sed -n 's/^id=//p' "$file")' versionCode='8' versionName='$(sed -n 's/^version=//p' "$file")' platformBuildVersionName='16'"
+FAKE
+chmod +x "$tmp/sdk/build-tools/37.0.0/"*
+apk="$tmp/mahcode-1.1.0-android-arm64.apk"
+fake_apk() { printf 'dn=%s\nid=%s\nversion=%s\n' "$1" "$2" "$3" >"$apk"; }
+add_apk() { run env ANDROID_HOME="$tmp/sdk" "$root/scripts/release-add-file.sh" "$apk"; }
+uploaded() { [[ -e "$tmp/state/1/assets/${apk##*/}" ]]; }
+refused() {
+    ! add_apk || die "accepted: $1"
+    says "$2" || die "$1: wrong message"
+    ! uploaded || die "uploaded: $1"
+}
+
+ready
+run publish --push || die "publish"
+fake_apk "" dev.mahcode.app 1.1.0
+refused "an unsigned APK" "not properly signed"
+fake_apk "C=US, O=Android, CN=Android Debug" dev.mahcode.app 1.1.0
+refused "the Android debug key" "debug key"
+fake_apk "CN=Rune Debug, O=Rune, C=US" dev.mahcode.app 1.1.0
+refused "the debug key of rune" "debug key"
+fake_apk "CN=mahcode" dev.mahcode.native 1.1.0
+refused "the preview id" "not dev.mahcode.app"
+fake_apk "CN=mahcode" dev.mahcode.app 1.0.0
+refused "another version" "does not hold version 1.1.0"
+ok "an unsigned, debug-signed, preview or wrong-version APK is refused"
+
+fake_apk "CN=mahcode" dev.mahcode.app 1.1.0
+# Only the fake gh and the system's own tools on PATH, and no SDK anywhere.
+if ! PATH="$tmp/bin:/usr/bin:/bin" command -v apksigner aapt2 >/dev/null 2>&1; then
+    ! run env PATH="$tmp/bin:/usr/bin:/bin" HOME="$tmp/nohome" ANDROID_HOME="$tmp/nosdk" ANDROID_SDK_ROOT= \
+        "$root/scripts/release-add-file.sh" "$apk" || die "uploaded unchecked"
+    says "cannot be checked" || die "no clear message without the tools"
+    ! uploaded || die "uploaded without the tools"
+    ok "without the Android build tools nothing is uploaded"
+fi
+add_apk || die "add apk"
+add_apk || die "add apk twice"
+uploaded || die "APK not uploaded"
+(cd "$tmp/state/1/assets" && sha256sum -c --quiet SHA256SUMS) || die "sums after the APK"
+[[ "$(grep -c 'android-arm64.apk' "$tmp/state/1/assets/SHA256SUMS")" == 1 ]] || die "one APK line"
+ok "release-add-file.sh adds a signed APK and one checksum line"
+
+echo junk >"$tmp/junk.apk"
+! run "$root/scripts/release-add-file.sh" "$tmp/junk.apk" || die "any name accepted"
+ok "only the release's names are accepted"
 
 echo "All $passed release script tests passed."
