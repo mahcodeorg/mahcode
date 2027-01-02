@@ -41,9 +41,8 @@ export function LinuxChooser({ detected }: { detected: LinuxChoiceId | null }) {
             </div>
           ))}
           <p>
-            Installing starts nothing. Start the background service with{' '}
-            <code>mahcode server start</code>, then run <code>mahcode tui</code> (or connect from
-            the native app on another device).
+            Installing starts nothing. Open Mahcode from your application menu, or run{' '}
+            <code>mahcode server start</code> and <code>mahcode tui</code>.
           </p>
           <p>
             To update, install the newer package the same way, then run{' '}
@@ -59,9 +58,9 @@ export function LinuxChooser({ detected }: { detected: LinuxChoiceId | null }) {
       <ol>
         <li>
           <p>
-            Install the background service and terminal app. On Linux there is no prebuilt desktop
-            app yet: build the native desktop app from source, or connect from a Mac or phone
-            through a relay.
+            Install the native desktop app, background service and terminal app. On a Linux desktop
+            it opens the app; on a server without a desktop it installs the background service and
+            terminal app only.
           </p>
           <CopyText text={INSTALL_COMMAND} command />
         </li>

@@ -50,9 +50,9 @@ export function DownloadPage() {
           name="One command"
           line={
             <>
-              Linux x86_64 and arm64: background service and terminal app. Apple Silicon Mac:
-              background service and native desktop app. <code>mahcode update</code> keeps them
-              current.
+              Linux x86_64 and arm64, and Apple Silicon Macs: native desktop app, background service
+              and terminal app (service and terminal only on Linux servers without a desktop).{' '}
+              <code>mahcode update</code> keeps them current.
             </>
           }
         >

@@ -96,10 +96,10 @@ export function HomePage() {
           out, they sleep until the reset and pick up where they left off.
         </p>
         <p>
-          One native Rust app for Mac, iPhone and Android (or built from source on Linux), plus a
-          fast terminal app and background service for Linux, Mac and Windows. No Electron, no
-          browser engine, about 50 MB of memory, and MCP first. They run on your computer using your
-          Claude Code, Codex or Antigravity login, or API keys.
+          One native Rust app for Linux, Mac, iPhone and Android, plus a fast terminal app and
+          background service for Linux, Mac and Windows. No Electron, no browser engine, about
+          50 MB of memory, and MCP first. They run on your computer using your Claude Code, Codex or
+          Antigravity login, or API keys.
         </p>
         <DownloadChoices withCommand />
         <div className="stage">

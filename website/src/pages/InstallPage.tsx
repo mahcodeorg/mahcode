@@ -23,16 +23,12 @@ export function InstallPage() {
         <Icon of={Laptop} size={36} />
         <h2>On your computer</h2>
         <p>
-          For Linux, and Macs with Apple Silicon. On a Mac, one command installs the background
-          service and the native desktop app, starts the service and opens the app. On Linux, it
-          installs the background service and the terminal app. Later, <code>mahcode update</code>{' '}
-          updates them.
+          For Linux, and Macs with Apple Silicon. One command installs the native desktop app,
+          background service and terminal app, starts the service and opens the app. On a Linux
+          machine without a desktop, it installs only the background service and terminal app.
+          Later, <code>mahcode update</code> updates them.
         </p>
         <CopyText text={INSTALL_COMMAND} command />
-        <p>
-          On Linux there is no prebuilt desktop app yet: build the native app from source, or
-          connect from a Mac or phone through a relay.
-        </p>
         {hasPackages && (
           <p>
             There are Linux packages too: choose Linux on the <Link to="/download">Downloads page</Link>

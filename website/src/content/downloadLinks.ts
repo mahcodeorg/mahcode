@@ -39,7 +39,7 @@ export const LINUX_CHOICES: readonly LinuxChoice[] = [
     name: 'Omarchy / Arch',
     pkg: {
       install: 'sudo pacman -U',
-      about: 'A package for Omarchy and Arch on Intel/AMD. It installs the background service and terminal app.',
+      about: 'A package for Omarchy and Arch on Intel/AMD. It installs the native desktop app, background service and terminal app.',
     },
   },
   {
@@ -48,7 +48,7 @@ export const LINUX_CHOICES: readonly LinuxChoice[] = [
     pkg: {
       install: 'sudo apt install',
       about:
-        'A package for Debian 12 or later and Ubuntu 22.04 or later. It installs the background service and terminal app.',
+        'A package for Debian 12 or later and Ubuntu 22.04 or later. It installs the native desktop app, background service and terminal app.',
     },
   },
   {
@@ -56,7 +56,7 @@ export const LINUX_CHOICES: readonly LinuxChoice[] = [
     name: 'Fedora',
     pkg: {
       install: 'sudo dnf install',
-      about: 'A package for Fedora. It installs the background service and terminal app.',
+      about: 'A package for Fedora. It installs the native desktop app, background service and terminal app.',
     },
   },
   { id: 'other', name: 'Other' },
