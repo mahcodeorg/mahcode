@@ -70,8 +70,8 @@ export function DownloadPage() {
           name="Android"
           line={
             androidApk
-              ? 'Native app APK from the latest release, or build it from source.'
-              : 'No store version yet. Your agent can build it from source and install it over USB.'
+              ? 'No Play Store version yet. Download the APK from the latest release, or build it from source.'
+              : 'No Play Store version or prebuilt APK yet. Your agent can build it from source and install it over USB.'
           }
         >
           {androidApk && (

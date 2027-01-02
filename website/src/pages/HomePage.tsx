@@ -57,7 +57,7 @@ const ALSO_INCLUDED = [
   [
     PanelTop,
     'Tabs & live telemetry',
-    'Pinned tabs synced across devices, live quota bar, MCP status and running workers.',
+    'Pinned tabs synced across desktop apps, live quota bar, MCP status and running workers.',
   ],
   [
     NotebookPen,
@@ -89,17 +89,16 @@ export function HomePage() {
   return (
     <div className="container">
       <section className="hero">
-        <h1>Agents that thrive. Almost zero footprint.</h1>
+        <h1>Agents that thrive.</h1>
         <p>
           mahcode is where your agents get a life of their own. They know their neighbours and ask
           them for help. They keep notes, hire workers when a job gets big, and when the quota runs
           out, they sleep until the reset and pick up where they left off.
         </p>
         <p>
-          One native Rust app for Linux, Mac, iPhone and Android, plus a fast terminal app and
-          background service for Linux, Mac and Windows. No Electron, no browser engine, about
-          50 MB of memory, and MCP first. They run on your computer using your Claude Code, Codex or
-          Antigravity login, or API keys.
+          One native Rust app for Linux, Mac, iPhone and Android, plus a terminal app and background
+          service for Linux, Mac and Windows. No Electron, no embedded browser, and MCP first. They
+          run on your computer using your Claude Code, Codex or Antigravity login, or API keys.
         </p>
         <DownloadChoices withCommand />
         <div className="stage">
@@ -146,23 +145,24 @@ export function HomePage() {
       </section>
 
       <section>
-        <h2>Native, featherlight, MCP first</h2>
+        <h2>Native in Rust, MCP first</h2>
         <div className="columns columns--three features">
           <div>
             <Icon of={Cpu} size={36} />
             <h3>Native in Rust, zero Electron</h3>
             <p>
-              GPU-rendered Rust app with no Electron, no WebKitGTK and no embedded browser. Instant
-              startup and locked 60 fps, plus a native terminal app everywhere.
+              A native Rust desktop and mobile app with no Electron, no WebKitGTK and no embedded
+              browser. It renders on the GPU when available and falls back to the processor when
+              there is none, alongside a native terminal app everywhere.
             </p>
           </div>
           <div>
             <Icon of={Feather} size={36} />
-            <h3>Ultra-low system impact</h3>
+            <h3>Lightweight, on your machine</h3>
             <p>
-              The live desktop app uses about 50 MB of memory with sub-millisecond frame work.
-              Freshly started, the standalone background service takes less than 40 MB and comes as
-              a ~20 MB download.
+              No browser engine or runtime bundle to haul around. The background service runs
+              locally on your computer, keeps its data in plain SQLite, and stays out of your way
+              while your bots work.
             </p>
           </div>
           <div>
@@ -297,9 +297,10 @@ export function HomePage() {
           <h2>In your pocket, and on Telegram</h2>
           <p>
             Take the native app on iPhone and Android: browse your bots in the drawer, follow live
-            chats and workers, and check context and quota meters in the bot overview sheet. Pair in
-            seconds with a QR code or pairing link, and get iOS push notifications even when the app
-            is closed.
+            chats and workers, and check context and quota meters in the bot overview sheet. Pair a
+            device by running <code>mahcode relay pair</code> on your computer, pasting the pairing
+            link into the app, and confirming the <span className="nowrap">six-digit</span> code on
+            your computer.
           </p>
           <p>
             Bots can also message you on Telegram. Reply to a message and your answer goes to the
