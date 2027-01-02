@@ -105,7 +105,7 @@ Terminal=false
 Type=Application
 Icon=mahcode
 StartupNotify=true
-StartupWMClass=dev.mahcode.native
+StartupWMClass=mahcode-app
 EOF
             chmod 0755 "$DESKTOP_FILE"
             if command -v update-desktop-database >/dev/null 2>&1; then
