@@ -38,8 +38,19 @@ cat >"$old/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -fobjc-arc \
-    -framework UIKit -framework WebKit -framework Security "$fixture/seed.m" -o "$old/Old"
-codesign --force --sign - "$old"
+    -framework UIKit -framework CoreGraphics -framework WebKit -framework Security "$fixture/seed.m" -o "$old/Old"
+# Use the same invented access group across the simulator upgrade.
+entitlements="$work/fixture-entitlements.plist"
+cat > "$entitlements" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>application-identifier</key><string>CI00000001.dev.mahcode.app</string>
+<key>keychain-access-groups</key><array><string>CI00000001.dev.mahcode.app</string></array>
+</dict></plist>
+PLIST
+codesign --force --sign - --entitlements "$entitlements" "$old"
+codesign --force --sign - --entitlements "$entitlements" "$app"
 xcrun simctl install "$device" "$old"
 xcrun simctl launch "$device" dev.mahcode.app
 data="$(xcrun simctl get_app_container "$device" dev.mahcode.app data)"

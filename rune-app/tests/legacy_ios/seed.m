@@ -16,7 +16,11 @@
         (__bridge id)kSecValueData: [@"invented-simulator-token" dataUsingEncoding:NSUTF8StringEncoding],
         (__bridge id)kSecAttrAccessible: (__bridge id)kSecAttrAccessibleWhenUnlocked,
     };
-    if (SecItemAdd((__bridge CFDictionaryRef)token, NULL) != errSecSuccess) return NO;
+    OSStatus status = SecItemAdd((__bridge CFDictionaryRef)token, NULL);
+    if (status != errSecSuccess) {
+        NSLog(@"Simulator fixture keychain status: %d", (int)status);
+        return NO;
+    }
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     [config setURLSchemeHandler:self forURLScheme:@"capacitor"];
     self.web = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
@@ -44,7 +48,7 @@
     [webView evaluateJavaScript:script completionHandler:^(id value, NSError *error) {
         if (error) return;
         NSString *file = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/legacy-seeded"];
-        [@"ready" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        [@"ready" writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     }];
 }
 @end

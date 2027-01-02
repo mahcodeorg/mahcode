@@ -8,7 +8,7 @@ old="$work/Old.app/Contents"
 mkdir -p "$old/MacOS" "$work/state"
 cp "$app/Contents/Info.plist" "$old/Info.plist"
 plutil -replace CFBundleExecutable -string Old "$old/Info.plist"
-clang -fobjc-arc -Wno-deprecated-declarations -framework AppKit -framework WebKit -framework Security \
+clang -fobjc-arc -Wno-deprecated-declarations -framework AppKit -framework CoreGraphics -framework WebKit -framework Security \
     "$root/rune-app/tests/legacy_mac/seed.m" -o "$old/MacOS/Old"
 codesign --force --sign - "$work/Old.app"
 name="$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")"
