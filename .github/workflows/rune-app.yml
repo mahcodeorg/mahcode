@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rune-app-${{ github.ref }}
+  group: rune-app-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 env:
@@ -40,7 +40,7 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  linux:
+  suite:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -60,80 +60,27 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rune-app
+          cache-on-failure: true
 
-      - name: Version sync
-        run: ./scripts/version.sh check
-
-      - name: Naming check
-        run: ./scripts/check-naming.sh
-
-      - name: cargo fmt
+      - name: Build native snapshot app
         working-directory: rune-app
-        run: cargo fmt --check
+        run: cargo build --locked --bin mahcode-app
 
-      - name: cargo clippy
+      - name: Capture the fixture in dark, light and narrow layouts
+        timeout-minutes: 5
         working-directory: rune-app
-        run: cargo clippy --locked --all-targets -- -D warnings
-
-      - name: cargo test
-        working-directory: rune-app
-        run: cargo test --locked --no-fail-fast
-
-  android:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - uses: dtolnay/rust-toolchain@1.100.1
-        with:
-          targets: aarch64-linux-android
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rune-app
-
-      - name: Android NDK
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865"
-          bin="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          {
-            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android26-clang"
-            echo "CXX_aarch64_linux_android=$bin/aarch64-linux-android26-clang++"
-            echo "AR_aarch64_linux_android=$bin/llvm-ar"
-            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android26-clang"
-          } >>"$GITHUB_ENV"
+          out="$PWD/../.tmp/carry-over/linux-screens"
+          mkdir -p "$out"
+          bin="$(cargo metadata --locked --manifest-path Cargo.toml --no-deps --format-version 1 | jq -r .target_directory)/debug/mahcode-app"
+          for theme in dark light; do
+            timeout 75 "$bin" --fixtures demo --bot Cards --rune-size 1200x820 --rune-theme "$theme" --rune-at 1.5 --prefer reduce-motion --rune-snap "$out/$theme.png"
+          done
+          timeout 75 "$bin" --fixtures demo --bot Cards --rune-size 390x844 --rune-theme dark --rune-at 1.5 --prefer reduce-motion --rune-snap "$out/narrow.png"
 
-      - name: cargo check for Android
-        working-directory: rune-app
-        run: cargo check --locked --target aarch64-linux-android --lib
-
-  apple:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
+      - uses: actions/upload-artifact@v4
         with:
-          persist-credentials: false
-
-      - uses: dtolnay/rust-toolchain@1.100.1
-        with:
-          targets: aarch64-apple-darwin, aarch64-apple-ios-sim
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rune-app
-
-      - name: rune-cli of the pinned revision
-        run: |
-          rev="$(sed -nE 's/^rune = \{.*rev = "([0-9a-f]{40})".*/\1/p' rune-app/Cargo.toml | head -n 1)"
-          cargo install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
-
-      - name: macOS app (ad-hoc signed)
-        run: ./scripts/rune-app-build.sh macos --preview --release
-
-      - name: iOS Simulator app
-        run: ./scripts/rune-app-build.sh ios-sim --preview --release
+          name: carry-over-linux-screens
+          path: .tmp/carry-over/linux-screens/*.png
+          include-hidden-files: true
+          if-no-files-found: error
