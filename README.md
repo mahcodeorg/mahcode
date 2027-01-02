@@ -210,7 +210,7 @@ Deploying the relay (`helm/mahcode-relay`) and troubleshooting: [`docs/guides/re
 ### TUI & app
 
 - **TUI (`mahcode tui`):** Ratatui terminal UI with Syntect syntax highlighting, collapsible thinking and tool cards, view-only subagent drawers, context telemetry, and wrapped markdown tables.
-- **mahcode app ([`rune-app/`](rune-app/README.md)):** native client written in Rust with Rune, for macOS, iOS (TestFlight) and Android (built over USB via [`docs/agents/phone.md`](docs/agents/phone.md)). It connects to a daemon directly or over the relay. Linux builds from source.
+- **mahcode app ([`rune-app/`](rune-app/README.md)):** native client written in Rust with Rune, for macOS, Linux, iOS (TestFlight) and Android (built over USB via [`docs/agents/phone.md`](docs/agents/phone.md)). It connects to a daemon directly or over the relay.
 
 The daemon serves no web interface: `/` is a small static page and the API lives under `/api`. The last version with the web UI is tag `v1.12.0`.
 

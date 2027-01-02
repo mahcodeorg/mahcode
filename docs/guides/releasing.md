@@ -27,7 +27,7 @@ Either way:
 
 What happens, in order:
 
-1. Tests and builds on all systems. Each built program is started with an empty data folder and asked
+1. Tests and builds on all systems (the daemon; the app for macOS and Linux). Each built program is started with an empty data folder and asked
    for `--version` and `/api/health`; the Windows installer and the Linux packages
    are installed, upgraded and removed.
 2. The files are checked against the list in `scripts/release-assets.sh`, and `SHA256SUMS` is written.
@@ -39,8 +39,12 @@ What happens, in order:
 
 The website reads GitHub's latest release by itself; there is no website step here.
 
-**Optional files.** The DMG and the Linux packages do not block a release. When one fails or is
-skipped, the run shows a "Release file missing" warning and the release goes out without it. The
+**The Linux app** is required: `mahcode-gui-<version>-<target>.tar.gz` for x86_64 and arm64, built
+by `./scripts/rune-app-build.sh linux --final --release` in Debian 12. Installed 1.12.0 copies
+download exactly these names with `mahcode update`.
+
+**Optional files.** The DMG and the Linux packages do not block a release. When one fails or
+is skipped, the run shows a "Release file missing" warning and the release goes out without it. The
 website's Mac link points at the DMG, so add it by hand if the run made none.
 
 ## The notarized DMG

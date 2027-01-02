@@ -14,15 +14,14 @@ curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/ins
 
 No Rust toolchain or `sudo` needed. The script:
 
-1. downloads the daemon and (on macOS) the mahcode app and checks them against the release's `SHA256SUMS`;
-2. installs `~/.local/bin/mahcode`, and on macOS the app (`/Applications/mahcode.app`, or
-   `~/Applications` when that is not writable);
+1. downloads the daemon and the desktop app and checks them against the release's `SHA256SUMS`;
+2. installs `~/.local/bin/mahcode`, and the app (`~/.local/bin/mahcode-gui` with a menu entry on
+   Linux; `/Applications/mahcode.app`, or `~/Applications` when that is not writable, on macOS);
 3. sets up the background service (launchd / `systemd --user`) with `mahcode server`, waits until it
-   answers on `http://127.0.0.1:4040`, and on macOS opens the app.
+   answers on `http://127.0.0.1:4040`, and opens the app.
 
-The daemon has no web interface. On Linux use the terminal interface (`mahcode tui`), build the app
-from [`rune-app/`](../../rune-app/README.md), or connect to this machine from the app on another
-device over the [relay](relay.md).
+The daemon has no web interface. Use the app, the terminal interface (`mahcode tui`), or connect to
+this machine from the app on another device over the [relay](relay.md).
 
 | Variable | Effect |
 |---|---|
@@ -37,11 +36,15 @@ What you may see instead:
 
 - **No service** (container, WSL without systemd, root, no systemd user session): the binary is
   installed and the script prints the command that starts it (`mahcode serve`).
-- **No desktop session** (SSH, headless): run `loginctl enable-linger $USER` on Linux to keep the
-  service running after you log out.
+- **No desktop session** (SSH, headless): only the server is installed on Linux. Run
+  `loginctl enable-linger $USER` to keep it running after you log out. An app that the script
+  installed earlier is still updated.
+- **Libraries of the app missing** (Linux): only the server is installed, and the script prints the
+  command for your distribution. Install them and run the script again. See
+  [what the app needs](#what-the-linux-app-needs).
 - **Port in use**: nothing is started; the script says how to choose another port.
-- **macOS app and a custom port:** the app finds a server on port 4040 by itself. For another port,
-  add the printed address in the app as a server.
+- **A custom port:** the app finds a server on port 4040 by itself. For another port, add the
+  printed address in the app as a server.
 
 **Existing installations are not taken over.** If the service runs another binary (for example a
 `./deploy.sh` install), or another `mahcode` is installed and this script's copy is not, nothing is
@@ -52,7 +55,8 @@ running the old version until you restart it.
 
 ## Linux packages (.deb, .rpm, Arch)
 
-Releases after 1.8.0 also carry packages with the daemon/CLI and a systemd user unit. Download the file for your system from the
+Releases after 1.8.0 also carry packages with the daemon/CLI, the desktop app, its menu entry and a
+systemd user unit. Download the file for your system from the
 [latest release](https://github.com/mahcodeorg/mahcode/releases/latest) (a release lists only the
 packages that passed their install tests):
 
@@ -64,7 +68,30 @@ packages that passed their install tests):
 
 The daemon needs glibc 2.34 and the libstdc++ of GCC 11 or later. Debian 11 and Ubuntu 20.04 are too old.
 
-**Starting it.** Installing starts nothing: mahcode runs per user:
+**The app's libraries.** On Debian, Ubuntu and Fedora they are *recommended* dependencies: `apt` and
+`dnf` install them by default. On a server leave them out with
+`sudo apt install --no-install-recommends ./mahcode_*.deb` (which also skips `git`; install it
+yourself) or `sudo dnf install --setopt=install_weak_deps=False ./mahcode-*.rpm`. The Arch package
+requires them.
+
+### What the Linux app needs
+
+The app loads these when it starts:
+
+| For | Libraries |
+|---|---|
+| A Wayland session | `libwayland-client`, `libxkbcommon` |
+| An X11 session | `libxcb`, `libxkbcommon`, `libxkbcommon-x11`, `libX11` (input methods) |
+| Fonts of the system (emoji, other scripts) | `fontconfig` |
+| Drawing on the GPU | the Vulkan loader and a Vulkan driver (Mesa or NVIDIA) |
+
+Without a GPU driver (an old card, most virtual machines) the app draws on the processor. It works,
+but scrolling and animations can be slower. File dialogs need `xdg-desktop-portal`, and
+remembering the token of a remote server needs a keyring (GNOME Keyring, KWallet); desktop systems
+have both.
+
+**Starting it.** Installing starts nothing: mahcode runs per user. Opening **Mahcode** from the
+application menu starts your daemon and enables it for your next logins. Without the app:
 
 ```bash
 mahcode server start        # enables and starts the packaged user unit
@@ -82,18 +109,20 @@ on it; `mahcode server uninstall` disables it. Set `PORT`, `HOST` and so on in
 your home directory and there is still only one daemon:
 
 - `~/.config/systemd/user/mahcode.service` takes precedence over the packaged unit, so the old
-  binary keeps serving.
-- `~/.local/bin` or `~/.cargo/bin` usually comes before `/usr/bin` in `PATH`.
+  binary keeps serving, and the menu entry only starts that service.
+- `~/.local/share/applications/Mahcode.desktop` hides the package's menu entry, and `~/.local/bin`
+  or `~/.cargo/bin` usually comes before `/usr/bin` in `PATH`.
 
 To switch to the package, remove the old install (not your data) and start again:
 
 ```bash
 ~/.local/bin/mahcode server uninstall      # or ~/.cargo/bin/mahcode
-rm -f ~/.local/bin/mahcode
+rm -f ~/.local/bin/mahcode ~/.local/bin/mahcode-gui \
+      ~/.local/share/applications/Mahcode.desktop ~/.local/share/mahcode/app-install
 /usr/bin/mahcode server start
 ```
 
-(Source installs: also remove `~/.cargo/bin/mahcode` and your shortcut.)
+(Source installs: also remove `~/.cargo/bin/mahcode`, the app and your shortcut.)
 
 **Removing.** First `mahcode server uninstall`, then `sudo apt remove mahcode`,
 `sudo dnf remove mahcode` or `sudo pacman -R mahcode`. Your data in `~/.local/share/mahcode` and
@@ -385,7 +414,7 @@ mahcode server uninstall          # stops the service and removes its definition
 rm ~/.local/bin/mahcode           # source installs: ~/.cargo/bin/mahcode and your shortcut
 ```
 
-Releases up to 1.12.0 also installed a desktop app on Linux, which no longer works:
+The desktop app on Linux, as `install.sh` put it there:
 
 ```bash
 rm -f ~/.local/bin/mahcode-gui \
@@ -406,8 +435,8 @@ rm -f ~/.local/share/mahcode/app-install
 
 ```bash
 rm -rf ~/.local/share/mahcode ~/.config/mahcode
-# Linux app and web-tool caches
-rm -rf ~/.local/share/mahcode-gui ~/.cache/mahcode-gui ~/.cache/donsetch
+# Linux app state, what the app of releases up to 1.12.0 left, and web-tool caches
+rm -rf ~/.local/state/mahcode-app ~/.local/share/mahcode-gui ~/.cache/mahcode-gui ~/.cache/donsetch
 # macOS app storage
 rm -rf ~/Library/WebKit/dev.mahcode.app ~/Library/Caches/dev.mahcode.app
 rm -f ~/Library/Preferences/dev.mahcode.app.plist
