@@ -1,4 +1,4 @@
-import { Laptop, QrCode, Waypoints } from 'lucide-react';
+import { Laptop, Smartphone, Waypoints } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { CopyText } from '../components/CopyText';
 import { Icon } from '../components/Icon';
@@ -7,7 +7,10 @@ import { AGENT_PROMPTS, DOWNLOAD_LINKS, INSTALL_COMMAND } from '../content/downl
 import { useRelease } from '../lib/latestRelease';
 
 export function InstallPage() {
-  const linux = useRelease()?.linux;
+  const release = useRelease();
+  const linux = release?.linux;
+  const androidApk = release?.androidApk;
+  const macDmg = release?.macDmg;
   const hasPackages = Object.values(linux ?? {}).some((files) => files.length > 0);
   return (
     <div className="container">
@@ -23,15 +26,12 @@ export function InstallPage() {
         <Icon of={Laptop} size={36} />
         <h2>On your computer</h2>
         <p>
-          For Linux, and Macs with Apple Silicon. One command installs mahcode and its desktop app,
-          starts it in the background and opens the app. Later, <code>mahcode update</code> updates
-          both.
+          For Linux, and Macs with Apple Silicon. One command installs the native desktop app,
+          background service and terminal app, starts the service and opens the app. On a Linux
+          machine without a desktop, it installs only the background service and terminal app.
+          Later, <code>mahcode update</code> updates them.
         </p>
         <CopyText text={INSTALL_COMMAND} command />
-        <p>
-          On Linux the app needs WebKitGTK 4.1. Without it, or without a desktop, you use mahcode in
-          the browser.
-        </p>
         {hasPackages && (
           <p>
             There are Linux packages too: choose Linux on the <Link to="/download">Downloads page</Link>
@@ -58,13 +58,36 @@ export function InstallPage() {
       </section>
 
       <section id="phone" className="with-icon">
-        <Icon of={QrCode} size={36} />
+        <Icon of={Smartphone} size={36} />
         <h2>Your phone or another Mac</h2>
         <p>
-          Android: your agent builds the app and installs it over USB. iPhone: the app is
-          on TestFlight, by invitation for now. Mac: get the app from the{' '}
-          <a href={DOWNLOAD_LINKS.latestReleaseUrl}>latest release</a>. You pair a device with a QR code and a{' '}
-          <span className="nowrap">six-digit</span> code.
+          iPhone: the native app is on TestFlight, by invitation for now. Android: no Play Store
+          version yet;{' '}
+          {androidApk ? (
+            <>
+              download the APK from the <a href={androidApk}>latest release</a>, or have your agent
+              build it from source and install it over USB.
+            </>
+          ) : (
+            <>
+              no prebuilt APK yet, so have your agent build it from source and install it over USB.
+            </>
+          )}{' '}
+          Mac: use the <a href="#daemon">one-line command above</a> to install the service and app
+          together
+          {macDmg ? (
+            <>
+              , or download the standalone app DMG from the <a href={macDmg}>latest release</a>.
+            </>
+          ) : (
+            <>
+              ; a standalone app DMG is added to the{' '}
+              <a href={DOWNLOAD_LINKS.latestReleaseUrl}>latest release</a> separately.
+            </>
+          )}{' '}
+          To pair a phone or another Mac, run <code>mahcode relay pair</code> on your computer,
+          paste the pairing link into the app, and confirm the{' '}
+          <span className="nowrap">six-digit</span> code on your computer.
         </p>
         <p>Paste this into your coding agent:</p>
         <CopyText text={AGENT_PROMPTS.phone} />

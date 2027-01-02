@@ -1,6 +1,6 @@
-# Builds the Windows release files and tests scripts/install.ps1 and the setup
-# file with them. Called by windows-installer.yml (branches) and release.yml,
-# which publishes exactly the files tested here (artifacts win-zip, win-setup).
+# Builds the Windows release archive and tests scripts/install.ps1 with it.
+# Called by windows-installer.yml (branches) and release.yml, which publishes
+# exactly the file tested here (artifact win-zip).
 name: windows-package
 
 on:
@@ -26,10 +26,6 @@ jobs:
         with:
           bundle: ${{ inputs.source-bundle }}
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
@@ -54,40 +50,6 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ inputs.retention-days }}
           overwrite: true
-
-      - name: Build the setup file
-        shell: pwsh
-        run: ./scripts/build-windows-setup.ps1 -OutDir dist
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: win-setup
-          path: dist/*-setup.exe
-          if-no-files-found: error
-          retention-days: ${{ inputs.retention-days }}
-          overwrite: true
-
-      # For the downgrade checks: the same programs, calling themselves older.
-      - name: Build an older setup file
-        shell: pwsh
-        run: ./scripts/build-windows-setup.ps1 -OutDir dist-older -Version 0.0.1
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: win-setup-older
-          path: dist-older/*-setup.exe
-          if-no-files-found: error
-          retention-days: ${{ inputs.retention-days }}
-          overwrite: true
-
-      - name: Lint and test the launcher
-        shell: bash
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-        run: |
-          cargo clippy --locked --manifest-path windows/Cargo.toml --all-targets \
-            --target x86_64-pc-windows-msvc -- -D warnings
-          cargo test --locked --manifest-path windows/Cargo.toml --target x86_64-pc-windows-msvc
 
   install:
     needs: package
@@ -117,30 +79,3 @@ jobs:
 
       - name: Test install.ps1 and the installed program
         run: ./scripts/test-install-windows.ps1 -Zip (Get-Item dist/*.zip).FullName
-
-  setup:
-    needs: package
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/release-source
-        with:
-          bundle: ${{ inputs.source-bundle }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: win-*
-          path: dist
-          merge-multiple: true
-
-      - name: Test the setup file
-        shell: pwsh
-        run: >-
-          ./scripts/test-setup-windows.ps1
-          -Setup (Get-Item dist/*-setup.exe -Exclude 'mahcode-0.0.1-*').FullName
-          -OlderSetup (Get-Item dist/mahcode-0.0.1-*-setup.exe).FullName
-          -Zip (Get-Item dist/*.zip).FullName

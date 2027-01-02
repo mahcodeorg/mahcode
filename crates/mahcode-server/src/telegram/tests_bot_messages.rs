@@ -162,7 +162,7 @@ async fn someone_who_only_uses_the_app_is_answered_in_the_chat() {
 }
 
 async fn get(both: &Both, uri: String) -> String {
-    let router = crate::routes::build_unprotected_router(both.chat.state.clone(), false);
+    let router = crate::routes::build_unprotected_router(both.chat.state.clone());
     let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
     let response = router.oneshot(request).await.unwrap();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
@@ -180,7 +180,7 @@ async fn a_private_bot_sends_and_receives_but_the_app_sees_none_of_its_words() {
         .header("content-type", "application/json")
         .body(Body::from(json!({ "private": true, "confirm_name": "" }).to_string()))
         .unwrap();
-    let router = crate::routes::build_unprotected_router(both.chat.state.clone(), false);
+    let router = crate::routes::build_unprotected_router(both.chat.state.clone());
     assert!(router.oneshot(request).await.unwrap().status().is_success());
 
     // From the private bot, through its own tool call.

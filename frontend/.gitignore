@@ -1,5 +1,0 @@
-node_modules/
-dist/
-android/app/build/
-*.tsbuildinfo
-.env.local

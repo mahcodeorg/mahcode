@@ -32,7 +32,7 @@ use crate::telegram::tests::{handle_at, timing};
 const MARK: &str = "zebrasecret";
 
 fn router(state: &AppState) -> Router {
-    crate::routes::build_unprotected_router(state.clone(), false)
+    crate::routes::build_unprotected_router(state.clone())
 }
 
 async fn call(state: &AppState, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, String) {

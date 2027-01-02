@@ -78,8 +78,17 @@ for file in /usr/bin/mahcode-gui /usr/lib/mahcode/open-app /usr/lib/mahcode/pack
     /usr/share/icons/hicolor/256x256/apps/mahcode.png; do
     [[ -e "$file" ]] || die "missing $file"
 done
-as_user /usr/bin/mahcode-gui --version || die "the desktop app does not start (missing libraries?)"
-ok "desktop app and its files"
+said="$(as_user /usr/bin/mahcode-gui --version)" || die "the desktop app does not start"
+[[ "$said" == "mahcode $version" || "$new" == *"0.0.1"* ]] || die "the desktop app says: $said"
+! ldd /usr/bin/mahcode-gui | grep -F 'not found' || die "the desktop app misses libraries"
+# It loads the window and graphics libraries only when it starts, so ldd cannot
+# tell whether the declared packages bring them.
+libraries="$(ldconfig -p)"
+for name in libwayland-client.so.0 libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb.so.1 \
+    libX11.so.6 libfontconfig.so.1 libvulkan.so.1; do
+    grep -qF "$name " <<<"$libraries" || die "the package did not bring $name"
+done
+ok "desktop app, its files and libraries"
 
 before="$(sha256sum /usr/bin/mahcode)"
 if said="$(as_user /usr/bin/mahcode update --yes 2>&1)"; then
@@ -92,7 +101,9 @@ echo "$said"
 ok "mahcode update leaves the package alone"
 
 remove_package
-[[ ! -e /usr/bin/mahcode && ! -e /usr/bin/mahcode-gui && ! -e /usr/lib/mahcode ]] ||
+[[ ! -e /usr/bin/mahcode && ! -e /usr/bin/mahcode-gui && ! -e /usr/lib/mahcode &&
+    ! -e /usr/share/applications/Mahcode.desktop &&
+    ! -e /usr/share/icons/hicolor/256x256/apps/mahcode.png ]] ||
     die "files are left after removal"
 [[ -f "$home/state/data/mahcode.db" ]] || die "the user's data was removed"
 ok "removed; the user's data is kept"

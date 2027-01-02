@@ -6,6 +6,24 @@
 
 ---
 
+### The native app is packaged for Linux; the APK is an optional release file (2027-01-02, branch `mahcode/native-linux-app-and-apk-release`)
+
+- `rune-app-build.sh linux` makes `mahcode-gui-<v>-<target>.tar.gz`, the names 1.12.0 updates from. The archives are required release files again; the packages, `install.sh` and `mahcode update` carry the app. Without a GPU driver it draws on the processor.
+- `release-add-file.sh` adds the hand-signed APK (or the DMG) to a release and refuses unsigned, debug-signed, wrong-id and wrong-version APKs.
+- Gates (Linux x86_64): root check, clippy, test ok; `rune-app` fmt and clippy ok, tests 1 failure that is there without this work (`phone_insets::wide_bottom_and_side_insets_and_picker_width_in_landscape`); package tests ok on Debian 12, Ubuntu 22.04 and 24.04, Fedora, Arch. arm64 only cross-compiled; `release.yml` not run.
+
+### Website: 2.0.x native app cutover copy, mobile showcase, and downloads (2027-01-02)
+
+- **Homepage & metadata (`website/index.html`, `HomePage.tsx`, `site.css`):** Updated hero (`Agents that thrive. Almost zero footprint.`), upgraded Band 3 to 3-column `Native, featherlight, MCP first` (`Cpu`, `Feather`, `Plug`) with verified runtime figures (~50 MB live desktop app, locked 60 fps, sub-ms frame work, `< 40 MB` daemon, ~20 MB download), updated `workers.mp4` alt text, expanded Band 8 into a flat 3-screen mobile showcase (`phone-drawer.webp`, `phone.webp`, `phone-overview.webp`), and added `Tabs & live telemetry` while keeping `Open source` last in `Also included`.
+- **Downloads & install flow (`releaseDownloads.ts`, `downloadLinks.ts`, `DownloadChoices.tsx`, `LinuxChooser.tsx`, `WindowsSection.tsx`, `DownloadPage.tsx`, `InstallPage.tsx`):** Added `windowsZip` and optional `androidApk` parsing (`mahcode-<v>-x86_64-pc-windows-msvc.zip`, `mahcode-<v>-android-arm64.apk`) alongside `WINDOWS_INSTALL_COMMAND` (`install.ps1`). Removed all WebKitGTK 4.1 hints, setup `.exe` / SmartScreen copy, and `localhost:4040` browser UI fallbacks; aligned Linux packages/install to background service + `mahcode tui`, Windows to PowerShell/zip (`mahcode serve` + `mahcode tui`) plus WSL, iPhone to TestFlight by invitation, and Android to optional APK or build from source.
+- **Fixtures, gates & visual review:** Added `website/test/fixtures/2.0.0.json` and `2.0.0-with-apk.json` and expanded `releaseDownloads.test.ts`. Verified `cd website && npm test` (15/15 passed), `npm run build` (`tsc -b && vite build` ok), `./scripts/check-naming.sh` clean, zero em dashes (`\u2014`) in `website/index.html` and `website/src/`, and visual inspection of desktop (`1440px`) and mobile (`390px`) screenshots across `/`, `/download`, and `/install` with zero horizontal overflow.
+
+### The web UI is removed; mahcode is the Rune app (2027-01-01, branch `mahcode/remove-frontend`)
+
+- Removed: `frontend/`, the Swift (`macos/`), WebKitGTK (`linux/`) and WebView2 (`windows/`) shells, the bundle embedded in the daemon, `mahcode web`, `MAHCODE_WEB_UI`, and the scripts and workflow steps that only served them. `/` is a static page; the API stays under `/api`. Tag `v1.12.0` is the last version with the web UI and stays the specification.
+- `release.yml` builds the macOS app with `scripts/rune-app-build.sh` under the same asset names. There is no Linux or Windows desktop asset any more.
+- Checks on GitHub (run 53062324092): workspace clippy and tests on Linux and macOS, Windows build and tests, `rune-app` on Linux, `--final` macOS app, `docker build`, Linux package install tests. `release.yml` itself was not run.
+
 ### Native app built with Rune, experimental (2026-12-29)
 
 - **`rune-app/`** is a native desktop app for the daemon. It is its own Rust project: not in the workspace, the gates, CI or the releases. How to run and test it: `rune-app/README.md`. The web app is its specification.

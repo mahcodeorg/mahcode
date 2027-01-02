@@ -1,6 +1,8 @@
 # What the Rune app still lacks compared with the web app
 
 The web app (`frontend/src/`) is the specification for behaviour, words and sizes. Checked against the code on 2026-12-30.
+It was removed after tag `v1.12.0`: every `frontend/...` path here and in the code of `rune-app/` is read at that tag
+(`git show v1.12.0:frontend/src/...`).
 Tick an item in the same branch that delivers it. One branch per item, from current `main`.
 
 Owner: **Алёна's side builds everything below.** Mahcode Rune reviews, tests on Linux, merges and makes nchanged's builds.

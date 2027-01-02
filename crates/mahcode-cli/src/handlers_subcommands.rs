@@ -1,6 +1,6 @@
 //! Non-TUI CLI subcommand dispatchers and helpers.
 
-use super::{handle_serve, handle_tui, handle_web};
+use super::{handle_serve, handle_tui};
 use crate::cli::{AuthAction, Commands, McpAction};
 use crate::config::MahcodeConfig;
 use crate::daemon_mgr::open_browser;
@@ -83,7 +83,6 @@ pub async fn dispatch(command: Commands, config: &MahcodeConfig) -> Result<(), C
             continue_session,
         } => handle_run(prompt, continue_session, config).await,
         Commands::Serve { port, host, .. } => handle_serve(port, host, config).await,
-        Commands::Web { port, no_open } => handle_web(port, no_open, config).await,
         Commands::Tui {
             session,
             address,

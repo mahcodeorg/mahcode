@@ -1,8 +1,8 @@
 //! Cross-language Noise IK test vectors (design §4.6).
 //!
 //! The vectors are regenerated in memory and compared with the committed
-//! fixture `tests/fixtures/noise_ik_vectors.json`, which the TypeScript
-//! implementation (`frontend/src/relay/noise.test.ts`) reads directly.
+//! fixture `tests/fixtures/noise_ik_vectors.json`, which any other
+//! implementation of the protocol can read directly.
 //! Run with `MAHCODE_REGEN_VECTORS=1` to rewrite the fixture.
 //!
 //! Fixed key patterns (32 repeated bytes each):

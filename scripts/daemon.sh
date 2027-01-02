@@ -5,7 +5,7 @@ set -euo pipefail
 # Usage: ./scripts/daemon.sh [build|deploy|start|stop|restart|status|install|uninstall|logs] [alias_name] [bin_dir]
 #
 # Examples:
-#   ./scripts/daemon.sh build                # Build Web UI (npm) + binary & install (default command: mahcode, or BINARY_NAME from .env)
+#   ./scripts/daemon.sh build                # Build the binary & install (default command: mahcode, or BINARY_NAME from .env)
 #   ./scripts/daemon.sh build mc             # Customize CLI shortcut alias to 'mc'
 #   ./scripts/daemon.sh build mahc ~/.bin    # Customize alias name and target bin directory
 #   ./scripts/daemon.sh deploy mc            # Build, install, link 'mc', reinstall + restart the service
@@ -80,29 +80,6 @@ setup_alias() {
     fi
 }
 
-build_frontend() {
-    local frontend_dir="$PROJECT_ROOT/frontend"
-    if [[ ! -f "$frontend_dir/package.json" ]]; then
-        echo "==> Warning: $frontend_dir/package.json not found; skipping Web UI build."
-        return 0
-    fi
-    if ! command -v npm > /dev/null 2>&1; then
-        echo "==> Warning: npm is not installed; skipping Web UI build."
-        echo "    The daemon will serve a 'Web UI bundle is not built' page at its root."
-        return 0
-    fi
-    # Also when package-lock.json changed since the last install (a symlinked
-    # node_modules belongs to another checkout, so it is left alone).
-    local modules="$frontend_dir/node_modules"
-    if [[ ! -d "$modules" ]] ||
-        [[ ! -L "$modules" && "$frontend_dir/package-lock.json" -nt "$modules/.package-lock.json" ]]; then
-        echo "==> Installing Web UI dependencies (npm ci)..."
-        (cd "$frontend_dir" && npm ci)
-    fi
-    echo "==> Building Web UI bundle (frontend/dist)..."
-    (cd "$frontend_dir" && npm run build)
-}
-
 build() {
     local alias_name="${1:-${BINARY_NAME:-${ALIAS_NAME:-mahcode}}}"
     local bin_dir="${2:-${BIN_DIR:-}}"
@@ -114,7 +91,6 @@ build() {
         echo "==> Optional modules: $MAHCODE_FEATURES"
     fi
 
-    build_frontend
     echo "==> Building release binary..."
     cargo build --release -p mahcode-cli ${feature_args[@]+"${feature_args[@]}"} --manifest-path "$PROJECT_ROOT/Cargo.toml"
     # reload-all.sh sets this: it has no use for the debug binary.

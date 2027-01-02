@@ -22,6 +22,7 @@
 
 mod avatar3d;
 mod api_auth;
+pub mod landing;
 pub(crate) mod scoped_tokens;
 #[cfg(test)]
 #[path = "scoped_tokens_tests.rs"]
@@ -40,7 +41,6 @@ mod api_auth_tests;
 mod api_auth_relay_tests;
 #[cfg(test)]
 mod security_tests;
-pub mod assets;
 pub mod update_check;
 pub(crate) mod automated_messages;
 mod db_mailboxes;
@@ -422,7 +422,7 @@ pub use ws::{ClientCommand, ServerMessage, ws_handler};
 pub use ws_outbox::{OutboxClosed, WsOutbox};
 
 #[cfg(test)]
-mod assets_tests;
+mod landing_tests;
 #[cfg(test)]
 mod automation_test_support;
 #[cfg(all(test, unix, feature = "browser"))]

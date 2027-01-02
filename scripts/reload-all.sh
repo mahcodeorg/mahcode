@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Rebuild and reload every local mahcode piece in one go:
 #   1. daemon + `mc` CLI   — release build, install, restart the service (launchd / systemd)
-#   2. desktop app         — OS-aware: macOS app (darwin) or Linux Rune app (linux)
+#   2. desktop app         — the Rune app (macOS or Linux)
 #   3. Android app         — auto-detected when an adb device is connected (or forced with --phone; skip with --no-phone)
 #   4. Oracle cloud        — only with --cloud (daemon + relay)
 #
@@ -74,10 +74,14 @@ HOST_OS="$(uname -s)"
 if [[ $DO_APP == 1 ]]; then
     case "$HOST_OS" in
         Darwin)
-            step "macOS app: build, install, relaunch"
-            ./scripts/macos-app.sh --install
+            step "macOS app (Rune): build, install, relaunch"
+            # The stable identity of local.env keeps Keychain grants across rebuilds.
+            APPLE_SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:-${MAHCODE_CODESIGN_IDENTITY:-}}" \
+                ./scripts/rune-app-build.sh macos --final --release --out "$ROOT/target/rune-app"
             osascript -e 'tell application "mahcode" to quit' >/dev/null 2>&1 || true
             sleep 2
+            rm -rf /Applications/mahcode.app
+            ditto "$ROOT/target/rune-app/macos/mahcode.app" /Applications/mahcode.app
             open -a /Applications/mahcode.app
             ok "mahcode.app relaunched"
             ;;
@@ -101,14 +105,13 @@ Terminal=false
 Type=Application
 Icon=mahcode
 StartupNotify=true
-StartupWMClass=dev.mahcode.native
+StartupWMClass=mahcode-app
 EOF
             chmod 0755 "$DESKTOP_FILE"
             if command -v update-desktop-database >/dev/null 2>&1; then
                 update-desktop-database "$DATA_HOME/applications" >/dev/null 2>&1 || true
             fi
             pkill -x mahcode-app >/dev/null 2>&1 || true
-            pkill -x mahcode-gui >/dev/null 2>&1 || true
             sleep 0.5
             if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
                 nohup "$INSTALLED_BIN" >/dev/null 2>&1 &
@@ -124,39 +127,16 @@ EOF
     esac
 fi
 
-# adb: PATH first, then the SDK from ANDROID_HOME / ANDROID_SDK_ROOT,
-# frontend/android/local.properties (sdk.dir) or the usual install locations.
+# adb: PATH first, then the SDK from ANDROID_HOME / ANDROID_SDK_ROOT or the
+# usual install locations.
 find_adb() {
     if command -v adb >/dev/null 2>&1; then command -v adb; return 0; fi
-    local sdk_dir=""
-    if [[ -f frontend/android/local.properties ]]; then
-        sdk_dir="$(sed -n 's/^sdk\.dir=//p' frontend/android/local.properties | tail -1)"
-    fi
     local candidate
-    for candidate in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$sdk_dir" \
+    for candidate in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" \
         "$HOME/.local/share/android-sdk" "$HOME/Android/Sdk" "$HOME/Library/Android/sdk" \
         "/opt/homebrew/share/android-commandlinetools" "/opt/android-sdk"; do
         if [[ -n "$candidate" && -x "$candidate/platform-tools/adb" ]]; then
             echo "$candidate/platform-tools/adb"
-            return 0
-        fi
-    done
-    return 1
-}
-
-# JDK for Gradle: keep a working JAVA_HOME, else java on PATH, else the usual
-# install locations (local JDK, Android Studio's bundled JBR, Homebrew, /usr/lib/jvm).
-ensure_java_home() {
-    if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then return 0; fi
-    unset JAVA_HOME
-    if command -v java >/dev/null 2>&1; then return 0; fi
-    local candidate
-    for candidate in "$HOME/.local/share/jdk" "$HOME/.local/share/jdk"/*/ \
-        /opt/android-studio/jbr "$HOME/.local/share/JetBrains/Toolbox/apps/android-studio/jbr" \
-        "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
-        /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home /usr/lib/jvm/*/; do
-        if [[ -x "${candidate%/}/bin/java" ]]; then
-            export JAVA_HOME="${candidate%/}"
             return 0
         fi
     done
@@ -187,19 +167,9 @@ if [[ $DO_PHONE == 1 ]]; then
     if ! has_adb_device; then
         echo "    skipped: no adb device connected"
     else
-        if ! ensure_java_home; then
-            echo "error: no JDK found for the Android build; set JAVA_HOME" >&2
-            exit 1
-        fi
         ok "adb: $ADB"
-        ok "java: ${JAVA_HOME:-$(command -v java)}"
-        APK=frontend/android/app/build/outputs/apk/debug/app-debug.apk
-        rm -f "$APK"
-        (cd frontend && npm run build && npx cap sync android && cd android && ./gradlew assembleDebug)
-        if [[ ! -f "$APK" ]]; then
-            echo "error: Gradle finished but $APK was not produced" >&2
-            exit 1
-        fi
+        ./scripts/rune-app-build.sh android --final --release --out "$ROOT/target/rune-app"
+        APK="$ROOT/target/rune-app/android/mahcode-$(tr -d '[:space:]' <VERSION)-android-arm64.apk"
         "$ADB" shell am force-stop dev.mahcode.app >/dev/null 2>&1 || true
         "$ADB" install -r "$APK"
         "$ADB" shell monkey -p dev.mahcode.app -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true

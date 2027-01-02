@@ -16,6 +16,7 @@ The constants are in [`src/model/app_id.rs`](src/model/app_id.rs).
 From the repository root:
 
 ```sh
+./scripts/rune-app-build.sh linux   --release   # .tar.gz for this machine's architecture
 ./scripts/rune-app-build.sh macos   --release   # .app and .zip
 ./scripts/rune-app-build.sh ios-sim --release   # Simulator .app and its zip
 ./scripts/rune-app-build.sh ios     --release   # signed .ipa (needs a profile, see below)
@@ -27,6 +28,7 @@ From the repository root:
 
 | Platform | Preview file | Final file |
 | --- | --- | --- |
+| Linux x86_64 / arm64 | `mahcode-native-<v>-<target>.tar.gz` | `mahcode-gui-<v>-<target>.tar.gz` |
 | macOS arm64 | `mahcode-native-<v>-aarch64-apple-darwin.zip` (`…-arm64.dmg` when notarized) | `mahcode-app-<v>-aarch64-apple-darwin.zip` (`mahcode-<v>-arm64.dmg`) |
 | iOS Simulator | `mahcode-native-<v>-ios-sim.zip` | `mahcode-<v>-ios-sim.zip` |
 | iPhone | `mahcode-native-<v>-ios.ipa` | `mahcode-<v>-ios.ipa` |
@@ -39,13 +41,16 @@ Where things come from:
 - icons: drawn from `macos/AppIcon.svg` on every build. The Android **preview** APK has none: `native` in its id is a Java keyword, and resources would need an `R.java` in that package;
 - Rune: the revision in `Cargo.toml`.
 
-Linux and Windows are not in the script yet.
+The Linux archive holds one folder with the program, named `mahcode-gui`, and `mahcode.png`. `mahcode update`, `install.sh` and the Linux packages depend on these names; do not change them. Releases build it in Debian 12, so that it runs with glibc 2.34 or later.
+
+Windows is not in the script yet.
 
 ## Tools
 
 The script checks them first and names what is missing.
 
 - **All:** Rust `1.100.1`, Python 3, `rsvg-convert`, `magick` or `sips`.
+- **Linux:** a C compiler and binutils. Nothing else is linked: the app loads its window, font and graphics libraries when it starts (below).
 - **macOS and Android:** `rune-cli` of the pinned revision:
   `cargo install --locked --git https://github.com/anomalyco/rune --rev <rev from Cargo.toml> rune-cli`
 - **macOS:** Xcode command line tools.

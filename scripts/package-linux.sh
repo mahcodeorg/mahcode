@@ -6,6 +6,7 @@ set -euo pipefail
 # Usage:
 #   ./scripts/package-linux.sh build --input DIR [--out DIR] [--arch LIST]
 #   ./scripts/package-linux.sh aur   --input DIR [--out DIR]
+#   ./scripts/package-linux.sh check-glibc FILE...
 #
 #   --input DIR  holds mahcode-<version>-<target>.tar.gz and
 #                mahcode-gui-<version>-<target>.tar.gz (for `aur` also
@@ -17,6 +18,7 @@ set -euo pipefail
 # `build` writes a .deb and an .rpm per architecture and an Arch package for
 # x86_64, with nfpm ($NFPM, else on PATH, else a pinned download).
 # `aur` writes a ready AUR directory (PKGBUILD and the files it installs).
+# `check-glibc` fails when a program needs a newer glibc than the packages declare.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/packaging/linux"
@@ -30,12 +32,19 @@ GLIBC_MIN="2.34"
 # libstdc++ of GCC 11 (the speech engine is C++).
 GCC_MIN="11"
 
+# What the app loads when it starts, by distribution (rune-app/BUILDING.md). The program
+# itself links none of them, so nothing would find them out. Without a GPU driver the app
+# draws on the processor.
+APP_DEB='"libwayland-client0", "libxkbcommon0", "libxkbcommon-x11-0", "libxcb1", "libx11-6", "libfontconfig1", "libvulkan1", "mesa-vulkan-drivers | vulkan-icd"'
+APP_RPM='"libwayland-client", "libxkbcommon", "libxkbcommon-x11", "libxcb", "libX11", "fontconfig", "vulkan-loader", "mesa-vulkan-drivers"'
+APP_ARCH='"wayland", "libxkbcommon", "libxkbcommon-x11", "libxcb", "libx11", "fontconfig", "vulkan-icd-loader"'
+
 die() {
     echo "error: $*" >&2
     exit 1
 }
 
-usage() { sed -n '4,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '4,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 find_nfpm() {
     if [[ -n "${NFPM:-}" ]]; then
@@ -103,18 +112,18 @@ scripts:
   postinstall: $SRC/postinstall.sh
   postremove: $SRC/postremove.sh
 overrides:
-  # WebKitGTK is only recommended: apt and dnf install it by default, and a
-  # server leaves it out with --no-install-recommends / weak_deps=False.
+  # The app's libraries are only recommended: apt and dnf install them by default,
+  # and a server leaves them out with --no-install-recommends / weak_deps=False.
   deb:
     depends: ["libc6 (>= $GLIBC_MIN)", "libstdc++6 (>= $GCC_MIN)", "libgcc-s1"]
-    recommends: ["libwebkit2gtk-4.1-0", "libgtk-3-0", "git", "xdg-utils", "libnotify-bin"]
+    recommends: [$APP_DEB, "git", "xdg-utils", "libnotify-bin"]
   rpm:
     depends: ["glibc >= $GLIBC_MIN", "libstdc++ >= $GCC_MIN", "libgcc"]
-    recommends: ["webkit2gtk4.1", "gtk3", "git", "xdg-utils", "libnotify"]
+    recommends: [$APP_RPM, "git", "xdg-utils", "libnotify"]
   # pacman installs no optional dependencies by itself, so the app's libraries
   # are required here.
   archlinux:
-    depends: ["glibc>=$GLIBC_MIN", "gcc-libs", "gtk3", "webkit2gtk-4.1"]
+    depends: ["glibc>=$GLIBC_MIN", "gcc-libs", $APP_ARCH]
 archlinux:
   scripts:
     postupgrade: $SRC/postinstall.sh
@@ -191,6 +200,14 @@ main() {
     local command="${1:-}"
     case "$command" in
         build | aur) shift ;;
+        check-glibc)
+            shift
+            [[ $# -gt 0 ]] || die "check-glibc needs a file"
+            command -v readelf >/dev/null 2>&1 || die "check-glibc needs readelf (binutils)"
+            local file
+            for file in "$@"; do check_glibc "$file"; done
+            return 0
+            ;;
         -h | --help) usage; return 0 ;;
         *) usage >&2; return 2 ;;
     esac

@@ -27,43 +27,36 @@ Ask the user which device they are connecting:
   they have an invite.
 
 ### Option B: macOS App
-- **Nothing to build.** The macOS app (Apple Silicon, macOS 13+) is distributed via
-  **TestFlight**, like the iPhone app (currently invite-only; a public link is coming).
-  Tell the user to install **mahcode** from TestFlight on their Mac.
-- Building it locally (`./scripts/macos-app.sh --install`) is only for contributors.
-- If connecting directly to the local daemon (without relay), ensure
-  `MAHCODE_ALLOWED_ORIGINS` in `local.env` includes `mahcode-app://app` and run
-  `mahcode server install && mahcode server restart`.
+- **Nothing to build.** The macOS app (Apple Silicon) is on
+  [GitHub Releases](https://github.com/mahcodeorg/mahcode/releases/latest) as
+  `mahcode-<version>-arm64.dmg`; `scripts/install.sh` installs it too.
+- Building it locally (`./scripts/rune-app-build.sh macos --final --release`) is
+  only for contributors.
 
 ### Option C: Android (Self-Built Debug APK)
-There is no Play Store release yet; build and install the debug APK over USB
-from `frontend/` (the Capacitor Android project already exists in `frontend/android/`).
+There is no Play Store release yet; build the APK from [`rune-app/`](../../rune-app)
+and install it over USB.
 
 1. **Check prerequisites:**
    ```bash
-   uname -s
-   command -v node npm java adb sdkmanager
+   command -v cargo adb sdkmanager
    adb devices
    ```
-   Requires: Node.js 20+, JDK 21, Android SDK (`platform-tools`, `platforms;android-35`),
-   and an Android phone connected via USB with **Developer options → USB debugging**
-   enabled and the RSA prompt accepted.
+   Requires: Rust (the script picks its pinned toolchain), JDK 21, the Android SDK
+   with NDK, build tools and platform, the `rune` CLI of the revision pinned in
+   `rune-app/Cargo.toml`, and an Android phone connected via USB with **Developer
+   options → USB debugging** enabled and the RSA prompt accepted.
 
-2. **Ask the user** before installing missing Android tooling (e.g. on macOS with
-   Homebrew: `brew install --cask android-platform-tools android-commandlinetools`
-   and `brew install openjdk@21`, plus `sdkmanager --licenses && sdkmanager "platform-tools" "platforms;android-35"`).
+2. **Ask the user** before installing missing tooling. The build script stops and
+   lists every missing piece with the command that installs it.
 
-3. **Build and install the debug APK:**
+3. **Build and install:**
    ```bash
-   cd frontend
-   npm install
-   npm run cap:sync          # runs npm run build + npx cap sync
-   (cd android && ./gradlew assembleDebug)
+   ./scripts/rune-app-build.sh android --final --release --out "$PWD/target/rune-app"
    adb devices               # confirm device shows "device" (not "unauthorized")
-   adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+   adb install -r target/rune-app/android/mahcode-*-android-arm64.apk
    ```
-   (Source of truth: [`frontend/package.json`](../../frontend/package.json) and
-   [`frontend/README.md`](../../frontend/README.md#android-capacitor).)
+   Without `RUNE_ANDROID_KEYSTORE` the APK is signed with the debug key.
 
 ---
 
@@ -79,11 +72,8 @@ Instruct the user to do the following in **their own terminal**:
    mahcode relay pair
    ```
    It prints a QR code, a `mahcode://pair?...` link, and a 5-minute expiry.
-2. On the phone / app:
-   - **iOS / Android:** Open **Servers → Pair via relay → Scan QR code** (or
-     paste/tap the `mahcode://pair?...` link) and tap **Pair**.
-   - **macOS / Browser:** Open **Servers → Pair via relay**, paste the link,
-     and click **Pair**.
+2. In the app choose **Pair via relay**, paste the `mahcode://pair?...` link and
+   confirm. The app has no QR scanner.
 3. The app displays a **fingerprint** and a **6-digit code**. The terminal shows
    the device name, platform, and fingerprint.
 4. Tell the user to verify the fingerprints match, then type the **6-digit code**
@@ -110,7 +100,7 @@ last-seen timestamp.
 |---|---|
 | `mahcode relay pair` refuses to start | It was invoked by an agent or non-interactive shell. Ask the user to run it directly in their terminal. |
 | `adb devices` shows `unauthorized` | User must unlock the phone and accept the *"Allow USB debugging?"* prompt. |
-| `./gradlew assembleDebug` fails with Java version error | Ensure `JAVA_HOME` points to JDK 21 (e.g. on macOS Homebrew: `export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home`). |
+| The build script reports a missing JDK | Ensure `JAVA_HOME` points to JDK 21 (e.g. on macOS Homebrew: `export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home`). |
 | `sdkmanager` license error | Run `yes \| sdkmanager --licenses` and ensure `ANDROID_HOME` is set. |
 | App says *"Machine is offline"* | Local daemon is stopped or relay tunnel is down. Run `mahcode server status` and `mahcode relay status`. |
 

@@ -7,9 +7,12 @@ pkgdesc='Coding agent daemon, CLI and desktop app'
 arch=('x86_64')
 url='https://github.com/mahcodeorg/mahcode'
 license=('MIT OR Apache-2.0')
-depends=('glibc' 'gcc-libs' 'gtk3' 'webkit2gtk-4.1')
+depends=('glibc' 'gcc-libs'
+         # What the desktop app loads when it starts.
+         'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'libx11' 'fontconfig' 'vulkan-icd-loader')
 optdepends=('git: worktrees, diffs and history'
-            'libnotify: notice when the desktop app cannot open')
+            'vulkan-driver: GPU drawing in the desktop app'
+            'xdg-desktop-portal: file dialogs in the desktop app')
 provides=("mahcode=$pkgver")
 conflicts=('mahcode')
 options=('!strip' '!debug')

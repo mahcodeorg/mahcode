@@ -1,6 +1,6 @@
 //! Persistence for synced UI state (`app_preferences["ui_state"]`) and
 //! per-workspace tab/split layouts (`workspace_layouts`), matching
-//! `frontend/src/api/uiState.ts` (§4.7).
+//! `frontend/src/api/uiState.ts` (tag v1.12.0) (§4.7).
 
 use chrono::{SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, params};

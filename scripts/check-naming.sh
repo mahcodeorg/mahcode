@@ -40,13 +40,6 @@ allowed_file() {
         ./crates/mahcode-server/src/mcp_client/config_tests.rs|\
         ./crates/mahcode-agent/skills/agent-authoring/SKILL.md|\
         ./docs/mcp-interoperability.md|\
-        ./frontend/src/components/ui/OpenCodeIcon.tsx|\
-        ./frontend/src/components/session/overview/QuotaSection.tsx|\
-        ./frontend/src/components/session/TelemetryPanel.test.tsx|\
-        ./frontend/src/session/quotaModel.ts|\
-        ./frontend/src/session/quotaModel.test.ts|\
-        ./frontend/src/session/useQuota.ts|\
-        ./frontend/src/session/useQuota.test.ts|\
         ./scripts/check-naming.sh)
             return 0 ;;
     esac
@@ -63,7 +56,6 @@ hits=$(
         --exclude-dir=.git \
         --exclude-dir=.tmp \
         --exclude-dir=dist \
-        --exclude-dir=android \
         --exclude=STATE.md \
         2>/dev/null |
     while IFS= read -r line; do

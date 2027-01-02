@@ -411,11 +411,6 @@ pub async fn start_server(
     telegram.set_voice(speech.clone());
     telegram.attach(state.clone());
     telegram.start_if_enabled();
-    if crate::assets::web_ui_available() {
-        tracing::info!(url = %format!("http://{addr}/"), "serving embedded Web UI");
-    } else {
-        tracing::warn!("Web UI bundle not embedded; build frontend/ and rebuild to serve it");
-    }
     crate::claude_context_backfill::spawn_backfill(Arc::clone(&state.db));
     if !cfg!(test) {
         crate::combine_runner::recover_combine_jobs(state.clone());

@@ -1,8 +1,7 @@
 //! Subcommand handlers for the `mahcode` CLI.
 //!
 //! Each handler maps one [`crate::cli::Commands`] variant to an action:
-//! starting the Axum daemon (`serve`), launching the embedded Web UI (`web`),
-//! entering the terminal TUI (`tui`), running an agent turn (`run`), or
+//! starting the Axum daemon (`serve`), entering the terminal TUI (`tui`), running an agent turn (`run`), or
 //! inspecting configuration (`config`). [`dispatch`] routes a resolved
 //! [`Commands`] value to the corresponding handler.
 //!
@@ -29,7 +28,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::time;
 use crate::config::MahcodeConfig;
-use crate::daemon_mgr::{ensure_daemon_running, open_browser};
+use crate::daemon_mgr::ensure_daemon_running;
 use crate::error::CliError;
 
 #[path = "transcript_hydration.rs"]
@@ -72,7 +71,7 @@ mod model_discovery;
 mod quota;
 use model_discovery::{
     apply_session_model, apply_startup_model_catalog, dispatch_provider_refresh,
-    refresh_model_catalog, spawn_startup_model_refresh, validate_model_override,
+    spawn_startup_model_refresh, validate_model_override,
 };
 #[path = "session_catalog.rs"]
 mod session_catalog;
@@ -171,43 +170,6 @@ pub async fn handle_serve(
     )
     .await
     .map_err(|e| CliError::Server(e.to_string()))
-}
-
-// ---------------------------------------------------------------------------
-// `web` — launch the embedded Web UI
-// ---------------------------------------------------------------------------
-
-/// Ensure a daemon is reachable on `host:port`, print the active Web UI URL,
-/// and open it in the default browser unless `no_open` is set.
-///
-/// When the daemon is down it is auto-spawned detached (see
-/// [`ensure_daemon_running`]); CLI `port`/`host` overrides are honored by the
-/// spawned daemon.
-pub async fn handle_web(
-    port: Option<u16>,
-    no_open: bool,
-    config: &MahcodeConfig,
-) -> Result<(), CliError> {
-    let port = port.unwrap_or_else(|| config.server_port());
-    let host = config.server_host();
-    let url = format!("http://{host}:{port}/");
-
-    let mut runtime_config = config.clone();
-    runtime_config.server_port = Some(port);
-
-    ensure_daemon_running(&runtime_config, DAEMON_STARTUP_TIMEOUT)?;
-    let bg_url = format!("http://{host}:{port}");
-    tokio::spawn(async move {
-        refresh_model_catalog(&bg_url).await;
-    });
-
-    if !no_open {
-        open_browser(&url)
-            .map_err(|e| CliError::Daemon(format!("failed to open browser at {url}: {e}")))?;
-    }
-
-    println!("mahcode Web UI: {url}");
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------

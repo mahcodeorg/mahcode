@@ -32,7 +32,7 @@ fn body() -> Value {
 #[tokio::test]
 async fn crud_round_trip() {
     let h = harness();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
     let (status, created) = call(&router, Method::POST, "/api/automations", Some(body())).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     assert_eq!(created["schedule_description"], "Every 30 minutes, 09:00–16:30, Monday to Friday (Europe/Helsinki)");
@@ -74,7 +74,7 @@ async fn crud_round_trip() {
 #[tokio::test]
 async fn validation_errors_use_contract_codes() {
     let h = harness();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
     let mut bad_schedule = body();
     bad_schedule["schedule"] = json!({"type": "cron", "expr": "nope"});
     let (status, err) = call(&router, Method::POST, "/api/automations", Some(bad_schedule)).await;
@@ -93,7 +93,7 @@ async fn validation_errors_use_contract_codes() {
 #[tokio::test]
 async fn preview_has_no_side_effects() {
     let h = harness();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
     let (status, preview) = call(&router, Method::POST, "/api/automations/preview", Some(json!({"schedule": {"type": "interval", "every_seconds": 3600}}))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(preview["valid"], true);
@@ -108,7 +108,7 @@ async fn preview_has_no_side_effects() {
 #[tokio::test]
 async fn project_delete_cascades_automations() {
     let h = harness();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
     let (_, created) = call(&router, Method::POST, "/api/automations", Some(body())).await;
     let (status, _) = call(&router, Method::DELETE, &format!("/api/projects/{PROJECT}"), None).await;
     assert!(status.is_success(), "{status}");

@@ -445,7 +445,7 @@ impl WebScreenshotTool {
 tool_impl!(
     WebScreenshotTool,
     "web_screenshot",
-    "Capture a public web page for the web UI and return screenshot metadata. The image itself is available only through the local web API.",
+    "Capture a public web page and return screenshot metadata. The image itself is available only through the local web API.",
     json!({"type":"object","properties":{"url":{"type":"string"},"full_page":{"type":"boolean"}},"required":["url"],"additionalProperties":false}),
     run
 );

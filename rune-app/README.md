@@ -140,7 +140,9 @@ session a bot manages cannot change the model.
   `frontend/src/components/session/Transcript.tsx`.
 - `src/ui/gallery.rs`, `gallery/` — the `--gallery` page.
 
-Avatars are bundled from `frontend/src/assets/`.
+Avatars are bundled from `rune-app/assets/avatars/`.
+
+`frontend/...` paths in this folder name the removed web app; read them at tag `v1.12.0`.
 
 `Cargo.toml` names `rune-runtime` although the app does not use it: at the pinned revision
 `rune-host` does not compile on Linux without that crate's `test-helpers` feature.

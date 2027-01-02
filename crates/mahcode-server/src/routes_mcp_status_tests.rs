@@ -30,7 +30,7 @@ async fn default_read_returns_config_only_statuses_before_any_discovery() {
     let h = harness();
     let session = Session::new("main", PROJECT, None);
     h.state.db.insert_session(&session).unwrap();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
 
     let statuses = get_statuses(&router, &format!("/api/sessions/{}/mcp", session.id)).await;
 
@@ -43,7 +43,7 @@ async fn default_and_rate_limited_refresh_reads_serve_the_turn_cache() {
     let h = harness();
     let session = Session::new("main", PROJECT, None);
     h.state.db.insert_session(&session).unwrap();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
     let recorded = vec![McpServerStatus {
         name: "browser".into(),
         source: "claude global".into(),
@@ -65,7 +65,7 @@ async fn auto_read_serves_a_fresh_cache_without_discovering() {
     let h = harness();
     let session = Session::new("main", PROJECT, None);
     h.state.db.insert_session(&session).unwrap();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
     let recorded = vec![McpServerStatus {
         name: "browser".into(),
         source: "claude global".into(),
@@ -84,7 +84,7 @@ async fn subagent_sessions_show_no_built_in_server_without_a_configured_entry() 
     h.state.db.insert_session(&parent).unwrap();
     let child = Session::new("main", PROJECT, Some(parent.id));
     h.state.db.insert_session(&child).unwrap();
-    let router = build_unprotected_router(h.state.clone(), false);
+    let router = build_unprotected_router(h.state.clone());
     let response = router
         .oneshot(Request::builder().uri(format!("/api/sessions/{}/mcp", child.id)).body(Body::empty()).unwrap())
         .await

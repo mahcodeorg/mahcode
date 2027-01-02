@@ -48,8 +48,8 @@ Either way:
 
 What happens, in order:
 
-1. Tests and builds on all systems. Each built program is started with an empty data folder and asked
-   for `--version` and `/api/health`; the Windows installer and setup file, and the Linux packages,
+1. Tests and builds on all systems (the daemon; the app for macOS and Linux). Each built program is started with an empty data folder and asked
+   for `--version` and `/api/health`; the Windows installer and the Linux packages
    are installed, upgraded and removed.
 2. The files are checked against the list in `scripts/release-assets.sh`, and `SHA256SUMS` is written.
 3. A **draft** release gets every file, and its asset list is compared with the local one.
@@ -60,9 +60,14 @@ What happens, in order:
 
 The website reads GitHub's latest release by itself; there is no website step here.
 
-**Optional files.** The DMG and the Linux packages do not block a release. When one fails or is
-skipped, the run shows a "Release file missing" warning and the release goes out without it. The
-website's Mac link points at the DMG, so add it by hand if the run made none.
+**The Linux app** is required: `mahcode-gui-<version>-<target>.tar.gz` for x86_64 and arm64, built
+by `./scripts/rune-app-build.sh linux --final --release` in Debian 12. Installed 1.12.0 copies
+download exactly these names with `mahcode update`.
+
+**Optional files.** The DMG, the APK and the Linux packages do not block a release. When one fails or
+is skipped, the run shows a "Release file missing" warning and the release goes out without it. The
+website's Mac link points at the DMG, so add it by hand if the run made none. The APK is always added
+by hand.
 
 ## The notarized DMG
 
@@ -85,9 +90,30 @@ Without the secrets, build and add it from a Mac after the release:
 
 ```bash
 git checkout vX.Y.Z
-./scripts/macos-app.sh --notarize
-./scripts/release-add-dmg.sh target/macos/mahcode-X.Y.Z-arm64.dmg
+# APPLE_SIGN_IDENTITY and the APPLE_NOTARY_* variables: see the script's --help
+./scripts/rune-app-build.sh macos --final --release --out "$PWD/target/rune-app"
+./scripts/release-add-dmg.sh target/rune-app/macos/mahcode-X.Y.Z-arm64.dmg
 ```
+
+## The Android APK
+
+No job builds it: the permanent signing key is not on GitHub. After the release, on the computer
+that has the key:
+
+```bash
+git checkout vX.Y.Z
+# RUNE_ANDROID_KEYSTORE, RUNE_ANDROID_STORE_PASS, RUNE_ANDROID_KEY_ALIAS, RUNE_ANDROID_KEY_PASS:
+# see the script's --help. Without them the APK gets a debug key and is refused below.
+./scripts/rune-app-build.sh android --final --release --out "$PWD/target/rune-app"
+./scripts/release-add-file.sh target/rune-app/android/mahcode-X.Y.Z-android-arm64.apk
+```
+
+`release-add-file.sh` uploads the APK and adds its line to `SHA256SUMS`. Before that it refuses an
+APK that is unsigned, signed with a debug key, not `dev.mahcode.app`, or of another version than its
+name says. It needs `apksigner` and `aapt2` of the Android build tools (on `PATH` or under
+`ANDROID_HOME`) and a JDK for `apksigner`, and stops when they are missing.
+
+Always sign with the same key: Android refuses to update an app that is signed with another one.
 
 ## When a job fails
 
@@ -127,8 +153,8 @@ Only one publishing run works at a time; a second waits, and a third replaces th
 
 ## Still manual
 
-- TestFlight uploads: `./scripts/macos-mas.sh --upload` and the iOS archive
-  ([frontend/README.md](../../frontend/README.md)).
+- TestFlight uploads (`./scripts/rune-app-build.sh ios --final --release`, then upload the `.ipa`).
+- The Android APK ([above](#the-android-apk)).
 - The DMG while `apple-release` has no secrets.
 - The AUR recipe (`./scripts/package-linux.sh aur`), not published yet.
 - Windows files are not signed.

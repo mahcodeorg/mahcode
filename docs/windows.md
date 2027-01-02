@@ -5,10 +5,13 @@ For a chat (or person) that continues the Windows work on a Windows PC. State: 2
 instructions and limits are in [`guides/installation.md`](guides/installation.md#windows); the full
 history is in [`STATE.md`](STATE.md) (search for "Windows").
 
+**2027-01-01:** the web UI, the WebView2 window (`windows/`) and the setup file were removed (tag
+`v1.12.0` is the last version with them). On Windows mahcode is now the server and the terminal
+interface; the Rune app has no Windows build yet. "Findings" below records the earlier state.
+
 ## Goal
 
-mahcode runs natively on Windows 10/11 x64, without WSL: `mahcode serve`, the page in a browser
-window, and Claude Code, Codex and Antigravity as AI tools. It ships in the next release (1.9.0).
+mahcode runs natively on Windows 10/11 x64, without WSL: `mahcode serve`, the terminal interface, and Claude Code, Codex and Antigravity as AI tools. It ships in the next release (1.9.0).
 Linux and macOS behaviour must not change because of Windows work.
 
 ## Where it stands
@@ -18,21 +21,17 @@ Linux and macOS behaviour must not change because of Windows work.
 - Build, tests, paths (`C:\`, `\\server\share`), CRLF checkouts.
 - Processes: every command, terminal and AI tool runs in a job object, so stopping it stops
   everything it started.
-- Setup file with **mahcode** and **Stop mahcode** in the Start menu, plus `install.ps1`.
-- First test on a Windows 11 virtual machine, and fixes for what it found: adding projects from the
-  page, npm-installed Claude Code, finding newly installed tools without a restart, sign-in messages,
+- `install.ps1` and the release zip.
+- First test on a Windows 11 virtual machine, and fixes for what it found: adding projects, npm-installed Claude Code, finding newly installed tools without a restart, sign-in messages,
   deleting a worktree that is in use, terminals opening in the worktree.
 
-- One-click **Connect** (install and sign in) for Claude Code, Codex and Antigravity, and a native
-  WebView2 window with mahcode's own title bar (Edge or the default browser as the fallback).
-- Setup, the uninstaller and **Stop mahcode** close that window (`mahcode-launcher.exe
-  --close-window <folder>`) and wait for its process, which otherwise keeps the launcher's file open.
+- One-click **Connect** (install and sign in) for Claude Code, Codex and Antigravity.
 
 **Next:** a release.
 
 **Not verified yet, and best done on a real PC:**
 
-1. Install with the setup file as a normal user, then add a project from the page.
+1. Install with `install.ps1` as a normal user, then add a project from the terminal interface.
 2. Real replies from Claude Code, Codex and Antigravity: a normal chat, file edits, Stop, a second
    message, a chat in a worktree.
 3. Claude Code installed with npm as well as with Anthropic's installer.
@@ -41,10 +40,10 @@ Linux and macOS behaviour must not change because of Windows work.
 
 **Known limits of this version:** locked personal bots are refused (never run unlocked); no
 autostart, tray icon or `mahcode update`; the files are not signed, so SmartScreen warns; programs an
-AI tool starts are closed when its turn ends; the Start menu entries always use port 4040.
+AI tool starts are closed when its turn ends.
 
-Not tried on a real PC yet: the sign-in link and code box that Connect shows, its pasted-code entry
-under Windows' pseudo console, and the launcher finding its own window by a mark.
+Not tried on a real PC yet: the sign-in link and code box that Connect shows, and its pasted-code
+entry under Windows' pseudo console.
 
 ## Good to know
 
@@ -52,27 +51,24 @@ under Windows' pseudo console, and the launcher finding its own window by a mark
   own sign-in: `claude auth login`. If `claude` is not recognised:
   `& "$env:USERPROFILE\.local\bin\claude.exe" auth login` in PowerShell.
 - Settings: `%APPDATA%\mahcode`. Chats and data: `%LOCALAPPDATA%\mahcode`, logs in its `logs`
-  folder (`server.log`, `launcher.log`).
+  folder (`server.log`).
 
 ## Get a test build
 
 Every run of the [windows-installer workflow](https://github.com/mahcodeorg/mahcode/actions/workflows/windows-installer.yml)
-has a `windows-setup` artifact (GitHub sign-in needed). Pick the newest green run on `main`.
+has the Windows zip as an artifact (GitHub sign-in needed). Pick the newest green run on `main`.
 
 ## Build it yourself
 
-Needs Git, Node.js 22, [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` is fetched by
+Needs Git, [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` is fetched by
 itself), and Visual Studio Build Tools with "Desktop development with C++" (includes CMake). In
 PowerShell:
 
 ```powershell
-npm.cmd --prefix frontend ci
-npm.cmd --prefix frontend run build
 cargo build --release --bin mahcode
 ```
 
-`scripts/package-windows.ps1` followed by `scripts/build-windows-setup.ps1` makes the same files as a
-release.
+`scripts/package-windows.ps1` makes the same zip as a release.
 
 **Try a build next to the installed mahcode,** with its own port, settings and data. Do not use port
 4040: if this chat runs in mahcode, that is its own server, and stopping it ends the chat.
@@ -93,9 +89,7 @@ $env:XDG_CONFIG_HOME = "$PWD\.tmp\config"
 | Starting AI tools, npm `.cmd` files | `crates/mahcode-server/src/cli_command.rs` |
 | Current `PATH` from the registry | `crates/mahcode-server/src/windows_path.rs` |
 | Deleting worktrees | `crates/mahcode-server/src/workspace_remove.rs` |
-| Windows paths in the page | `frontend/src/lib/paths.ts` |
 | Connect (install and sign in) | `crates/mahcode-server/src/engine_connect.rs`, `engine_connect/` |
-| Start menu launcher, its window and setup file | `windows/` |
 | Build and test scripts | `scripts/*.ps1` |
 | Windows CI | `.github/workflows/windows.yml`, `windows-installer.yml` |
 
@@ -106,8 +100,7 @@ $env:XDG_CONFIG_HOME = "$PWD\.tmp\config"
 2. Work on that branch, not on `main`: another machine works on this repository at the same time.
 3. Put OS differences behind a small function with one version per system, not `cfg` blocks spread
    over the callers.
-4. Before a merge: `cargo clippy --workspace -- -D warnings`, the tests of the crates you changed,
-   the frontend checks if you touched it, and a green `windows` run. Linux checks run on the pull
+4. Before a merge: `cargo clippy --workspace -- -D warnings`, the tests of the crates you changed, and a green `windows` run. Linux checks run on the pull
    request or on the Linux machine.
 5. Write down what you tried and what happened under "Findings" below, on your branch, and push it.
    That is how the other machine sees it. This repository is public: no names, account details, keys

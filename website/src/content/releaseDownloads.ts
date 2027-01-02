@@ -15,6 +15,8 @@ export interface ReleaseDownloads {
   /** null: this release doesn't have the file. */
   macDmg: string | null;
   windowsSetup: string | null;
+  windowsZip: string | null;
+  androidApk: string | null;
 }
 
 const ASSET_PREFIX = `${DOWNLOAD_LINKS.releasesUrl}/download/`;
@@ -65,5 +67,7 @@ export function readRelease(answer: unknown): ReleaseDownloads | null {
     },
     macDmg: find(`mahcode-${version}-arm64.dmg`),
     windowsSetup: find(`mahcode-${version}-x86_64-pc-windows-msvc-setup.exe`),
+    windowsZip: find(`mahcode-${version}-x86_64-pc-windows-msvc.zip`),
+    androidApk: find(`mahcode-${version}-android-arm64.apk`),
   };
 }

@@ -138,8 +138,18 @@ fn spec<S: 'static>(title: &'static str, view: fn(&S, &mut Cx<S>) -> El) -> AppS
     spec
 }
 
+/// What `--version` prints. `mahcode update` runs it before it replaces an installed app.
+pub fn version_line() -> String {
+    format!("{} {}", app_id::display_name(), env!("CARGO_PKG_VERSION"))
+}
+
 /// Starts the Rune UI application.
 pub fn run() {
+    // Before anything else: no window, display, state or keychain.
+    if std::env::args_os().skip(1).any(|a| a == "--version") {
+        println!("{}", version_line());
+        return;
+    }
     // Scrolled content moves by whole pixels, as in a browser: between two pixels, thin card borders
     // flicker on an ordinary screen. Macs have fine enough screens to glide.
     if cfg!(not(target_os = "macos")) && std::env::var_os("RUNE_SCROLL_PIXEL_SNAP").is_none() {

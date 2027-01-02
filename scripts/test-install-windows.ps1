@@ -203,10 +203,7 @@ try {
         }
         Assert ($null -ne $health) "serve answers /api/health: $($health | ConvertTo-Json -Compress)"
         $page = (Invoke-WebRequest 'http://127.0.0.1:4567/' -UseBasicParsing).Content
-        $script = [regex]::Match($page, 'src="(?:\./|/)?(assets/[^"]+\.js)"').Groups[1].Value
-        Assert ($script -ne '') 'the web page is the built frontend'
-        $asset = Invoke-WebRequest "http://127.0.0.1:4567/$script" -UseBasicParsing
-        Assert ($asset.RawContentLength -gt 1000) "its script is served: $script"
+        Assert ($page -match 'get the mahcode app' -and $page -notmatch '<script') 'the page on / is the static one'
 
         Assert ((Install 'good' $dir '') -match 'mahcode is running') 'an upgrade while running is refused'
         Assert (-not $mahcode.HasExited) 'the running mahcode was not stopped'

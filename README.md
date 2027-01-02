@@ -25,7 +25,7 @@
 - **Telegram:** Put one `@BotFather` bot in front of your Project Bots over long-polling (no public address needed) with single-use linking codes. Bots send you messages with the `send_telegram` tool and your replies route back to the bot that sent them. Manage it from **Settings → Integrations → Telegram**.
 - **MCP first:** `mahcode` is a full inbound MCP server (`mahcode mcp serve` over stdio, `POST http://127.0.0.1:4040/api/mcp` over HTTP/NDJSON, or remotely over the encrypted relay). It also discovers outbound MCP servers from project and user configs gated by `mahcode mcp trust`.
 - **Self-hosted E2E relay:** Reach your daemons from anywhere over **Noise IK** end-to-end encryption without opening ports or running a VPN.
-- **Every surface:** Ratatui TUI, embedded React + Tailwind Web UI, native macOS thin app, Linux WebKitGTK thin client, and iOS/Android apps.
+- **Every surface:** Ratatui TUI and the native mahcode app, written in Rust with [Rune](https://github.com/anomalyco/rune), for macOS, iOS and Android (Linux from source).
 - **Automations:** Schedule prompts on cron, interval, or one-shot timers — either spawning a fresh session or pinging a live Project Bot via `target_bot_id`.
 - **Optional browser control:** Drive your real Chrome/Chromium (tabs, sign-ins, clicks, screenshots) behind an opt-in build feature (`MAHCODE_FEATURES=browser`).
 
@@ -33,14 +33,14 @@
 
 ## Meet the bots
 
-mahcode ships with **46 animated bot avatar strips** (`avatar:200`–`avatar:245`) in [`frontend/src/assets/bot-animated/`](frontend/src/assets/bot-animated/). Each WebP strip holds six expressions (`idle`, `blink`, `thinking`, `happy`, `question`, `sleepy`) on `#12141A`. Create more with the [Avatar Artist guide](docs/guides/avatar-artist.md).
+mahcode ships with **46 animated bot avatar strips** (`avatar:200`–`avatar:245`) in [`rune-app/assets/avatars/bot-animated/`](rune-app/assets/avatars/bot-animated/). Each WebP strip holds six expressions (`idle`, `blink`, `thinking`, `happy`, `question`, `sleepy`) on `#12141A`. Create more with the [Avatar Artist guide](docs/guides/avatar-artist.md).
 
 | | | |
 | :---: | :---: | :---: |
-| <img src="frontend/src/assets/bot-animated/lavender-antenna.webp" width="240" alt="Lavender Antenna bot avatar"><br>Lavender Antenna | <img src="frontend/src/assets/bot-animated/mint-cube.webp" width="240" alt="Mint Cube bot avatar"><br>Mint Cube | <img src="frontend/src/assets/bot-animated/coral-cat.webp" width="240" alt="Coral Cat bot avatar"><br>Coral Cat |
-| <img src="frontend/src/assets/bot-animated/sky-sphere.webp" width="240" alt="Sky Sphere bot avatar"><br>Sky Sphere | <img src="frontend/src/assets/bot-animated/amber-industrial.webp" width="240" alt="Amber Industrial bot avatar"><br>Amber Industrial | <img src="frontend/src/assets/bot-animated/arctic-fox.webp" width="240" alt="Arctic Fox bot avatar"><br>Arctic Fox |
-| <img src="frontend/src/assets/bot-animated/red-panda.webp" width="240" alt="Red Panda bot avatar"><br>Red Panda | <img src="frontend/src/assets/bot-animated/shiba.webp" width="240" alt="Shiba bot avatar"><br>Shiba | <img src="frontend/src/assets/bot-animated/otter.webp" width="240" alt="Otter bot avatar"><br>Otter |
-| <img src="frontend/src/assets/bot-animated/tabby-kitten.webp" width="240" alt="Tabby Kitten bot avatar"><br>Tabby Kitten | <img src="frontend/src/assets/bot-animated/baby-dragon.webp" width="240" alt="Baby Dragon bot avatar"><br>Baby Dragon | <img src="frontend/src/assets/bot-animated/white-wolf.webp" width="240" alt="White Wolf bot avatar"><br>White Wolf |
+| <img src="rune-app/assets/avatars/bot-animated/lavender-antenna.webp" width="240" alt="Lavender Antenna bot avatar"><br>Lavender Antenna | <img src="rune-app/assets/avatars/bot-animated/mint-cube.webp" width="240" alt="Mint Cube bot avatar"><br>Mint Cube | <img src="rune-app/assets/avatars/bot-animated/coral-cat.webp" width="240" alt="Coral Cat bot avatar"><br>Coral Cat |
+| <img src="rune-app/assets/avatars/bot-animated/sky-sphere.webp" width="240" alt="Sky Sphere bot avatar"><br>Sky Sphere | <img src="rune-app/assets/avatars/bot-animated/amber-industrial.webp" width="240" alt="Amber Industrial bot avatar"><br>Amber Industrial | <img src="rune-app/assets/avatars/bot-animated/arctic-fox.webp" width="240" alt="Arctic Fox bot avatar"><br>Arctic Fox |
+| <img src="rune-app/assets/avatars/bot-animated/red-panda.webp" width="240" alt="Red Panda bot avatar"><br>Red Panda | <img src="rune-app/assets/avatars/bot-animated/shiba.webp" width="240" alt="Shiba bot avatar"><br>Shiba | <img src="rune-app/assets/avatars/bot-animated/otter.webp" width="240" alt="Otter bot avatar"><br>Otter |
+| <img src="rune-app/assets/avatars/bot-animated/tabby-kitten.webp" width="240" alt="Tabby Kitten bot avatar"><br>Tabby Kitten | <img src="rune-app/assets/avatars/bot-animated/baby-dragon.webp" width="240" alt="Baby Dragon bot avatar"><br>Baby Dragon | <img src="rune-app/assets/avatars/bot-animated/white-wolf.webp" width="240" alt="White Wolf bot avatar"><br>White Wolf |
 
 ---
 
@@ -60,7 +60,7 @@ The [`docs/agents/`](docs/agents/README.md) runbooks cover [installing mahcode](
 curl -fsSL https://raw.githubusercontent.com/mahcodeorg/mahcode/main/scripts/install.sh | sh
 ```
 
-Installs the latest release (macOS `arm64`, Linux `x86_64`/`arm64`) with its desktop app, starts it in the background and opens it on your computer. No `sudo`. Later: `mahcode update`. An existing source install is left untouched. Options and [uninstalling](docs/guides/installation.md#uninstall) are in the [install guide](docs/guides/installation.md); tarballs are on [GitHub Releases](https://github.com/mahcodeorg/mahcode/releases).
+Installs the latest release (macOS `arm64`, Linux `x86_64`/`arm64`) starts it in the background and, on macOS, installs and opens the mahcode app. No `sudo`. Later: `mahcode update`. An existing source install is left untouched. Options and [uninstalling](docs/guides/installation.md#uninstall) are in the [install guide](docs/guides/installation.md); tarballs are on [GitHub Releases](https://github.com/mahcodeorg/mahcode/releases).
 
 ### 3. Docker
 
@@ -77,7 +77,7 @@ Non-loopback binds refuse to start without `MAHCODE_API_TOKEN` or `MAHCODE_API_T
 
 ### 4. From source
 
-Prerequisites: **Rust 1.85+** (2024 edition), **Node.js 20+** with `npm` (optional, builds the embedded Web UI), **macOS or Linux**.
+Prerequisites: **Rust 1.85+** (2024 edition), **macOS or Linux**.
 
 ```bash
 git clone https://github.com/mahcodeorg/mahcode.git
@@ -118,7 +118,7 @@ Full design and limits: [`docs/plans/personal-bots.md`](docs/plans/personal-bots
 
 ### Telegram
 
-Connect a single `@BotFather` bot from **Settings → Integrations → Telegram** (`frontend/src/components/settings/sections/TelegramSection.tsx`). The daemon long-polls `getUpdates` directly, so no public address or webhook is needed. Account linking uses a single-use, 10-minute code in private chats (single-owner), with live status, enable/disable toggle, unlink, and test message controls.
+Connect a single `@BotFather` bot from **Settings → Integrations → Telegram**. The daemon long-polls `getUpdates` directly, so no public address or webhook is needed. Account linking uses a single-use, 10-minute code in private chats (single-owner), with live status, enable/disable toggle, unlink, and test message controls.
 
 Bots send you messages and project files on Telegram with the `send_telegram` tool — the daemon prefixes each message with the bot's emoji and bold name and routes your replies back to the bot that sent it. You can send photos and files, answer a bot's questions, allow or deny its permission requests once, and `/stop` its running turn. Voice messages are transcribed on your own computer once you set up **Settings → Speech recognition**. Groups and several users are not supported. [Personal bots](#personal-bots) use their own second Telegram bot.
 
@@ -187,7 +187,7 @@ Subagents run in **foreground** (returns final output) or **background** (pushes
 
 ### Automations
 
-Schedule prompts on **cron**, **interval**, or **one-shot** timers — either spawning a fresh session (with optional `session_ttl_seconds` cleanup) or delivering a ping into a live Project Bot with `target_bot_id`. Manage them from the Web UI, MCP, or `/api/automations`. Guide: [`docs/guides/automations.md`](docs/guides/automations.md).
+Schedule prompts on **cron**, **interval**, or **one-shot** timers — either spawning a fresh session (with optional `session_ttl_seconds` cleanup) or delivering a ping into a live Project Bot with `target_bot_id`. Manage them from the app, MCP, or `/api/automations`. Guide: [`docs/guides/automations.md`](docs/guides/automations.md).
 
 ### Browser control (optional)
 
@@ -207,13 +207,12 @@ mahcode relay revoke <id>
 
 Deploying the relay (`helm/mahcode-relay`) and troubleshooting: [`docs/guides/relay.md`](docs/guides/relay.md).
 
-### TUI, Web UI & thin clients
+### TUI & app
 
 - **TUI (`mahcode tui`):** Ratatui terminal UI with Syntect syntax highlighting, collapsible thinking and tool cards, view-only subagent drawers, context telemetry, and wrapped markdown tables.
-- **Web UI (`mahcode web`):** Embedded React + TypeScript + Tailwind SPA served by the daemon at `http://127.0.0.1:4040/`. Cross-origin clients (Vite dev, Capacitor/Android, macOS app) use `MAHCODE_ALLOWED_ORIGINS` (see [`docs/session-api.md`](docs/session-api.md#cross-origin-clients-web-capacitorandroid-vite-dev)).
-- **macOS thin app:** Native Swift + WKWebView client (TestFlight; local build via `./scripts/macos-app.sh --install`, see [`macos/README.md`](macos/README.md)).
-- **Linux thin client:** Native Rust + WebKitGTK client (`./scripts/linux-app.sh --install`, see [`linux/README.md`](linux/README.md)).
-- **iOS & Android:** Share the mobile UI over the relay (iOS via TestFlight; Android built over USB via [`docs/agents/phone.md`](docs/agents/phone.md)).
+- **mahcode app ([`rune-app/`](rune-app/README.md)):** native client written in Rust with Rune, for macOS, Linux, iOS (TestFlight) and Android (built over USB via [`docs/agents/phone.md`](docs/agents/phone.md)). It connects to a daemon directly or over the relay.
+
+The daemon serves no web interface: `/` is a small static page and the API lives under `/api`. The last version with the web UI is tag `v1.12.0`.
 
 <details>
 <summary><strong>TUI keybindings &amp; slash commands</strong></summary>
@@ -244,7 +243,6 @@ The daemon runs as a launchd LaunchAgent on macOS (`dev.mahcode.daemon`) or a sy
 mahcode run "add tests for this module"
 mahcode run --continue-session <session-id> "now run clippy"
 mahcode tui [--session <id>] [--no-navigation]
-mahcode web [--no-open]
 mahcode serve --port 4040
 mahcode server start|status|restart|stop|logs|install|uninstall
 mahcode update [--check|--yes]
@@ -278,8 +276,7 @@ Bring your own API keys, OpenAI-compatible gateways, or ChatGPT subscription log
 flowchart TB
   subgraph Clients
     TUI["mahcode-tui (Ratatui)"]
-    WEB["Web UI (React + Tailwind)"]
-    APPS["macOS / Linux / iOS / Android"]
+    APPS["mahcode app: macOS / Linux / iOS / Android"]
     EXT["MCP / REST / Telegram"]
   end
 
@@ -295,7 +292,6 @@ flowchart TB
   CORE["mahcode-core (Session/Msg · Event Bus · AsyncTool · Hooks)"]
 
   TUI --> SRV
-  WEB --> SRV
   EXT --> SRV
   APPS -.->|"local or"| RELAY
   RELAY --> SRV
@@ -316,7 +312,7 @@ flowchart TB
 | `mahcode-tools` | Standard tools (`read`, `write`, `edit`, `patch`, `shell`, `grep`, `glob`, `todo`, `question`) |
 | `mahcode-provider` | Unified LLM client (Anthropic, OpenAI, Gemini, OpenRouter, CLI engines) |
 | `mahcode-agent` | Session runner, subagent engine, compactor, watchdog |
-| `mahcode-server` | SQLite persistence, Axum REST/WS, Bots, Telegram, MCP server, static asset serving |
+| `mahcode-server` | SQLite persistence, Axum REST/WS, Bots, Telegram, MCP server |
 | `mahcode-browser` | Optional Chromium/Chrome browser control (extension + native host) |
 | `mahcode-tui` | Ratatui terminal client, markdown + Syntect, WebSocket client |
 | `mahcode-cli` | Binary entry, config discovery, daemon auto-spawn, CLI handlers |

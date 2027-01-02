@@ -91,13 +91,24 @@ pub fn unmanaged_notice(app: &Path, mac: bool) -> String {
         "TestFlight, or the newest DMG from https://github.com/mahcodeorg/mahcode/releases/latest \
          (added some time after each release)"
     } else {
-        "from source: ./scripts/linux-app.sh --install"
+        "your package manager, or your source checkout"
     };
     format!(
         "The desktop app at {} was not installed by mahcode, so it is left as it is. \
          Update it the way you installed it: {how}.",
         app.display()
     )
+}
+
+/// The program inside an app bundle. Releases up to 1.12 named it `mahcode`.
+fn bundle_executable(bundle: &Path) -> PathBuf {
+    let programs = bundle.join("Contents/MacOS");
+    let program = programs.join("mahcode-app");
+    if program.is_file() {
+        program
+    } else {
+        programs.join("mahcode")
+    }
 }
 
 /// Download the app of `release`. `None` when the release has none for this
@@ -112,12 +123,14 @@ pub async fn stage(
 ) -> Result<Option<StagedApp>, CliError> {
     let version = release.version();
     let mac = target.ends_with("apple-darwin");
+    // The names releases have had since 1.12; installed copies depend on them.
     let asset = if mac {
         format!("mahcode-app-{version}-{target}.zip")
     } else {
         format!("mahcode-gui-{version}-{target}.tar.gz")
     };
-    if listed_sha(sums, &asset).is_none() {
+    // On macOS only a bundle can be replaced by one.
+    if (mac && bundle_of(&installed.executable).is_none()) || listed_sha(sums, &asset).is_none() {
         return Ok(None);
     }
     release.download(fetcher, sums, &asset, dir).await?;
@@ -168,23 +181,30 @@ pub fn replace(staged: &StagedApp, home: &Path) -> Result<(), CliError> {
             std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))?;
         }
         std::fs::rename(&new, executable)?;
-        if let Some(parent) = staged.source.parent() {
-            let icon_src = parent.join("mahcode.png");
-            if icon_src.is_file() {
-                let icon_dst = home.join(".local/share/icons/hicolor/256x256/apps/mahcode.png");
-                if let Some(dir) = icon_dst.parent() {
-                    let _ = std::fs::create_dir_all(dir);
-                }
-                let _ = std::fs::copy(&icon_src, &icon_dst);
-            }
-        }
+        replace_icon(&staged.source, home);
     }
     Ok(())
 }
 
+/// The menu icon, which the Linux archive carries beside the program.
+fn replace_icon(program: &Path, home: &Path) {
+    let icon = program.with_file_name("mahcode.png");
+    if !icon.is_file() {
+        return;
+    }
+    let installed = home.join(".local/share/icons/hicolor/256x256/apps/mahcode.png");
+    if let Some(dir) = installed.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::copy(&icon, &installed);
+}
+
 /// Persist the installed app record after both daemon and app replacements succeed.
 pub fn write_record(staged: &StagedApp, home: &Path, version: &str) -> Result<(), CliError> {
-    let executable = &staged.installed.executable;
+    let executable = match bundle_of(&staged.installed.executable) {
+        Some(bundle) => bundle_executable(bundle),
+        None => staged.installed.executable.clone(),
+    };
     let record = record_path(home);
     if let Some(dir) = record.parent() {
         std::fs::create_dir_all(dir)?;
@@ -194,7 +214,7 @@ pub fn write_record(staged: &StagedApp, home: &Path, version: &str) -> Result<()
         format!(
             "path={}\nsha256={}\nversion={version}\n",
             executable.display(),
-            sha256_file(executable)?
+            sha256_file(&executable)?
         ),
     )?;
     Ok(())

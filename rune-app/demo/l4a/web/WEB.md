@@ -1,5 +1,7 @@
 # Web pictures for L4a (same invented data as `demo/l4a/`)
 
+> The web app was removed after tag `v1.12.0`: run these steps in a checkout of that tag.
+
 Same setup as `demo/l1/web/WEB.md`, using port **4141** (never 4040) and `.tmp/l4a/` in the worktree:
 
 1. Build frontend into `.tmp/l4a/web-dist` (link `node_modules` from main checkout, remove link afterwards).

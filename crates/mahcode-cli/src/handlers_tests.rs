@@ -586,27 +586,6 @@ async fn handle_serve_rejects_invalid_listen_address() {
 }
 
 // ---------------------------------------------------------------------------
-// `web`
-// ---------------------------------------------------------------------------
-
-#[tokio::test(flavor = "multi_thread")]
-async fn handle_web_happy_path_does_not_open_browser() {
-    let port = free_port().await;
-    let dir = test_tmp_dir("web-happy");
-    let _shutdown = spawn_daemon(port, &dir).await;
-    wait_for_health(port).await;
-
-    let config = test_config(port);
-    let result = handle_web(Some(port), true, &config).await;
-    assert!(result.is_ok(), "{result:?}");
-    // The daemon must still be reachable after the handler returns.
-    assert!(
-        check_daemon_health("127.0.0.1", port).await.unwrap(),
-        "daemon should survive handle_web"
-    );
-}
-
-// ---------------------------------------------------------------------------
 // `run`
 // ---------------------------------------------------------------------------
 

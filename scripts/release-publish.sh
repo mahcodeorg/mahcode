@@ -62,16 +62,18 @@ if grep -q ' false$' <<<"$found"; then
     exit 0
 fi
 
-# Drafts left by an earlier attempt are replaced. A disk image that was added to
-# one by hand is kept.
-dmg="mahcode-$version-arm64.dmg"
+# Drafts left by an earlier attempt are replaced. A disk image or APK that was
+# added to one by hand is kept.
+by_hand=("mahcode-$version-arm64.dmg" "mahcode-$version-android-arm64.apk")
 if [[ -n "$found" ]]; then
     # (Not piped into grep -q: gh would be killed by the closed pipe, and with
-    # pipefail that reads as "no disk image".)
+    # pipefail that reads as "no such file".)
     names="$(gh release view "$tag" --json assets --jq '.assets[].name')"
-    if [[ ! -f "$dir/$dmg" ]] && grep -qxF "$dmg" <<<"$names"; then
-        gh release download "$tag" --pattern "$dmg" --dir "$dir"
-    fi
+    for file in "${by_hand[@]}"; do
+        if [[ ! -f "$dir/$file" ]] && grep -qxF "$file" <<<"$names"; then
+            gh release download "$tag" --pattern "$file" --dir "$dir"
+        fi
+    done
     while read -r id _; do
         echo "Removing the draft of an earlier attempt ($id)"
         gh api -X DELETE "repos/$repo/releases/$id"
