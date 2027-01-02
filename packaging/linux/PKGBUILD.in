@@ -3,25 +3,37 @@
 pkgname=mahcode-bin
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc='Coding agent daemon and CLI'
+pkgdesc='Coding agent daemon, CLI and desktop app'
 arch=('x86_64')
 url='https://github.com/mahcodeorg/mahcode'
 license=('MIT OR Apache-2.0')
-depends=('glibc' 'gcc-libs')
-optdepends=('git: worktrees, diffs and history')
+depends=('glibc' 'gcc-libs'
+         # What the desktop app loads when it starts.
+         'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'libx11' 'fontconfig' 'vulkan-icd-loader')
+optdepends=('git: worktrees, diffs and history'
+            'vulkan-driver: GPU drawing in the desktop app'
+            'xdg-desktop-portal: file dialogs in the desktop app')
 provides=("mahcode=$pkgver")
 conflicts=('mahcode')
 options=('!strip' '!debug')
 install=mahcode.install
 _release="$url/releases/download/v$pkgver"
 source=("$_release/mahcode-$pkgver-x86_64-unknown-linux-gnu.tar.gz"
-        'mahcode.service')
+        "$_release/mahcode-gui-$pkgver-x86_64-unknown-linux-gnu.tar.gz"
+        'mahcode.service'
+        'Mahcode.desktop'
+        'open-app')
 sha256sums=(@SHA256SUMS@)
 
 package() {
     local daemon="mahcode-$pkgver-x86_64-unknown-linux-gnu"
+    local app="mahcode-gui-$pkgver-x86_64-unknown-linux-gnu"
     install -Dm755 "$daemon/mahcode" "$pkgdir/usr/bin/mahcode"
+    install -Dm755 "$app/mahcode-gui" "$pkgdir/usr/bin/mahcode-gui"
+    install -Dm755 open-app "$pkgdir/usr/lib/mahcode/open-app"
     echo aur >"$pkgdir/usr/lib/mahcode/package"
     install -Dm644 mahcode.service "$pkgdir/usr/lib/systemd/user/mahcode.service"
+    install -Dm644 Mahcode.desktop "$pkgdir/usr/share/applications/Mahcode.desktop"
+    install -Dm644 "$app/mahcode.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/mahcode.png"
     install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$daemon"/LICENSE*
 }

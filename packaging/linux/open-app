@@ -1,0 +1,25 @@
+#!/bin/sh
+# What the menu entry of a packaged mahcode runs: start this user's daemon,
+# then open the app.
+#
+# MAHCODE_URL means the daemon is somewhere else, so nothing is started here.
+if [ -z "${MAHCODE_URL:-}" ] && [ "$#" -eq 0 ] && [ "$(id -u)" != "0" ]; then
+    if [ -f "$HOME/.config/systemd/user/mahcode.service" ]; then
+        # Set up by install.sh or from source: start it as it is.
+        systemctl --user start mahcode.service >/dev/null 2>&1 || true
+    else
+        # Does nothing when a daemon already answers.
+        MAHCODE_LOCAL_ENV=/dev/null /usr/bin/mahcode server start >/dev/null 2>&1 || true
+    fi
+
+    # The app looks on port 4040 by itself. With another port, point it there
+    # until the user has a server list of their own.
+    port="$(sed -n 's/^PORT=//p' "$HOME/.config/mahcode/daemon.env" 2>/dev/null |
+        tail -n 1 | tr -d "\"'\r")"
+    if [ -n "$port" ] && [ "$port" != "4040" ] &&
+        [ ! -f "${XDG_STATE_HOME:-$HOME/.local/state}/mahcode-app/servers.json" ]; then
+        export MAHCODE_URL="http://127.0.0.1:$port"
+    fi
+fi
+
+exec /usr/bin/mahcode-gui "$@"

@@ -16,6 +16,7 @@ required_assets() {
     local v="$1" target
     for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
         echo "mahcode-$v-$target.tar.gz"
+        echo "mahcode-gui-$v-$target.tar.gz"
     done
     echo "mahcode-$v-aarch64-apple-darwin.tar.gz"
     echo "mahcode-app-$v-aarch64-apple-darwin.zip"

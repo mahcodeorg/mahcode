@@ -202,11 +202,12 @@ jobs:
         with:
           bundle: ${{ needs.plan.outputs.bundle }}
 
-      # The speech engine (voice messages) is C++ built with CMake.
+      # The speech engine (voice messages) is C++ built with CMake; the app's
+      # icon needs rsvg-convert.
       - name: Install build dependencies
         run: >-
           apt-get update && apt-get install -y --no-install-recommends
-          cmake pkg-config
+          cmake pkg-config librsvg2-bin
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -231,6 +232,24 @@ jobs:
           done
           tar -czf "${stage}.tar.gz" "${stage}"
 
+      # The app has its own workspace and pinned toolchain.
+      - uses: dtolnay/rust-toolchain@1.100.1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rune-app
+          key: ${{ matrix.target }}
+
+      # Installed by scripts/install.sh next to the daemon.
+      - name: Build and package the desktop app
+        shell: bash
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+        run: |
+          ./scripts/rune-app-build.sh linux --final --release --out "$PWD/target/rune-app"
+          ver="$(tr -d '[:space:]' < VERSION)"
+          cp "target/rune-app/linux/mahcode-gui-${ver}-${{ matrix.target }}.tar.gz" .
+
       - name: Smoke test the packaged files
         shell: bash
         run: |
@@ -238,7 +257,17 @@ jobs:
           out=.tmp/smoke-unpack
           mkdir -p "$out"
           tar -xzf "mahcode-${ver}-${{ matrix.target }}.tar.gz" -C "$out"
+          tar -xzf "mahcode-gui-${ver}-${{ matrix.target }}.tar.gz" -C "$out"
           ./scripts/smoke-server.sh "$out/mahcode-${ver}-${{ matrix.target }}/mahcode" "$ver"
+          app="$out/mahcode-gui-${ver}-${{ matrix.target }}"
+          if ldd "$app/mahcode-gui" | grep 'not found'; then
+            echo "::error::the desktop app misses libraries"
+            exit 1
+          fi
+          ./scripts/package-linux.sh check-glibc "$app/mahcode-gui"
+          [ -s "$app/mahcode.png" ]
+          # Without a display, as `mahcode update` runs it.
+          [ "$(env -u DISPLAY -u WAYLAND_DISPLAY "$app/mahcode-gui" --version)" = "mahcode $ver" ]
 
       - uses: actions/upload-artifact@v4
         with:
@@ -366,10 +395,12 @@ jobs:
           # The same files under the version 0.0.1.
           ver="$(tr -d '[:space:]' < VERSION)"
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
-            mkdir -p older-in/unpack
-            tar -xzf "in/mahcode-${ver}-${target}.tar.gz" -C older-in/unpack
-            mv "older-in/unpack/mahcode-${ver}-${target}" "older-in/unpack/mahcode-0.0.1-${target}"
-            tar -czf "older-in/mahcode-0.0.1-${target}.tar.gz" -C older-in/unpack "mahcode-0.0.1-${target}"
+            for name in mahcode mahcode-gui; do
+              mkdir -p older-in/unpack
+              tar -xzf "in/${name}-${ver}-${target}.tar.gz" -C older-in/unpack
+              mv "older-in/unpack/${name}-${ver}-${target}" "older-in/unpack/${name}-0.0.1-${target}"
+              tar -czf "older-in/${name}-0.0.1-${target}.tar.gz" -C older-in/unpack "${name}-0.0.1-${target}"
+            done
           done
           ./scripts/package-linux.sh build --input older-in --out candidates/older --version 0.0.1
 

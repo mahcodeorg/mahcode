@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Name=Mahcode
+Comment=mahcode desktop app
+Exec=/usr/lib/mahcode/open-app
+Terminal=false
+Type=Application
+Categories=Development;
+Icon=mahcode
+StartupNotify=true
+StartupWMClass=dev.mahcode.app
